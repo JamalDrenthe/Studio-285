@@ -1,0 +1,942 @@
+import { create } from 'zustand';
+import { DAW_BRAND } from '../config/brand';
+import {
+  INITIAL_MIXER_CHANNELS,
+  INITIAL_PIANO_ROLL_NOTES,
+  INITIAL_PLAYLIST_CLIPS,
+  INITIAL_PLAYLIST_TRACKS,
+  INITIAL_STEP_ROWS,
+} from '../data/demoProject';
+import type {
+  AiAsset,
+  AiJob,
+  AutomationPoint,
+  DawProjectSnapshot,
+  EqBand,
+  McpLogEntry,
+  MixerChannel,
+  PianoRollNote,
+  PlaylistClip,
+  PlaylistTrack,
+  QuickActionModalType,
+  SavedProjectRecord,
+  SpatialCoords,
+  StepSequencerRow,
+  SunoToolInfo,
+  TransportMode,
+  WorkspaceView,
+} from '../types/daw';
+import {
+  applyGrooveMutation,
+  applyHarmonicVoices,
+  buildChordNotes,
+  HARMONIC_WHEEL_CHORDS,
+  snapPitchToScale,
+} from '../utils/musicTheory';
+import {
+  cloneSnapshot,
+  createBlankArrangementSnapshot,
+  createDemoArrangementSnapshot,
+  deleteProjectFromLibrary,
+  duplicateProjectInLibrary,
+  loadProjectLibrary,
+  renameProjectInLibrary,
+  saveProjectToLibrary,
+  setActiveProjectInLibrary,
+} from '../utils/projectStorage';
+
+export interface TelemetryState {
+  qpuLoad: number;
+  neuralLoad: number;
+  audioLatencyMs: number;
+  neuralSyncPct: number;
+  apiLatencyMs: number | null;
+}
+
+export interface SunoStatusState {
+  connected: boolean;
+  endpoint: string;
+  hasAuth: boolean;
+  tools: SunoToolInfo[];
+  lastError: string | null;
+  logs: McpLogEntry[];
+}
+
+export interface LyriaStatusState {
+  configured: boolean;
+  model: string;
+  activeWeights: Array<{ prompt: string; weight: number }>;
+  streaming: boolean;
+  lastError: string | null;
+}
+
+interface DawState {
+  activeView: WorkspaceView;
+  activeModal: QuickActionModalType;
+  isPlaying: boolean;
+  isRecording: boolean;
+  loopEnabled: boolean;
+  transportMode: TransportMode;
+  bpm: number;
+  swing: number;
+  currentBar: number;
+  currentStep: number;
+  loopStartBar: number;
+  loopEndBar: number;
+  quantumQuantizeActive: boolean;
+  timeWarpRatio: number;
+
+  masterVolumeDb: number;
+  masterMuted: boolean;
+  masterSolo: boolean;
+  masterLoudnessTarget: number;
+  mixerCompact: boolean;
+  mixerShowInspector: boolean;
+  selectedMixerChannelId: number;
+  mixerChannels: MixerChannel[];
+
+  playlistTracks: PlaylistTrack[];
+  playlistClips: PlaylistClip[];
+  playlistTool: 'draw' | 'paint' | 'slice' | 'mute' | 'select' | 'zoom';
+  playlistZoom: number;
+  selectedPickerCategory: string;
+
+  stepRows: StepSequencerRow[];
+  selectedStepRowId: string;
+  stepFilterCategory: 'all' | 'drums' | 'synths' | 'audio';
+  aiGrooveAssistant: boolean;
+  stepGraphOpen: boolean;
+  mutationSeed: number;
+
+  pianoRollNotes: PianoRollNote[];
+  pianoRollTool: 'draw' | 'paint' | 'erase' | 'mute' | 'slice' | 'select';
+  pianoRollColor: string;
+  pianoRollScaleLock: boolean;
+  pianoRollSnap: string;
+  pianoRollExpressionTab: 'velocity' | 'pan' | 'release' | 'pitchFine' | 'cutoff' | 'resonance';
+  harmonizer3rd: number;
+  harmonizer5th: number;
+  harmonizer7th: number;
+  strumAmount: number;
+  humanizeAmount: number;
+  morphContour: number[];
+
+  aiAssets: AiAsset[];
+  aiJob: AiJob;
+  sunoStatus: SunoStatusState;
+  lyriaStatus: LyriaStatusState;
+  telemetry: TelemetryState;
+
+  activeProjectId: string | null;
+  activeProjectName: string;
+  savedProjects: SavedProjectRecord[];
+  lastSavedAt: string | null;
+  projectStorageError: string | null;
+
+  setActiveView: (view: WorkspaceView) => void;
+  setActiveModal: (modal: QuickActionModalType) => void;
+  setIsPlaying: (playing: boolean) => void;
+  toggleRecording: () => void;
+  toggleLoop: () => void;
+  setTransportMode: (mode: TransportMode) => void;
+  setBpm: (bpm: number) => void;
+  setSwing: (swing: number) => void;
+  setCurrentBar: (bar: number) => void;
+  setCurrentStep: (step: number) => void;
+  toggleQuantumQuantize: () => void;
+  setTimeWarpRatio: (ratio: number) => void;
+
+  setPlaylistTool: (tool: DawState['playlistTool']) => void;
+  setPlaylistZoom: (zoom: number) => void;
+  setSelectedPickerCategory: (cat: string) => void;
+  toggleTrackMute: (trackId: number) => void;
+  toggleTrackSolo: (trackId: number) => void;
+  addPlaylistClip: (clip: PlaylistClip) => void;
+  movePlaylistClip: (clipId: string, trackId: number, startBar: number) => void;
+  resizePlaylistClip: (clipId: string, lengthBars: number) => void;
+  toggleClipMute: (clipId: string) => void;
+  deletePlaylistClip: (clipId: string) => void;
+  updateAutomationPoint: (trackId: number, pointIndex: number, point: AutomationPoint) => void;
+
+  setMasterVolumeDb: (db: number) => void;
+  toggleMasterMute: () => void;
+  toggleMasterSolo: () => void;
+  setMasterLoudnessTarget: (val: number) => void;
+  setMixerCompact: (compact: boolean) => void;
+  toggleMixerInspector: () => void;
+  selectMixerChannel: (id: number) => void;
+  setChannelVolumeDb: (id: number, db: number) => void;
+  setChannelPan: (id: number, pan: number) => void;
+  toggleChannelMute: (id: number) => void;
+  toggleChannelSolo: (id: number) => void;
+  setChannelSpatial: (id: number, coords: SpatialCoords) => void;
+  updateChannelEqBand: (id: number, bandId: string, patch: Partial<EqBand>) => void;
+  updateChannelCompressor: (id: number, patch: Partial<MixerChannel['compressor']>) => void;
+  toggleChannelFxSlot: (id: number, slotIndex: number) => void;
+  setChannelReverbWet: (id: number, wet: number) => void;
+  setChannelDelayWet: (id: number, wet: number) => void;
+  applyAiAutoMix: () => void;
+
+  selectStepRow: (rowId: string) => void;
+  toggleStep: (rowId: string, stepIndex: number) => void;
+  setStepVelocity: (rowId: string, stepIndex: number, velocity: number) => void;
+  toggleStepRowMute: (rowId: string) => void;
+  setStepRowVolume: (rowId: string, volume: number) => void;
+  setStepRowPan: (rowId: string, pan: number) => void;
+  setStepFilterCategory: (cat: DawState['stepFilterCategory']) => void;
+  toggleAiGrooveAssistant: () => void;
+  toggleStepGraphOpen: () => void;
+  mutateSelectedRowGroove: (mode: 'vary' | 'syncopate' | 'roll') => void;
+
+  setPianoRollTool: (tool: DawState['pianoRollTool']) => void;
+  setPianoRollColor: (color: string) => void;
+  togglePianoRollScaleLock: () => void;
+  setPianoRollSnap: (snap: string) => void;
+  setPianoRollExpressionTab: (tab: DawState['pianoRollExpressionTab']) => void;
+  togglePianoRollNote: (pitch: number, startStep: number, durationSteps?: number) => void;
+  updatePianoRollNoteExpression: (noteId: string, field: DawState['pianoRollExpressionTab'], value: number) => void;
+  setHarmonizerKnobs: (third: number, fifth: number, seventh: number) => void;
+  setStrumAndHumanize: (strum: number, humanize: number) => void;
+  applyMelodyMorph: (contour: number[]) => void;
+  insertChordFromWheel: (chordIndex: number) => void;
+
+  setSunoStatus: (patch: Partial<SunoStatusState>) => void;
+  setLyriaStatus: (patch: Partial<LyriaStatusState>) => void;
+  setAiJob: (patch: Partial<AiJob>) => void;
+  addAiAsset: (asset: AiAsset) => void;
+  setAiAssets: (assets: AiAsset[]) => void;
+  commitAssetToPlaylist: (asset: AiAsset, trackId?: number, startBar?: number) => void;
+  setTelemetry: (patch: Partial<TelemetryState>) => void;
+
+  hydrateSavedProjects: () => void;
+  saveCurrentProject: (name: string, saveAsNew?: boolean) => { ok: boolean; error?: string; project?: SavedProjectRecord };
+  loadSavedProject: (id: string) => boolean;
+  renameSavedProject: (id: string, newName: string) => { ok: boolean; error?: string };
+  duplicateSavedProject: (id: string) => { ok: boolean; error?: string };
+  deleteSavedProject: (id: string) => { ok: boolean; error?: string };
+  createNewBlankProject: (name: string) => { ok: boolean; error?: string };
+  resetToDemoProject: () => void;
+  clearProjectStorageError: () => void;
+}
+
+export const useDawStore = create<DawState>((set, get) => ({
+  activeView: 'playlist',
+  activeModal: null,
+  isPlaying: false,
+  isRecording: false,
+  loopEnabled: true,
+  transportMode: 'song',
+  bpm: DAW_BRAND.defaultBpm,
+  swing: 52,
+  currentBar: 41.0,
+  currentStep: 12,
+  loopStartBar: 41,
+  loopEndBar: 61,
+  quantumQuantizeActive: true,
+  timeWarpRatio: 1.0,
+
+  masterVolumeDb: 0.0,
+  masterMuted: false,
+  masterSolo: false,
+  masterLoudnessTarget: 6.2,
+  mixerCompact: false,
+  mixerShowInspector: true,
+  selectedMixerChannelId: 10,
+  mixerChannels: INITIAL_MIXER_CHANNELS,
+
+  playlistTracks: INITIAL_PLAYLIST_TRACKS,
+  playlistClips: INITIAL_PLAYLIST_CLIPS,
+  playlistTool: 'draw',
+  playlistZoom: 1,
+  selectedPickerCategory: 'Patterns',
+
+  stepRows: INITIAL_STEP_ROWS,
+  selectedStepRowId: 'row_kick',
+  stepFilterCategory: 'all',
+  aiGrooveAssistant: true,
+  stepGraphOpen: true,
+  mutationSeed: 1,
+
+  pianoRollNotes: INITIAL_PIANO_ROLL_NOTES,
+  pianoRollTool: 'draw',
+  pianoRollColor: '#18d8f0',
+  pianoRollScaleLock: true,
+  pianoRollSnap: '1/4 step',
+  pianoRollExpressionTab: 'velocity',
+  harmonizer3rd: 0.42,
+  harmonizer5th: 0.35,
+  harmonizer7th: 0.18,
+  strumAmount: 0.25,
+  humanizeAmount: 0.18,
+  morphContour: [0.3, 0.45, 0.62, 0.78, 0.72, 0.55, 0.38],
+
+  aiAssets: [],
+  aiJob: {
+    id: 'idle',
+    engine: 'lyria',
+    status: 'idle',
+    prompt: '',
+    progress: 0,
+    message: 'Ready for Lyria 3 or Suno MCP generation.',
+  },
+  sunoStatus: {
+    connected: false,
+    endpoint: 'https://suno.com/mcp',
+    hasAuth: false,
+    tools: [],
+    lastError: null,
+    logs: [],
+  },
+  lyriaStatus: {
+    configured: false,
+    model: 'lyria-3-clip-preview',
+    activeWeights: [
+      { prompt: 'Quantum Reese Bass 138 BPM C Minor', weight: 0.8 },
+      { prompt: 'Holo Arp Neon Pluck Synthesizer', weight: 0.55 },
+      { prompt: 'Cyber Guitar Harmonic Distortion', weight: 0.35 },
+      { prompt: 'Spatial Riser Atmospheric Tension', weight: 0.25 },
+    ],
+    streaming: false,
+    lastError: null,
+  },
+  telemetry: {
+    qpuLoad: 3.1,
+    neuralLoad: 14,
+    audioLatencyMs: 2.6,
+    neuralSyncPct: 99.8,
+    apiLatencyMs: null,
+  },
+
+  activeProjectId: null,
+  activeProjectName: DAW_BRAND.projectFile.replace(/\.flp$/i, ''),
+  savedProjects: [],
+  lastSavedAt: null,
+  projectStorageError: null,
+
+  setActiveView: (view) => set({ activeView: view }),
+  setActiveModal: (modal) => set({ activeModal: modal }),
+  setIsPlaying: (isPlaying) => set({ isPlaying }),
+  toggleRecording: () => set((s) => ({ isRecording: !s.isRecording })),
+  toggleLoop: () => set((s) => ({ loopEnabled: !s.loopEnabled })),
+  setTransportMode: (transportMode) => set({ transportMode }),
+  setBpm: (bpm) => set({ bpm: Math.max(60, Math.min(220, bpm)) }),
+  setSwing: (swing) => set({ swing: Math.max(0, Math.min(100, Math.round(swing))) }),
+  setCurrentBar: (currentBar) => set({ currentBar: Math.max(1, Math.min(93, currentBar)) }),
+  setCurrentStep: (currentStep) => set({ currentStep: ((currentStep % 32) + 32) % 32 }),
+  toggleQuantumQuantize: () =>
+    set((s) => {
+      const next = !s.quantumQuantizeActive;
+      const quantizedNotes = next
+        ? s.pianoRollNotes.map((n) => ({ ...n, startStep: Math.round(n.startStep) }))
+        : s.pianoRollNotes;
+      return { quantumQuantizeActive: next, pianoRollNotes: quantizedNotes };
+    }),
+  setTimeWarpRatio: (ratio) =>
+    set({
+      timeWarpRatio: Math.max(0.5, Math.min(1.5, ratio)),
+      bpm: Math.round(DAW_BRAND.defaultBpm * Math.max(0.5, Math.min(1.5, ratio))),
+    }),
+
+  setPlaylistTool: (playlistTool) => set({ playlistTool }),
+  setPlaylistZoom: (playlistZoom) => set({ playlistZoom: Math.max(0.6, Math.min(2.4, playlistZoom)) }),
+  setSelectedPickerCategory: (selectedPickerCategory) => set({ selectedPickerCategory }),
+  toggleTrackMute: (trackId) =>
+    set((s) => ({
+      playlistTracks: s.playlistTracks.map((t) => (t.id === trackId ? { ...t, muted: !t.muted } : t)),
+    })),
+  toggleTrackSolo: (trackId) =>
+    set((s) => ({
+      playlistTracks: s.playlistTracks.map((t) => (t.id === trackId ? { ...t, solo: !t.solo } : t)),
+    })),
+  addPlaylistClip: (clip) => set((s) => ({ playlistClips: [...s.playlistClips, clip] })),
+  movePlaylistClip: (clipId, trackId, startBar) =>
+    set((s) => ({
+      playlistClips: s.playlistClips.map((c) =>
+        c.id === clipId ? { ...c, trackId, startBar: Math.max(1, Math.round(startBar)) } : c
+      ),
+    })),
+  resizePlaylistClip: (clipId, lengthBars) =>
+    set((s) => ({
+      playlistClips: s.playlistClips.map((c) =>
+        c.id === clipId ? { ...c, lengthBars: Math.max(1, Math.round(lengthBars)) } : c
+      ),
+    })),
+  toggleClipMute: (clipId) =>
+    set((s) => ({
+      playlistClips: s.playlistClips.map((c) => (c.id === clipId ? { ...c, muted: !c.muted } : c)),
+    })),
+  deletePlaylistClip: (clipId) =>
+    set((s) => ({ playlistClips: s.playlistClips.filter((c) => c.id !== clipId) })),
+  updateAutomationPoint: (trackId, pointIndex, point) =>
+    set((s) => ({
+      playlistTracks: s.playlistTracks.map((t) => {
+        if (t.id !== trackId || !t.automationPoints) return t;
+        const pts = [...t.automationPoints];
+        pts[pointIndex] = {
+          ...pts[pointIndex],
+          bar: Math.max(1, Math.min(89, point.bar)),
+          value: Math.max(0, Math.min(1, point.value)),
+        };
+        return { ...t, automationPoints: pts };
+      }),
+    })),
+
+  setMasterVolumeDb: (db) => set({ masterVolumeDb: Math.max(-40, Math.min(10, db)) }),
+  toggleMasterMute: () => set((s) => ({ masterMuted: !s.masterMuted })),
+  toggleMasterSolo: () => set((s) => ({ masterSolo: !s.masterSolo })),
+  setMasterLoudnessTarget: (val) => set({ masterLoudnessTarget: Math.max(0, Math.min(8, val)) }),
+  setMixerCompact: (mixerCompact) => set({ mixerCompact }),
+  toggleMixerInspector: () => set((s) => ({ mixerShowInspector: !s.mixerShowInspector })),
+  selectMixerChannel: (id) => set({ selectedMixerChannelId: id }),
+  setChannelVolumeDb: (id, db) =>
+    set((s) => ({
+      mixerChannels: s.mixerChannels.map((ch) =>
+        ch.id === id ? { ...ch, volumeDb: Math.max(-40, Math.min(10, db)) } : ch
+      ),
+    })),
+  setChannelPan: (id, pan) =>
+    set((s) => ({
+      mixerChannels: s.mixerChannels.map((ch) =>
+        ch.id === id ? { ...ch, pan: Math.max(-1, Math.min(1, pan)) } : ch
+      ),
+    })),
+  toggleChannelMute: (id) =>
+    set((s) => ({
+      mixerChannels: s.mixerChannels.map((ch) => (ch.id === id ? { ...ch, muted: !ch.muted } : ch)),
+    })),
+  toggleChannelSolo: (id) =>
+    set((s) => ({
+      mixerChannels: s.mixerChannels.map((ch) => (ch.id === id ? { ...ch, solo: !ch.solo } : ch)),
+    })),
+  setChannelSpatial: (id, coords) =>
+    set((s) => ({
+      mixerChannels: s.mixerChannels.map((ch) => (ch.id === id ? { ...ch, spatial: coords } : ch)),
+    })),
+  updateChannelEqBand: (id, bandId, patch) =>
+    set((s) => ({
+      mixerChannels: s.mixerChannels.map((ch) =>
+        ch.id === id
+          ? {
+              ...ch,
+              eqBands: ch.eqBands.map((b) => (b.id === bandId ? { ...b, ...patch } : b)),
+            }
+          : ch
+      ),
+    })),
+  updateChannelCompressor: (id, patch) =>
+    set((s) => ({
+      mixerChannels: s.mixerChannels.map((ch) =>
+        ch.id === id ? { ...ch, compressor: { ...ch.compressor, ...patch } } : ch
+      ),
+    })),
+  toggleChannelFxSlot: (id, slotIndex) =>
+    set((s) => ({
+      mixerChannels: s.mixerChannels.map((ch) =>
+        ch.id === id
+          ? {
+              ...ch,
+              fxSlots: ch.fxSlots.map((slot) =>
+                slot.slotIndex === slotIndex ? { ...slot, enabled: !slot.enabled } : slot
+              ),
+            }
+          : ch
+      ),
+    })),
+  setChannelReverbWet: (id, wet) =>
+    set((s) => ({
+      mixerChannels: s.mixerChannels.map((ch) =>
+        ch.id === id ? { ...ch, reverbWet: Math.max(0, Math.min(1, wet)) } : ch
+      ),
+    })),
+  setChannelDelayWet: (id, wet) =>
+    set((s) => ({
+      mixerChannels: s.mixerChannels.map((ch) =>
+        ch.id === id ? { ...ch, delayWet: Math.max(0, Math.min(1, wet)) } : ch
+      ),
+    })),
+  applyAiAutoMix: () =>
+    set((s) => ({
+      mixerChannels: s.mixerChannels.map((ch) => {
+        const balancedDb =
+          ch.id === 2 ? 0.5 : ch.id === 10 ? 0.0 : ch.id === 5 ? -1.5 : ch.id === 9 ? -1.8 : -3.2;
+        return {
+          ...ch,
+          volumeDb: balancedDb,
+          compressor: { ...ch.compressor, threshold: -16, ratio: 3.8 },
+        };
+      }),
+    })),
+
+  selectStepRow: (rowId) => set({ selectedStepRowId: rowId }),
+  toggleStep: (rowId, stepIndex) =>
+    set((s) => ({
+      stepRows: s.stepRows.map((row) => {
+        if (row.id !== rowId) return row;
+        const steps = [...row.steps];
+        const velocities = [...row.velocities];
+        steps[stepIndex] = !steps[stepIndex];
+        if (steps[stepIndex] && velocities[stepIndex] < 0.35) {
+          velocities[stepIndex] = 0.82;
+        }
+        return { ...row, steps, velocities };
+      }),
+    })),
+  setStepVelocity: (rowId, stepIndex, velocity) =>
+    set((s) => ({
+      stepRows: s.stepRows.map((row) => {
+        if (row.id !== rowId) return row;
+        const velocities = [...row.velocities];
+        const steps = [...row.steps];
+        velocities[stepIndex] = Math.max(0.05, Math.min(1, velocity));
+        if (velocity > 0.12) steps[stepIndex] = true;
+        return { ...row, steps, velocities };
+      }),
+    })),
+  toggleStepRowMute: (rowId) =>
+    set((s) => ({
+      stepRows: s.stepRows.map((r) => (r.id === rowId ? { ...r, muted: !r.muted } : r)),
+    })),
+  setStepRowVolume: (rowId, volume) =>
+    set((s) => ({
+      stepRows: s.stepRows.map((r) =>
+        r.id === rowId ? { ...r, volume: Math.max(0, Math.min(1, volume)) } : r
+      ),
+    })),
+  setStepRowPan: (rowId, pan) =>
+    set((s) => ({
+      stepRows: s.stepRows.map((r) =>
+        r.id === rowId ? { ...r, pan: Math.max(-1, Math.min(1, pan)) } : r
+      ),
+    })),
+  setStepFilterCategory: (stepFilterCategory) => set({ stepFilterCategory }),
+  toggleAiGrooveAssistant: () => set((s) => ({ aiGrooveAssistant: !s.aiGrooveAssistant })),
+  toggleStepGraphOpen: () => set((s) => ({ stepGraphOpen: !s.stepGraphOpen })),
+  mutateSelectedRowGroove: (mode) =>
+    set((s) => {
+      const nextSeed = s.mutationSeed + 1;
+      return {
+        mutationSeed: nextSeed,
+        stepRows: s.stepRows.map((r) =>
+          r.id === s.selectedStepRowId ? applyGrooveMutation(r, mode, nextSeed) : r
+        ),
+      };
+    }),
+
+  setPianoRollTool: (pianoRollTool) => set({ pianoRollTool }),
+  setPianoRollColor: (pianoRollColor) => set({ pianoRollColor }),
+  togglePianoRollScaleLock: () => set((s) => ({ pianoRollScaleLock: !s.pianoRollScaleLock })),
+  setPianoRollSnap: (pianoRollSnap) => set({ pianoRollSnap }),
+  setPianoRollExpressionTab: (pianoRollExpressionTab) => set({ pianoRollExpressionTab }),
+  togglePianoRollNote: (rawPitch, startStep, durationSteps = 2) =>
+    set((s) => {
+      const pitch = s.pianoRollScaleLock ? snapPitchToScale(rawPitch) : rawPitch;
+      const existing = s.pianoRollNotes.find(
+        (n) => n.pitch === pitch && startStep >= n.startStep && startStep < n.startStep + n.durationSteps
+      );
+      if (existing) {
+        if (s.pianoRollTool === 'mute') {
+          return {
+            pianoRollNotes: s.pianoRollNotes.map((n) =>
+              n.id === existing.id ? { ...n, muted: !n.muted } : n
+            ),
+          };
+        }
+        return {
+          pianoRollNotes: s.pianoRollNotes.filter((n) => n.id !== existing.id),
+        };
+      }
+      if (s.pianoRollTool === 'erase') return s;
+      const newNote: PianoRollNote = {
+        id: `n_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        pitch,
+        startStep,
+        durationSteps,
+        velocity: 0.84,
+        pan: 0,
+        release: 0.55,
+        pitchFine: 0,
+        cutoff: 0.82,
+        resonance: 0.4,
+        color: s.pianoRollColor,
+      };
+      return { pianoRollNotes: [...s.pianoRollNotes, newNote] };
+    }),
+  updatePianoRollNoteExpression: (noteId, field, value) =>
+    set((s) => ({
+      pianoRollNotes: s.pianoRollNotes.map((n) => (n.id === noteId ? { ...n, [field]: value } : n)),
+    })),
+  setHarmonizerKnobs: (third, fifth, seventh) =>
+    set((s) => ({
+      harmonizer3rd: third,
+      harmonizer5th: fifth,
+      harmonizer7th: seventh,
+      pianoRollNotes: applyHarmonicVoices(s.pianoRollNotes, third, fifth, seventh),
+    })),
+  setStrumAndHumanize: (strum, humanize) =>
+    set((s) => ({
+      strumAmount: strum,
+      humanizeAmount: humanize,
+      pianoRollNotes: s.pianoRollNotes.map((n, i) => ({
+        ...n,
+        velocity: Math.max(0.35, Math.min(1, n.velocity + Math.sin(i * 2.1) * 0.08 * humanize)),
+      })),
+    })),
+  applyMelodyMorph: (contour) =>
+    set((s) => {
+      const morphed = s.pianoRollNotes.map((n) => {
+        if (n.pitch < 72 || n.muted) return n;
+        const idx = Math.min(contour.length - 1, Math.floor((n.startStep / 64) * contour.length));
+        const shift = Math.round((contour[idx] - 0.5) * 10);
+        const target = Math.max(72, Math.min(94, n.pitch + shift));
+        return {
+          ...n,
+          pitch: s.pianoRollScaleLock ? snapPitchToScale(target) : target,
+        };
+      });
+      return { morphContour: contour, pianoRollNotes: morphed };
+    }),
+  insertChordFromWheel: (chordIndex) => {
+    const chord = HARMONIC_WHEEL_CHORDS[chordIndex % HARMONIC_WHEEL_CHORDS.length];
+    const state = get();
+    const usedStarts = new Set(state.pianoRollNotes.filter((n) => n.chordLabel).map((n) => n.startStep));
+    let targetStep = 26;
+    for (const candidate of [26, 42, 50, 8, 18, 34]) {
+      if (!usedStarts.has(candidate)) {
+        targetStep = candidate;
+        break;
+      }
+    }
+    const newChordNotes = buildChordNotes(chord, targetStep, 6, 0.8);
+    set((s) => ({ pianoRollNotes: [...s.pianoRollNotes, ...newChordNotes] }));
+  },
+
+  setSunoStatus: (patch) => set((s) => ({ sunoStatus: { ...s.sunoStatus, ...patch } })),
+  setLyriaStatus: (patch) => set((s) => ({ lyriaStatus: { ...s.lyriaStatus, ...patch } })),
+  setAiJob: (patch) => set((s) => ({ aiJob: { ...s.aiJob, ...patch } })),
+  addAiAsset: (asset) => set((s) => ({ aiAssets: [asset, ...s.aiAssets.filter((a) => a.id !== asset.id)] })),
+  setAiAssets: (aiAssets) => set({ aiAssets }),
+  commitAssetToPlaylist: (asset, trackId = 18, startBar) =>
+    set((s) => {
+      const targetBar = startBar ?? Math.max(1, Math.floor(s.currentBar));
+      const clip: PlaylistClip = {
+        id: `ai_clip_${asset.id}_${Date.now()}`,
+        trackId,
+        name: asset.name,
+        startBar: targetBar,
+        lengthBars: Math.max(4, Math.min(16, Math.round((asset.durationSec * s.bpm) / 240))),
+        color: asset.engine === 'suno' ? '#9b51ff' : '#18d8f0',
+        type: 'audio',
+        audioAssetId: asset.id,
+        waveformPeaks: asset.peaks,
+      };
+      return { playlistClips: [...s.playlistClips, clip] };
+    }),
+  setTelemetry: (patch) => set((s) => ({ telemetry: { ...s.telemetry, ...patch } })),
+
+  hydrateSavedProjects: () => {
+    const library = loadProjectLibrary();
+    const active = library.activeProjectId
+      ? library.projects.find((p) => p.id === library.activeProjectId)
+      : undefined;
+
+    if (active) {
+      const snap = cloneSnapshot(active.snapshot);
+      set({
+        savedProjects: library.projects,
+        activeProjectId: active.id,
+        activeProjectName: active.name,
+        lastSavedAt: active.updatedAt,
+        projectStorageError: null,
+        isPlaying: false,
+        bpm: snap.bpm,
+        swing: snap.swing,
+        loopEnabled: snap.loopEnabled,
+        loopStartBar: snap.loopStartBar,
+        loopEndBar: snap.loopEndBar,
+        transportMode: snap.transportMode,
+        quantumQuantizeActive: snap.quantumQuantizeActive,
+        timeWarpRatio: snap.timeWarpRatio,
+        masterVolumeDb: snap.masterVolumeDb,
+        masterMuted: snap.masterMuted,
+        masterSolo: snap.masterSolo,
+        masterLoudnessTarget: snap.masterLoudnessTarget,
+        mixerChannels: snap.mixerChannels,
+        playlistTracks: snap.playlistTracks,
+        playlistClips: snap.playlistClips,
+        stepRows: snap.stepRows,
+        selectedStepRowId: snap.selectedStepRowId,
+        pianoRollNotes: snap.pianoRollNotes,
+        pianoRollScaleLock: snap.pianoRollScaleLock,
+        pianoRollSnap: snap.pianoRollSnap,
+        harmonizer3rd: snap.harmonizer3rd,
+        harmonizer5th: snap.harmonizer5th,
+        harmonizer7th: snap.harmonizer7th,
+        strumAmount: snap.strumAmount,
+        humanizeAmount: snap.humanizeAmount,
+        morphContour: snap.morphContour,
+      });
+    } else {
+      set({
+        savedProjects: library.projects,
+        activeProjectId: null,
+        projectStorageError: null,
+      });
+    }
+  },
+
+  saveCurrentProject: (name, saveAsNew = false) => {
+    const s = get();
+    const snapshot: DawProjectSnapshot = {
+      version: 1,
+      bpm: s.bpm,
+      swing: s.swing,
+      loopEnabled: s.loopEnabled,
+      loopStartBar: s.loopStartBar,
+      loopEndBar: s.loopEndBar,
+      transportMode: s.transportMode,
+      quantumQuantizeActive: s.quantumQuantizeActive,
+      timeWarpRatio: s.timeWarpRatio,
+      masterVolumeDb: s.masterVolumeDb,
+      masterMuted: s.masterMuted,
+      masterSolo: s.masterSolo,
+      masterLoudnessTarget: s.masterLoudnessTarget,
+      mixerChannels: s.mixerChannels,
+      playlistTracks: s.playlistTracks,
+      playlistClips: s.playlistClips,
+      stepRows: s.stepRows,
+      selectedStepRowId: s.selectedStepRowId,
+      pianoRollNotes: s.pianoRollNotes,
+      pianoRollScaleLock: s.pianoRollScaleLock,
+      pianoRollSnap: s.pianoRollSnap,
+      harmonizer3rd: s.harmonizer3rd,
+      harmonizer5th: s.harmonizer5th,
+      harmonizer7th: s.harmonizer7th,
+      strumAmount: s.strumAmount,
+      humanizeAmount: s.humanizeAmount,
+      morphContour: s.morphContour,
+    };
+
+    const res = saveProjectToLibrary(
+      { activeProjectId: s.activeProjectId, projects: s.savedProjects },
+      {
+        id: saveAsNew ? null : s.activeProjectId,
+        name,
+        snapshot,
+        saveAsNew,
+      }
+    );
+
+    if (!res.ok || !res.project) {
+      set({ projectStorageError: res.error ?? 'Failed to save project.' });
+      return { ok: false, error: res.error };
+    }
+
+    set({
+      savedProjects: res.library.projects,
+      activeProjectId: res.project.id,
+      activeProjectName: res.project.name,
+      lastSavedAt: res.project.updatedAt,
+      projectStorageError: null,
+    });
+    return { ok: true, project: res.project };
+  },
+
+  loadSavedProject: (id) => {
+    const s = get();
+    const record = s.savedProjects.find((p) => p.id === id);
+    if (!record) return false;
+
+    const snap = cloneSnapshot(record.snapshot);
+    const updatedLib = setActiveProjectInLibrary(
+      { activeProjectId: s.activeProjectId, projects: s.savedProjects },
+      record.id
+    );
+
+    set({
+      savedProjects: updatedLib.projects,
+      activeProjectId: record.id,
+      activeProjectName: record.name,
+      lastSavedAt: record.updatedAt,
+      projectStorageError: null,
+      isPlaying: false,
+      currentBar: snap.loopStartBar,
+      currentStep: 0,
+      bpm: snap.bpm,
+      swing: snap.swing,
+      loopEnabled: snap.loopEnabled,
+      loopStartBar: snap.loopStartBar,
+      loopEndBar: snap.loopEndBar,
+      transportMode: snap.transportMode,
+      quantumQuantizeActive: snap.quantumQuantizeActive,
+      timeWarpRatio: snap.timeWarpRatio,
+      masterVolumeDb: snap.masterVolumeDb,
+      masterMuted: snap.masterMuted,
+      masterSolo: snap.masterSolo,
+      masterLoudnessTarget: snap.masterLoudnessTarget,
+      mixerChannels: snap.mixerChannels,
+      playlistTracks: snap.playlistTracks,
+      playlistClips: snap.playlistClips,
+      stepRows: snap.stepRows,
+      selectedStepRowId: snap.selectedStepRowId,
+      pianoRollNotes: snap.pianoRollNotes,
+      pianoRollScaleLock: snap.pianoRollScaleLock,
+      pianoRollSnap: snap.pianoRollSnap,
+      harmonizer3rd: snap.harmonizer3rd,
+      harmonizer5th: snap.harmonizer5th,
+      harmonizer7th: snap.harmonizer7th,
+      strumAmount: snap.strumAmount,
+      humanizeAmount: snap.humanizeAmount,
+      morphContour: snap.morphContour,
+    });
+    return true;
+  },
+
+  renameSavedProject: (id, newName) => {
+    const s = get();
+    const res = renameProjectInLibrary(
+      { activeProjectId: s.activeProjectId, projects: s.savedProjects },
+      id,
+      newName
+    );
+    if (!res.ok || !res.project) {
+      set({ projectStorageError: res.error ?? 'Failed to rename project.' });
+      return { ok: false, error: res.error };
+    }
+    set({
+      savedProjects: res.library.projects,
+      activeProjectName: s.activeProjectId === id ? res.project.name : s.activeProjectName,
+      lastSavedAt: s.activeProjectId === id ? res.project.updatedAt : s.lastSavedAt,
+      projectStorageError: null,
+    });
+    return { ok: true };
+  },
+
+  duplicateSavedProject: (id) => {
+    const s = get();
+    const res = duplicateProjectInLibrary(
+      { activeProjectId: s.activeProjectId, projects: s.savedProjects },
+      id
+    );
+    if (!res.ok || !res.project) {
+      set({ projectStorageError: res.error ?? 'Failed to duplicate project.' });
+      return { ok: false, error: res.error };
+    }
+    set({
+      savedProjects: res.library.projects,
+      projectStorageError: null,
+    });
+    return { ok: true };
+  },
+
+  deleteSavedProject: (id) => {
+    const s = get();
+    const res = deleteProjectFromLibrary(
+      { activeProjectId: s.activeProjectId, projects: s.savedProjects },
+      id
+    );
+    if (!res.ok) {
+      set({ projectStorageError: res.error ?? 'Failed to delete project.' });
+      return { ok: false, error: res.error };
+    }
+    set({
+      savedProjects: res.library.projects,
+      activeProjectId: res.library.activeProjectId,
+      lastSavedAt: s.activeProjectId === id ? null : s.lastSavedAt,
+      projectStorageError: null,
+    });
+    return { ok: true };
+  },
+
+  createNewBlankProject: (name) => {
+    const s = get();
+    const blank = createBlankArrangementSnapshot();
+    const res = saveProjectToLibrary(
+      { activeProjectId: s.activeProjectId, projects: s.savedProjects },
+      { name, snapshot: blank, saveAsNew: true }
+    );
+    if (!res.ok || !res.project) {
+      set({ projectStorageError: res.error ?? 'Failed to create blank arrangement.' });
+      return { ok: false, error: res.error };
+    }
+    set({
+      savedProjects: res.library.projects,
+      activeProjectId: res.project.id,
+      activeProjectName: res.project.name,
+      lastSavedAt: res.project.updatedAt,
+      projectStorageError: null,
+      isPlaying: false,
+      currentBar: 1,
+      currentStep: 0,
+      bpm: blank.bpm,
+      swing: blank.swing,
+      loopEnabled: blank.loopEnabled,
+      loopStartBar: blank.loopStartBar,
+      loopEndBar: blank.loopEndBar,
+      transportMode: blank.transportMode,
+      quantumQuantizeActive: blank.quantumQuantizeActive,
+      timeWarpRatio: blank.timeWarpRatio,
+      masterVolumeDb: blank.masterVolumeDb,
+      masterMuted: blank.masterMuted,
+      masterSolo: blank.masterSolo,
+      masterLoudnessTarget: blank.masterLoudnessTarget,
+      mixerChannels: blank.mixerChannels,
+      playlistTracks: blank.playlistTracks,
+      playlistClips: blank.playlistClips,
+      stepRows: blank.stepRows,
+      selectedStepRowId: blank.selectedStepRowId,
+      pianoRollNotes: blank.pianoRollNotes,
+      pianoRollScaleLock: blank.pianoRollScaleLock,
+      pianoRollSnap: blank.pianoRollSnap,
+      harmonizer3rd: blank.harmonizer3rd,
+      harmonizer5th: blank.harmonizer5th,
+      harmonizer7th: blank.harmonizer7th,
+      strumAmount: blank.strumAmount,
+      humanizeAmount: blank.humanizeAmount,
+      morphContour: blank.morphContour,
+    });
+    return { ok: true };
+  },
+
+  resetToDemoProject: () => {
+    const s = get();
+    const demo = createDemoArrangementSnapshot();
+    setActiveProjectInLibrary({ activeProjectId: s.activeProjectId, projects: s.savedProjects }, null);
+    set({
+      activeProjectId: null,
+      activeProjectName: DAW_BRAND.projectFile.replace(/\.flp$/i, ''),
+      lastSavedAt: null,
+      projectStorageError: null,
+      isPlaying: false,
+      currentBar: 41.0,
+      currentStep: 12,
+      bpm: demo.bpm,
+      swing: demo.swing,
+      loopEnabled: demo.loopEnabled,
+      loopStartBar: demo.loopStartBar,
+      loopEndBar: demo.loopEndBar,
+      transportMode: demo.transportMode,
+      quantumQuantizeActive: demo.quantumQuantizeActive,
+      timeWarpRatio: demo.timeWarpRatio,
+      masterVolumeDb: demo.masterVolumeDb,
+      masterMuted: demo.masterMuted,
+      masterSolo: demo.masterSolo,
+      masterLoudnessTarget: demo.masterLoudnessTarget,
+      mixerChannels: demo.mixerChannels,
+      playlistTracks: demo.playlistTracks,
+      playlistClips: demo.playlistClips,
+      stepRows: demo.stepRows,
+      selectedStepRowId: demo.selectedStepRowId,
+      pianoRollNotes: demo.pianoRollNotes,
+      pianoRollScaleLock: demo.pianoRollScaleLock,
+      pianoRollSnap: demo.pianoRollSnap,
+      harmonizer3rd: demo.harmonizer3rd,
+      harmonizer5th: demo.harmonizer5th,
+      harmonizer7th: demo.harmonizer7th,
+      strumAmount: demo.strumAmount,
+      humanizeAmount: demo.humanizeAmount,
+      morphContour: demo.morphContour,
+    });
+  },
+
+  clearProjectStorageError: () => set({ projectStorageError: null }),
+}));

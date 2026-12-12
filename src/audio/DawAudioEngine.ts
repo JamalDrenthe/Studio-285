@@ -1,0 +1,531 @@
+import { useDawStore } from '../store/useDawStore';
+import type { MixerChannel } from '../types/daw';
+import { dbToGain, evaluateAutomationCurve, stepTimeWithSwing } from '../utils/musicTheory';
+import {
+  createImpulseResponse,
+  createNoiseBuffer,
+  triggerDrumVoice,
+  triggerSynthVoice,
+} from './synthVoices';
+
+interface ChannelNodes {
+  input: GainNode;
+  eqLow: BiquadFilterNode;
+  eqMid: BiquadFilterNode;
+  eqHigh: BiquadFilterNode;
+  compressor: DynamicsCompressorNode;
+  panner3d: PannerNode;
+  stereoPan: StereoPannerNode;
+  fader: GainNode;
+  reverbSend: GainNode;
+  delaySend: GainNode;
+  analyser: AnalyserNode;
+  dataArray: Uint8Array<ArrayBuffer>;
+}
+
+class DawAudioEngine {
+  private ctx: AudioContext | null = null;
+  private masterGain: GainNode | null = null;
+  private masterLimiter: DynamicsCompressorNode | null = null;
+  private masterAnalyserL: AnalyserNode | null = null;
+  private masterAnalyserR: AnalyserNode | null = null;
+  private masterFftAnalyser: AnalyserNode | null = null;
+  private masterFilter: BiquadFilterNode | null = null;
+
+  private reverbConvolver: ConvolverNode | null = null;
+  private reverbReturn: GainNode | null = null;
+  private delayNode: DelayNode | null = null;
+  private delayFeedback: GainNode | null = null;
+  private delayReturn: GainNode | null = null;
+
+  private channels = new Map<number, ChannelNodes>();
+  private decodedAssets = new Map<string, AudioBuffer>();
+  private activeBufferSources = new Set<AudioBufferSourceNode>();
+
+  private schedulerTimer: number | null = null;
+  private nextStepTime = 0;
+  private currentSixteenth = 0;
+  private lastPlayedClipTriggers = new Set<string>();
+  private noiseBuffer: AudioBuffer | null = null;
+
+  public channelLevels = new Float32Array(21);
+  public masterLevelL = 0;
+  public masterLevelR = 0;
+  public masterWaveform = new Float32Array(128);
+  public masterSpectrum = new Uint8Array(64);
+  public channelGainReduction = new Float32Array(21);
+
+  public init(): AudioContext {
+    if (this.ctx) {
+      if (this.ctx.state === 'suspended') {
+        void this.ctx.resume();
+      }
+      return this.ctx;
+    }
+
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    const ctx = new AudioCtx({ latencyHint: 'interactive' });
+    this.ctx = ctx;
+    this.noiseBuffer = createNoiseBuffer(ctx, 2.0);
+
+    this.masterFilter = ctx.createBiquadFilter();
+    this.masterFilter.type = 'lowpass';
+    this.masterFilter.frequency.value = 18000;
+    this.masterFilter.Q.value = 1.2;
+
+    this.masterGain = ctx.createGain();
+    this.masterGain.gain.value = dbToGain(useDawStore.getState().masterVolumeDb);
+
+    this.masterLimiter = ctx.createDynamicsCompressor();
+    this.masterLimiter.threshold.value = -2.0;
+    this.masterLimiter.knee.value = 4;
+    this.masterLimiter.ratio.value = 12;
+    this.masterLimiter.attack.value = 0.002;
+    this.masterLimiter.release.value = 0.08;
+
+    const splitter = ctx.createChannelSplitter(2);
+    this.masterAnalyserL = ctx.createAnalyser();
+    this.masterAnalyserL.fftSize = 256;
+    this.masterAnalyserR = ctx.createAnalyser();
+    this.masterAnalyserR.fftSize = 256;
+
+    this.masterFftAnalyser = ctx.createAnalyser();
+    this.masterFftAnalyser.fftSize = 256;
+    this.masterFftAnalyser.smoothingTimeConstant = 0.78;
+
+    this.masterFilter.connect(this.masterGain);
+    this.masterGain.connect(this.masterLimiter);
+    this.masterLimiter.connect(this.masterFftAnalyser);
+    this.masterLimiter.connect(splitter);
+    splitter.connect(this.masterAnalyserL, 0);
+    splitter.connect(this.masterAnalyserR, 1);
+    this.masterFftAnalyser.connect(ctx.destination);
+
+    this.reverbConvolver = ctx.createConvolver();
+    this.reverbConvolver.buffer = createImpulseResponse(ctx, 2.4, 2.8);
+    this.reverbReturn = ctx.createGain();
+    this.reverbReturn.gain.value = 0.42;
+    this.reverbConvolver.connect(this.reverbReturn);
+    this.reverbReturn.connect(this.masterFilter);
+
+    this.delayNode = ctx.createDelay(2.0);
+    this.delayNode.delayTime.value = (60 / useDawStore.getState().bpm) * 0.75;
+    this.delayFeedback = ctx.createGain();
+    this.delayFeedback.gain.value = 0.36;
+    this.delayReturn = ctx.createGain();
+    this.delayReturn.gain.value = 0.34;
+    this.delayNode.connect(this.delayFeedback);
+    this.delayFeedback.connect(this.delayNode);
+    this.delayNode.connect(this.delayReturn);
+    this.delayReturn.connect(this.masterFilter);
+
+    useDawStore.getState().mixerChannels.forEach((ch) => {
+      this.channels.set(ch.id, this.createChannelNodes(ctx, ch));
+    });
+
+    const latencyMs = ((ctx.baseLatency ?? 0.005) + (ctx.outputLatency ?? 0)) * 1000;
+    useDawStore.getState().setTelemetry({
+      audioLatencyMs: Number(Math.max(0.4, latencyMs).toFixed(2)),
+    });
+
+    return ctx;
+  }
+
+  private createChannelNodes(ctx: AudioContext, ch: MixerChannel): ChannelNodes {
+    const input = ctx.createGain();
+    const eqLow = ctx.createBiquadFilter();
+    eqLow.type = 'lowshelf';
+    eqLow.frequency.value = ch.eqBands[0]?.freq ?? 110;
+    eqLow.gain.value = ch.eqBands[0]?.gain ?? 0;
+
+    const eqMid = ctx.createBiquadFilter();
+    eqMid.type = 'peaking';
+    eqMid.frequency.value = ch.eqBands[1]?.freq ?? 1400;
+    eqMid.Q.value = ch.eqBands[1]?.q ?? 1.4;
+    eqMid.gain.value = ch.eqBands[1]?.gain ?? 0;
+
+    const eqHigh = ctx.createBiquadFilter();
+    eqHigh.type = 'highshelf';
+    eqHigh.frequency.value = ch.eqBands[2]?.freq ?? 7200;
+    eqHigh.gain.value = ch.eqBands[2]?.gain ?? 0;
+
+    const compressor = ctx.createDynamicsCompressor();
+    compressor.threshold.value = ch.compressor.threshold;
+    compressor.ratio.value = ch.compressor.ratio;
+    compressor.attack.value = ch.compressor.attack;
+    compressor.release.value = ch.compressor.release;
+
+    const panner3d = ctx.createPanner();
+    panner3d.panningModel = 'HRTF';
+    panner3d.distanceModel = 'inverse';
+    panner3d.refDistance = 1;
+    panner3d.maxDistance = 20;
+    panner3d.positionX.value = ch.spatial.x * 3;
+    panner3d.positionY.value = ch.spatial.y * 3;
+    panner3d.positionZ.value = ch.spatial.z * 3 - 1;
+
+    const stereoPan = ctx.createStereoPanner();
+    stereoPan.pan.value = ch.pan;
+
+    const fader = ctx.createGain();
+    fader.gain.value = ch.muted ? 0 : dbToGain(ch.volumeDb);
+
+    const reverbSend = ctx.createGain();
+    reverbSend.gain.value = ch.reverbWet;
+
+    const delaySend = ctx.createGain();
+    delaySend.gain.value = ch.delayWet;
+
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 128;
+
+    input.connect(eqLow);
+    eqLow.connect(eqMid);
+    eqMid.connect(eqHigh);
+    eqHigh.connect(compressor);
+    compressor.connect(panner3d);
+    panner3d.connect(stereoPan);
+    stereoPan.connect(fader);
+    fader.connect(analyser);
+    analyser.connect(this.masterFilter!);
+
+    fader.connect(reverbSend);
+    reverbSend.connect(this.reverbConvolver!);
+
+    fader.connect(delaySend);
+    delaySend.connect(this.delayNode!);
+
+    return {
+      input,
+      eqLow,
+      eqMid,
+      eqHigh,
+      compressor,
+      panner3d,
+      stereoPan,
+      fader,
+      reverbSend,
+      delaySend,
+      analyser,
+      dataArray: new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount)),
+    };
+  }
+
+  public syncMixerState(): void {
+    if (!this.ctx) return;
+    const state = useDawStore.getState();
+    const now = this.ctx.currentTime;
+
+    if (this.masterGain) {
+      this.masterGain.gain.setTargetAtTime(state.masterMuted ? 0 : dbToGain(state.masterVolumeDb), now, 0.015);
+    }
+    if (this.delayNode) {
+      this.delayNode.delayTime.setTargetAtTime((60 / state.bpm) * 0.75, now, 0.03);
+    }
+
+    const anySolo = state.mixerChannels.some((c) => c.solo);
+
+    state.mixerChannels.forEach((ch) => {
+      const nodes = this.channels.get(ch.id);
+      if (!nodes) return;
+
+      const eqEnabled = ch.fxSlots[0]?.enabled ?? true;
+      const compEnabled = ch.fxSlots[1]?.enabled ?? true;
+      const spatialEnabled = ch.fxSlots[3]?.enabled ?? true;
+      const reverbEnabled = ch.fxSlots[4]?.enabled ?? true;
+      const delayEnabled = ch.fxSlots[6]?.enabled ?? true;
+
+      nodes.eqLow.frequency.setTargetAtTime(ch.eqBands[0]?.freq ?? 110, now, 0.02);
+      nodes.eqLow.gain.setTargetAtTime(eqEnabled ? (ch.eqBands[0]?.gain ?? 0) : 0, now, 0.02);
+
+      nodes.eqMid.frequency.setTargetAtTime(ch.eqBands[1]?.freq ?? 1400, now, 0.02);
+      nodes.eqMid.gain.setTargetAtTime(eqEnabled ? (ch.eqBands[1]?.gain ?? 0) : 0, now, 0.02);
+
+      nodes.eqHigh.frequency.setTargetAtTime(ch.eqBands[2]?.freq ?? 7200, now, 0.02);
+      nodes.eqHigh.gain.setTargetAtTime(eqEnabled ? (ch.eqBands[2]?.gain ?? 0) : 0, now, 0.02);
+
+      nodes.compressor.threshold.setTargetAtTime(compEnabled ? ch.compressor.threshold : 0, now, 0.02);
+      nodes.compressor.ratio.setTargetAtTime(compEnabled ? ch.compressor.ratio : 1, now, 0.02);
+
+      nodes.panner3d.positionX.setTargetAtTime(spatialEnabled ? ch.spatial.x * 3.2 : 0, now, 0.025);
+      nodes.panner3d.positionY.setTargetAtTime(spatialEnabled ? ch.spatial.y * 3.2 : 0, now, 0.025);
+      nodes.panner3d.positionZ.setTargetAtTime(spatialEnabled ? ch.spatial.z * 3.2 - 1 : -1, now, 0.025);
+
+      nodes.stereoPan.pan.setTargetAtTime(ch.pan, now, 0.02);
+
+      const audible = !ch.muted && (!anySolo || ch.solo);
+      nodes.fader.gain.setTargetAtTime(audible ? dbToGain(ch.volumeDb) : 0, now, 0.015);
+      nodes.reverbSend.gain.setTargetAtTime(reverbEnabled ? ch.reverbWet : 0, now, 0.02);
+      nodes.delaySend.gain.setTargetAtTime(delayEnabled ? ch.delayWet : 0, now, 0.02);
+    });
+  }
+
+  public start(): void {
+    const ctx = this.init();
+    this.syncMixerState();
+    if (this.schedulerTimer !== null) return;
+
+    const state = useDawStore.getState();
+    this.currentSixteenth = Math.max(0, Math.floor((state.currentBar - 1) * 16));
+    this.nextStepTime = ctx.currentTime + 0.04;
+    this.lastPlayedClipTriggers.clear();
+    useDawStore.getState().setIsPlaying(true);
+
+    this.schedulerTimer = window.setInterval(() => this.schedulerTick(), 22);
+  }
+
+  public stop(): void {
+    if (this.schedulerTimer !== null) {
+      window.clearInterval(this.schedulerTimer);
+      this.schedulerTimer = null;
+    }
+    this.activeBufferSources.forEach((src) => {
+      try {
+        src.stop();
+      } catch {
+        // stopped
+      }
+    });
+    this.activeBufferSources.clear();
+    useDawStore.getState().setIsPlaying(false);
+  }
+
+  public togglePlay(): void {
+    if (useDawStore.getState().isPlaying) this.stop();
+    else this.start();
+  }
+
+  public async loadAudioAsset(assetId: string, url: string): Promise<AudioBuffer | null> {
+    if (this.decodedAssets.has(assetId)) return this.decodedAssets.get(assetId)!;
+    try {
+      const ctx = this.init();
+      const resp = await fetch(url);
+      if (!resp.ok) return null;
+      const arr = await resp.arrayBuffer();
+      const decoded = await ctx.decodeAudioData(arr);
+      this.decodedAssets.set(assetId, decoded);
+      return decoded;
+    } catch {
+      return null;
+    }
+  }
+
+  public previewAsset(assetId: string, url: string, insertId = 18): void {
+    void this.loadAudioAsset(assetId, url).then((buf) => {
+      if (!buf || !this.ctx) return;
+      const nodes = this.channels.get(insertId) ?? this.channels.get(18);
+      if (!nodes) return;
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(nodes.input);
+      src.start();
+      this.activeBufferSources.add(src);
+      src.onended = () => this.activeBufferSources.delete(src);
+    });
+  }
+
+  private schedulerTick(): void {
+    if (!this.ctx) return;
+    const state = useDawStore.getState();
+    if (!state.isPlaying) return;
+
+    const sixteenthSec = 60 / state.bpm / 4;
+    while (this.nextStepTime < this.ctx.currentTime + 0.11) {
+      this.scheduleStep(this.currentSixteenth, this.nextStepTime, sixteenthSec);
+      this.nextStepTime += sixteenthSec;
+      this.currentSixteenth++;
+
+      if (state.transportMode === 'pat') {
+        if (this.currentSixteenth % 32 === 0) this.currentSixteenth -= 32;
+      } else if (state.loopEnabled) {
+        const loopEndSixteenth = (state.loopEndBar - 1) * 16;
+        const loopStartSixteenth = (state.loopStartBar - 1) * 16;
+        if (this.currentSixteenth >= loopEndSixteenth) {
+          this.currentSixteenth = loopStartSixteenth;
+          this.lastPlayedClipTriggers.clear();
+        }
+      } else if (this.currentSixteenth >= 89 * 16) {
+        this.currentSixteenth = 0;
+        this.lastPlayedClipTriggers.clear();
+      }
+    }
+  }
+
+  private scheduleStep(globalStep: number, rawTime: number, sixteenthSec: number): void {
+    if (!this.ctx) return;
+    const state = useDawStore.getState();
+    const stepIn32 = ((globalStep % 32) + 32) % 32;
+    const stepIn64 = ((globalStep % 64) + 64) % 64;
+    const barPos = 1 + globalStep / 16;
+
+    const swingOffset = stepTimeWithSwing(stepIn32, sixteenthSec, state.swing) - stepIn32 * sixteenthSec;
+    const t = rawTime + swingOffset;
+
+    const delayMs = Math.max(0, (t - this.ctx.currentTime) * 1000);
+    window.setTimeout(() => {
+      if (useDawStore.getState().isPlaying) {
+        useDawStore.getState().setCurrentStep(stepIn32);
+        useDawStore.getState().setCurrentBar(barPos);
+      }
+    }, delayMs);
+
+    this.applyAutomationAtBar(barPos, t);
+
+    const kickTrackActive = !state.playlistTracks[0]?.muted;
+    const percTrackActive = !state.playlistTracks[1]?.muted;
+    state.stepRows.forEach((row) => {
+      if (row.muted) return;
+      if (state.transportMode === 'song' && row.category === 'drums' && !kickTrackActive && !percTrackActive) {
+        return;
+      }
+      if (row.steps[stepIn32]) {
+        const ch = this.channels.get(row.mixerInsert) ?? this.channels.get(1);
+        if (ch && this.ctx) {
+          triggerDrumVoice(this.ctx, ch.input, this.noiseBuffer, row, t, row.velocities[stepIn32] ?? 0.8, row.pitches[stepIn32] ?? 0);
+        }
+      }
+    });
+
+    const leadTrackMuted = state.playlistTracks[6]?.muted;
+    if (!leadTrackMuted) {
+      state.pianoRollNotes.forEach((note) => {
+        if (note.muted || Math.round(note.startStep) !== stepIn64) return;
+        const ch = this.channels.get(note.chordLabel ? 7 : 9) ?? this.channels.get(9);
+        if (!ch || !this.ctx) return;
+        const strumDelay = note.chordLabel ? state.strumAmount * 0.03 * (note.pitch % 5) : 0;
+        const durSec = Math.max(0.08, note.durationSteps * sixteenthSec * (0.6 + note.release * 0.5));
+        triggerSynthVoice(
+          this.ctx,
+          ch.input,
+          note.pitch,
+          t + strumDelay,
+          durSec,
+          note.velocity * 0.65,
+          note.chordLabel ? 'chord' : 'lead',
+          note.slideTo
+        );
+      });
+    }
+
+    if (state.transportMode === 'song') {
+      state.playlistClips.forEach((clip) => {
+        if (clip.muted || !clip.audioAssetId) return;
+        const clipStartSixteenth = (clip.startBar - 1) * 16;
+        const trigKey = `${clip.id}_${Math.floor(barPos)}`;
+        if (globalStep === clipStartSixteenth && !this.lastPlayedClipTriggers.has(trigKey)) {
+          this.lastPlayedClipTriggers.add(trigKey);
+          const buf = this.decodedAssets.get(clip.audioAssetId);
+          if (buf && this.ctx) {
+            const track = state.playlistTracks.find((tr) => tr.id === clip.trackId);
+            if (track && !track.muted) {
+              const ch = this.channels.get(track.mixerInsert) ?? this.channels.get(18);
+              if (ch) {
+                const src = this.ctx.createBufferSource();
+                src.buffer = buf;
+                src.connect(ch.input);
+                src.start(t);
+                this.activeBufferSources.add(src);
+                src.onended = () => this.activeBufferSources.delete(src);
+              }
+            }
+          }
+        }
+      });
+    }
+  }
+
+  private applyAutomationAtBar(bar: number, time: number): void {
+    if (!this.ctx) return;
+    const tracks = useDawStore.getState().playlistTracks;
+    const cutoffTrack = tracks.find((tr) => tr.automationTarget === 'cutoff');
+    if (cutoffTrack && !cutoffTrack.muted && cutoffTrack.automationPoints && this.masterFilter) {
+      const val = evaluateAutomationCurve(cutoffTrack.automationPoints, bar);
+      this.masterFilter.frequency.setTargetAtTime(320 * Math.pow(18500 / 320, val), time, 0.04);
+    }
+    const reverbTrack = tracks.find((tr) => tr.automationTarget === 'reverb');
+    if (reverbTrack && !reverbTrack.muted && reverbTrack.automationPoints && this.reverbReturn) {
+      const val = evaluateAutomationCurve(reverbTrack.automationPoints, bar);
+      this.reverbReturn.gain.setTargetAtTime(0.12 + val * 0.55, time, 0.05);
+    }
+    const panTrack = tracks.find((tr) => tr.automationTarget === 'pan3d');
+    if (panTrack && !panTrack.muted && panTrack.automationPoints) {
+      const val = evaluateAutomationCurve(panTrack.automationPoints, bar);
+      const spatialNodes = this.channels.get(19);
+      if (spatialNodes) {
+        const angle = (val - 0.5) * Math.PI * 1.4;
+        spatialNodes.panner3d.positionX.setTargetAtTime(Math.sin(angle) * 3.0, time, 0.05);
+        spatialNodes.panner3d.positionZ.setTargetAtTime(-Math.cos(angle) * 3.0, time, 0.05);
+      }
+    }
+  }
+
+  public triggerPad(rowId: string, velocity = 0.9): void {
+    const ctx = this.init();
+    this.syncMixerState();
+    const row = useDawStore.getState().stepRows.find((r) => r.id === rowId);
+    if (!row) return;
+    const ch = this.channels.get(row.mixerInsert) ?? this.channels.get(1);
+    if (ch) triggerDrumVoice(ctx, ch.input, this.noiseBuffer, row, ctx.currentTime + 0.005, velocity, 0);
+  }
+
+  public triggerPianoKey(midiPitch: number, velocity = 0.82): void {
+    const ctx = this.init();
+    this.syncMixerState();
+    const ch = this.channels.get(9);
+    if (ch) triggerSynthVoice(ctx, ch.input, midiPitch, ctx.currentTime + 0.005, 0.36, velocity, 'lead');
+  }
+
+  public sampleMeters(): void {
+    const isPlaying = useDawStore.getState().isPlaying;
+    if (!this.ctx) {
+      this.masterLevelL *= 0.85;
+      this.masterLevelR *= 0.85;
+      for (let i = 1; i <= 20; i++) {
+        this.channelLevels[i] *= 0.85;
+        this.channelGainReduction[i] *= 0.85;
+      }
+      return;
+    }
+
+    const bufL = new Uint8Array(this.masterAnalyserL!.fftSize);
+    const bufR = new Uint8Array(this.masterAnalyserR!.fftSize);
+    this.masterAnalyserL!.getByteTimeDomainData(bufL);
+    this.masterAnalyserR!.getByteTimeDomainData(bufR);
+
+    let peakL = 0;
+    let peakR = 0;
+    for (let i = 0; i < bufL.length; i++) {
+      const vl = Math.abs((bufL[i] - 128) / 128);
+      const vr = Math.abs((bufR[i] - 128) / 128);
+      if (vl > peakL) peakL = vl;
+      if (vr > peakR) peakR = vr;
+      if (i < this.masterWaveform.length) this.masterWaveform[i] = (bufL[i] - 128) / 128;
+    }
+    this.masterLevelL = Math.max(peakL * 1.4, this.masterLevelL * 0.86);
+    this.masterLevelR = Math.max(peakR * 1.4, this.masterLevelR * 0.86);
+
+    const fft = new Uint8Array(this.masterFftAnalyser!.frequencyBinCount);
+    this.masterFftAnalyser!.getByteFrequencyData(fft);
+    for (let i = 0; i < this.masterSpectrum.length && i < fft.length; i++) {
+      this.masterSpectrum[i] = fft[i];
+    }
+
+    this.channels.forEach((nodes, id) => {
+      nodes.analyser.getByteTimeDomainData(nodes.dataArray);
+      let peak = 0;
+      for (let i = 0; i < nodes.dataArray.length; i++) {
+        const v = Math.abs((nodes.dataArray[i] - 128) / 128);
+        if (v > peak) peak = v;
+      }
+      this.channelLevels[id] = Math.min(
+        1,
+        isPlaying ? Math.max(peak * 1.65, this.channelLevels[id] * 0.85) : peak * 1.5
+      );
+      this.channelGainReduction[id] = Math.abs(nodes.compressor.reduction ?? 0);
+    });
+  }
+}
+
+export const dawAudioEngine = new DawAudioEngine();

@@ -1,0 +1,638 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  AudioWaveform,
+  Box,
+  Cpu,
+  Disc3,
+  Globe,
+  Guitar,
+  Layers,
+  Mic,
+  MousePointer2,
+  Music,
+  Paintbrush,
+  Pencil,
+  Piano,
+  Plus,
+  Scissors,
+  Sliders,
+  Sparkles,
+  Volume2,
+  VolumeX,
+  Wind,
+  Zap,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
+import { dawAudioEngine } from '../../audio/DawAudioEngine';
+import { PICKER_ITEMS, SECTION_MARKERS } from '../../data/demoProject';
+import { useDawStore } from '../../store/useDawStore';
+import type { PlaylistClip, PlaylistTrack } from '../../types/daw';
+import { generateDeterministicPeaks } from '../../utils/musicTheory';
+
+const PICKER_CATEGORIES = ['Patterns', 'Audio', 'Automation', 'AI Generative Stems', 'Spatial 3D'];
+const TOTAL_BARS = 90;
+const ROW_HEIGHT = 34;
+
+function TrackIcon({ icon, color }: { icon: string; color: string }) {
+  const cls = 'w-3.5 h-3.5 shrink-0';
+  switch (icon) {
+    case 'drum':
+    case 'sub':
+      return <Disc3 className={cls} style={{ color }} />;
+    case 'perc':
+      return <AudioWaveform className={cls} style={{ color }} />;
+    case 'keys':
+    case 'arp':
+      return <Piano className={cls} style={{ color }} />;
+    case 'mic':
+    case 'chops':
+      return <Mic className={cls} style={{ color }} />;
+    case 'guitar':
+      return <Guitar className={cls} style={{ color }} />;
+    case 'riser':
+      return <Wind className={cls} style={{ color }} />;
+    case 'impact':
+      return <Zap className={cls} style={{ color }} />;
+    case 'auto':
+      return <Sliders className={cls} style={{ color }} />;
+    case 'ai':
+      return <Cpu className={cls} style={{ color }} />;
+    default:
+      return <Music className={cls} style={{ color }} />;
+  }
+}
+
+export const PlaylistView: React.FC = () => {
+  const tracks = useDawStore((s) => s.playlistTracks);
+  const clips = useDawStore((s) => s.playlistClips);
+  const currentBar = useDawStore((s) => s.currentBar);
+  const loopEnabled = useDawStore((s) => s.loopEnabled);
+  const loopStartBar = useDawStore((s) => s.loopStartBar);
+  const loopEndBar = useDawStore((s) => s.loopEndBar);
+  const playlistTool = useDawStore((s) => s.playlistTool);
+  const playlistZoom = useDawStore((s) => s.playlistZoom);
+  const selectedPickerCategory = useDawStore((s) => s.selectedPickerCategory);
+  const aiAssets = useDawStore((s) => s.aiAssets);
+
+  const setPlaylistTool = useDawStore((s) => s.setPlaylistTool);
+  const setPlaylistZoom = useDawStore((s) => s.setPlaylistZoom);
+  const setSelectedPickerCategory = useDawStore((s) => s.setSelectedPickerCategory);
+  const toggleTrackMute = useDawStore((s) => s.toggleTrackMute);
+  const setCurrentBar = useDawStore((s) => s.setCurrentBar);
+  const addPlaylistClip = useDawStore((s) => s.addPlaylistClip);
+  const movePlaylistClip = useDawStore((s) => s.movePlaylistClip);
+  const resizePlaylistClip = useDawStore((s) => s.resizePlaylistClip);
+  const toggleClipMute = useDawStore((s) => s.toggleClipMute);
+  const deletePlaylistClip = useDawStore((s) => s.deletePlaylistClip);
+  const updateAutomationPoint = useDawStore((s) => s.updateAutomationPoint);
+  const commitAssetToPlaylist = useDawStore((s) => s.commitAssetToPlaylist);
+
+  const [draggingAuto, setDraggingAuto] = useState<{ trackId: number; pointIndex: number } | null>(null);
+  const [draggingClip, setDraggingClip] = useState<{
+    clipId: string;
+    mode: 'move' | 'resize';
+    startX: number;
+    origBar: number;
+    origLen: number;
+    origTrackId: number;
+  } | null>(null);
+  const [meterLevels, setMeterLevels] = useState<number[]>(() => Array(21).fill(0));
+  const timelineRef = useRef<HTMLDivElement | null>(null);
+
+  const barWidth = Math.round(13.2 * playlistZoom);
+  const timelineWidth = TOTAL_BARS * barWidth;
+
+  // Refresh track mini meters smoothly at ~20fps for crisp look without over-rendering
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      const next: number[] = [];
+      for (let i = 0; i <= 20; i++) {
+        next.push(dawAudioEngine.channelLevels[i] || 0);
+      }
+      setMeterLevels(next);
+    }, 55);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const handleRulerSeek = (e: React.MouseEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const bar = Math.max(1, Math.min(TOTAL_BARS, 1 + x / barWidth));
+    setCurrentBar(bar);
+  };
+
+  const handleDropPickerItem = (item: (typeof PICKER_ITEMS)[number]) => {
+    const targetTrack =
+      item.type === 'automation' ? 13 : item.category === 'Audio' ? 8 : item.category === 'Spatial 3D' ? 11 : 1;
+    const clip: PlaylistClip = {
+      id: `clip_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+      trackId: targetTrack,
+      name: item.name,
+      startBar: Math.max(1, Math.floor(currentBar)),
+      lengthBars: item.lengthBars,
+      color: item.color,
+      type: item.type,
+      waveformPeaks: item.type === 'audio' ? generateDeterministicPeaks(item.name, 48) : undefined,
+    };
+    addPlaylistClip(clip);
+  };
+
+  const handleTimelinePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (draggingClip) {
+      const dx = e.clientX - draggingClip.startX;
+      const deltaBars = Math.round(dx / barWidth);
+      if (draggingClip.mode === 'move') {
+        movePlaylistClip(draggingClip.clipId, draggingClip.origTrackId, draggingClip.origBar + deltaBars);
+      } else {
+        resizePlaylistClip(draggingClip.clipId, Math.max(1, draggingClip.origLen + deltaBars));
+      }
+      return;
+    }
+    if (draggingAuto && timelineRef.current) {
+      const rect = timelineRef.current.getBoundingClientRect();
+      const scrollLeft = timelineRef.current.scrollLeft;
+      const trackIndex = tracks.findIndex((t) => t.id === draggingAuto.trackId);
+      if (trackIndex < 0) return;
+      const x = e.clientX - rect.left + scrollLeft;
+      const trackTop = 36 + trackIndex * ROW_HEIGHT;
+      const yInTrack = e.clientY - rect.top + timelineRef.current.scrollTop - trackTop;
+      const bar = Math.max(1, Math.min(89, 1 + x / barWidth));
+      const val = Math.max(0.05, Math.min(0.98, 1 - yInTrack / ROW_HEIGHT));
+      updateAutomationPoint(draggingAuto.trackId, draggingAuto.pointIndex, { bar, value: val });
+    }
+  };
+
+  const handleTimelinePointerUp = () => {
+    setDraggingClip(null);
+    setDraggingAuto(null);
+  };
+
+  const handleClipClick = (e: React.MouseEvent, clip: PlaylistClip) => {
+    e.stopPropagation();
+    if (playlistTool === 'mute') {
+      toggleClipMute(clip.id);
+    } else if (playlistTool === 'slice' && clip.lengthBars >= 2) {
+      const half = Math.floor(clip.lengthBars / 2);
+      resizePlaylistClip(clip.id, half);
+      addPlaylistClip({
+        ...clip,
+        id: `${clip.id}_s_${Date.now()}`,
+        startBar: clip.startBar + half,
+        lengthBars: clip.lengthBars - half,
+      });
+    } else if (e.altKey) {
+      deletePlaylistClip(clip.id);
+    }
+  };
+
+  const filteredPickerItems = PICKER_ITEMS.filter(
+    (item) => selectedPickerCategory === 'Patterns' || item.category === selectedPickerCategory
+  );
+
+  const renderAutomationTrack = (track: PlaylistTrack) => {
+    const pts = track.automationPoints ?? [];
+    if (pts.length < 2) return null;
+    const coords = pts.map((p) => ({
+      x: (p.bar - 1) * barWidth,
+      y: (1 - p.value) * (ROW_HEIGHT - 8) + 4,
+    }));
+
+    let d = `M ${coords[0].x} ${coords[0].y}`;
+    for (let i = 0; i < coords.length - 1; i++) {
+      const c0 = coords[i];
+      const c1 = coords[i + 1];
+      const mx = (c0.x + c1.x) / 2;
+      d += ` C ${mx} ${c0.y}, ${mx} ${c1.y}, ${c1.x} ${c1.y}`;
+    }
+
+    const fillD = `${d} L ${coords[coords.length - 1].x} ${ROW_HEIGHT} L ${coords[0].x} ${ROW_HEIGHT} Z`;
+
+    return (
+      <svg
+        width={timelineWidth}
+        height={ROW_HEIGHT}
+        className="absolute inset-0 overflow-visible pointer-events-none"
+      >
+        <path d={fillD} fill={track.color} fillOpacity={0.14} />
+        <path
+          d={d}
+          fill="none"
+          stroke={track.color}
+          strokeWidth={1.8}
+          style={{ filter: `drop-shadow(0 0 4px ${track.color})` }}
+        />
+        {coords.map((pt, idx) => (
+          <circle
+            key={idx}
+            cx={pt.x}
+            cy={pt.y}
+            r={3.5}
+            fill="#0b0f17"
+            stroke={track.color}
+            strokeWidth={1.6}
+            className="pointer-events-auto cursor-ns-resize"
+            onPointerDown={(e) => {
+              e.stopPropagation();
+              setDraggingAuto({ trackId: track.id, pointIndex: idx });
+            }}
+          />
+        ))}
+      </svg>
+    );
+  };
+
+  return (
+    <div className="flex-1 flex flex-col min-h-0 bg-[#0d121d] px-2 pb-1.5 pt-1">
+      <div className="flex-1 flex flex-col min-h-0 daw-panel rounded-lg overflow-hidden">
+        {/* Window Header */}
+        <div className="h-7 px-3 bg-[#151d2e] border-b border-white/10 flex items-center justify-between shrink-0">
+          <div className="flex items-center gap-2 text-[11px] font-semibold text-slate-200">
+            <Layers className="w-3.5 h-3.5 text-cyan-400" />
+            <span>Playlist • Arrangement 1 • Quantum Multiverse Arrangement</span>
+          </div>
+          <div className="flex items-center gap-1.5 text-[10px] font-mono-tabular text-slate-400">
+            <span>Bars 1 to 89</span>
+            <span>•</span>
+            <span className="text-orange-400">Loop 41 to 61</span>
+          </div>
+        </div>
+
+        {/* Main Split: Picker Panel + Arrangement Canvas */}
+        <div className="flex-1 flex min-h-0">
+          {/* Left Picker Panel */}
+          <aside className="w-[188px] shrink-0 bg-[#101624] border-r border-white/10 flex flex-col min-h-0">
+            <div className="px-2.5 py-1.5 text-[10px] font-bold tracking-wider uppercase text-slate-400 border-b border-white/10">
+              Picker Panel
+            </div>
+            <div className="p-1.5 flex flex-col gap-1 border-b border-white/10">
+              {PICKER_CATEGORIES.map((cat) => {
+                const active = selectedPickerCategory === cat;
+                const Icon =
+                  cat === 'Patterns'
+                    ? Piano
+                    : cat === 'Audio'
+                      ? AudioWaveform
+                      : cat === 'Automation'
+                        ? Sliders
+                        : cat === 'AI Generative Stems'
+                          ? Sparkles
+                          : Globe;
+                return (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setSelectedPickerCategory(cat)}
+                    className={`w-full px-2 py-1.5 rounded text-left text-[10.5px] font-medium flex items-center gap-2 transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/50'
+                        : 'text-slate-300 hover:bg-white/5 border border-transparent'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5 shrink-0 text-cyan-400" />
+                    <span className="truncate">{cat}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-1.5 flex flex-col gap-1">
+              {aiAssets.map((asset) => (
+                <button
+                  key={asset.id}
+                  type="button"
+                  onClick={() => commitAssetToPlaylist(asset, 18)}
+                  className="w-full px-2 py-1.5 rounded bg-[#172136] hover:bg-[#1e2c47] border border-cyan-400/30 text-left flex items-center justify-between gap-1.5 group cursor-pointer"
+                  title="Click to drop AI stem onto Track 18"
+                >
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-semibold text-cyan-200 truncate">{asset.name}</div>
+                    <div className="text-[8.5px] text-slate-400 font-mono-tabular">
+                      {asset.engine.toUpperCase()} • {asset.bpm} BPM
+                    </div>
+                  </div>
+                  <Plus className="w-3 h-3 text-cyan-300 shrink-0 opacity-70 group-hover:opacity-100" />
+                </button>
+              ))}
+
+              {filteredPickerItems.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => handleDropPickerItem(item)}
+                  className="w-full px-2 py-1.5 rounded bg-[#141c2c] hover:bg-[#1b263d] border border-white/5 hover:border-white/15 text-left flex items-center gap-2 transition-colors cursor-pointer"
+                  title="Click to insert clip at playhead"
+                >
+                  <span className="w-1.5 h-4 rounded-sm shrink-0" style={{ backgroundColor: item.color }} />
+                  <span className="text-[10px] text-slate-200 truncate flex-1">{item.name}</span>
+                  <Plus className="w-3 h-3 text-slate-400 shrink-0" />
+                </button>
+              ))}
+            </div>
+          </aside>
+
+          {/* Right Arrangement Workspace */}
+          <div className="flex-1 flex flex-col min-w-0 min-h-0">
+            {/* Playlist Sub Toolbar */}
+            <div className="h-8 px-2 bg-[#131a29] border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
+              <div className="flex items-center gap-1">
+                {(
+                  [
+                    { id: 'draw', label: 'Draw clip', icon: Pencil },
+                    { id: 'paint', label: 'Paint clip', icon: Paintbrush },
+                    { id: 'slice', label: 'Slice clip', icon: Scissors },
+                    { id: 'mute', label: 'Mute clip', icon: VolumeX },
+                    { id: 'select', label: 'Select clip', icon: MousePointer2 },
+                  ] as const
+                ).map(({ id, label, icon: Icon }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-label={label}
+                    onClick={() => setPlaylistTool(id)}
+                    className={`w-6 h-6 rounded flex items-center justify-center cursor-pointer transition-colors ${
+                      playlistTool === id
+                        ? 'bg-cyan-500/25 text-cyan-200 border border-cyan-400/60'
+                        : 'text-slate-400 hover:text-slate-100 hover:bg-white/5 border border-transparent'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5" />
+                  </button>
+                ))}
+                <div className="w-px h-4 bg-white/10 mx-1" />
+                <button
+                  type="button"
+                  aria-label="Zoom out timeline"
+                  onClick={() => setPlaylistZoom(playlistZoom - 0.15)}
+                  className="w-6 h-6 rounded flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/5 cursor-pointer"
+                >
+                  <ZoomOut className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Zoom in timeline"
+                  onClick={() => setPlaylistZoom(playlistZoom + 0.15)}
+                  className="w-6 h-6 rounded flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/5 cursor-pointer"
+                >
+                  <ZoomIn className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <div className="text-[10px] text-slate-400 flex items-center gap-2">
+                <Box className="w-3 h-3 text-cyan-400" />
+                <span>Drag clips to move • Drag automation dots to shape live DSP</span>
+              </div>
+            </div>
+
+            {/* Track Headers + Timeline Scroll Area */}
+            <div className="flex-1 flex min-h-0 overflow-hidden">
+              {/* Left 18 Track Headers */}
+              <div className="w-[186px] shrink-0 bg-[#111725] border-r border-white/10 overflow-y-hidden flex flex-col">
+                <div className="h-9 border-b border-white/10 px-2 flex items-center text-[9.5px] font-mono-tabular text-slate-400 uppercase tracking-wider shrink-0">
+                  18 Quantum Tracks
+                </div>
+                <div className="flex-1 overflow-y-auto">
+                  {tracks.map((track) => {
+                    const lvl = Math.min(1, meterLevels[track.mixerInsert] || 0);
+                    return (
+                      <div
+                        key={track.id}
+                        style={{ height: ROW_HEIGHT }}
+                        className={`flex items-center border-b border-white/5 pr-1.5 transition-colors ${
+                          track.muted ? 'opacity-45' : 'hover:bg-white/[0.03]'
+                        }`}
+                      >
+                        <div
+                          className="w-5 h-full flex items-center justify-center text-[10px] font-bold font-mono-tabular text-[#0b0f17] shrink-0"
+                          style={{ backgroundColor: track.color }}
+                        >
+                          {track.numberLabel}
+                        </div>
+                        <div className="flex-1 min-w-0 px-1.5 flex flex-col justify-center">
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="text-[9px] font-bold tracking-wide text-slate-100 truncate">
+                              {track.name}
+                            </span>
+                            <TrackIcon icon={track.icon} color={track.color} />
+                          </div>
+                          <div className="flex items-center gap-1.5 mt-0.5">
+                            <button
+                              type="button"
+                              aria-label={`Mute ${track.name}`}
+                              onClick={() => toggleTrackMute(track.id)}
+                              className={`w-3 h-3 rounded-full flex items-center justify-center cursor-pointer ${
+                                track.muted ? 'bg-slate-700 text-slate-400' : 'bg-emerald-400/20 text-emerald-400'
+                              }`}
+                            >
+                              {track.muted ? (
+                                <VolumeX className="w-2 h-2" />
+                              ) : (
+                                <Volume2 className="w-2 h-2" />
+                              )}
+                            </button>
+                            <div className="flex-1 h-1.5 bg-[#090d14] rounded-full overflow-hidden">
+                              <div
+                                className="h-full rounded-full transition-all duration-75"
+                                style={{
+                                  width: `${Math.max(12, Math.round(lvl * 100))}%`,
+                                  backgroundColor: track.color,
+                                }}
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Right Scrollable Timeline Grid */}
+              <div
+                ref={timelineRef}
+                onPointerMove={handleTimelinePointerMove}
+                onPointerUp={handleTimelinePointerUp}
+                onPointerLeave={handleTimelinePointerUp}
+                className="flex-1 overflow-auto relative bg-[#0c111b]"
+              >
+                <div style={{ width: timelineWidth, minHeight: 36 + tracks.length * ROW_HEIGHT }} className="relative">
+                  {/* Bar Ruler & Section Markers */}
+                  <div
+                    onClick={handleRulerSeek}
+                    className="sticky top-0 z-20 h-9 bg-[#121928]/95 border-b border-white/10 cursor-pointer select-none"
+                  >
+                    {/* Bar numbers every 4 bars */}
+                    {Array.from({ length: Math.ceil(TOTAL_BARS / 4) }).map((_, i) => {
+                      const bar = i * 4 + 1;
+                      return (
+                        <div
+                          key={bar}
+                          style={{ left: (bar - 1) * barWidth }}
+                          className="absolute top-0.5 text-[9px] font-mono-tabular text-slate-400 pl-1 border-l border-white/10 h-4"
+                        >
+                          {bar}
+                        </div>
+                      );
+                    })}
+                    {/* Named Section Markers */}
+                    {SECTION_MARKERS.map((m) => (
+                      <div
+                        key={m.bar}
+                        style={{ left: (m.bar - 1) * barWidth }}
+                        className={`absolute bottom-0.5 pl-1 text-[8.5px] font-bold tracking-wider uppercase whitespace-nowrap flex items-center gap-1 ${
+                          m.highlight ? 'text-orange-400' : 'text-slate-300/90'
+                        }`}
+                      >
+                        <span className="text-[7px]">▸</span>
+                        <span>{m.label}</span>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Vertical Bar Grid Lines */}
+                  <div className="absolute inset-0 top-9 pointer-events-none">
+                    {Array.from({ length: TOTAL_BARS }).map((_, idx) => (
+                      <div
+                        key={idx}
+                        style={{ left: idx * barWidth }}
+                        className={`absolute top-0 bottom-0 border-l ${
+                          idx % 4 === 0 ? 'border-white/[0.08]' : 'border-white/[0.03]'
+                        }`}
+                      />
+                    ))}
+                  </div>
+
+                  {/* Track Lanes & Clips */}
+                  {tracks.map((track) => {
+                    const rowClips = clips.filter((c) => c.trackId === track.id);
+                    return (
+                      <div
+                        key={track.id}
+                        style={{ height: ROW_HEIGHT }}
+                        className="relative border-b border-white/[0.05]"
+                      >
+                        {track.isAutomation && renderAutomationTrack(track)}
+                        {rowClips.map((clip) => {
+                          const left = (clip.startBar - 1) * barWidth;
+                          const width = Math.max(barWidth, clip.lengthBars * barWidth - 2);
+                          return (
+                            <div
+                              key={clip.id}
+                              onClick={(e) => handleClipClick(e, clip)}
+                              onPointerDown={(e) => {
+                                if (playlistTool !== 'draw' && playlistTool !== 'select') return;
+                                e.stopPropagation();
+                                setDraggingClip({
+                                  clipId: clip.id,
+                                  mode: 'move',
+                                  startX: e.clientX,
+                                  origBar: clip.startBar,
+                                  origLen: clip.lengthBars,
+                                  origTrackId: clip.trackId,
+                                });
+                              }}
+                              style={{
+                                left,
+                                width,
+                                top: 2,
+                                height: ROW_HEIGHT - 4,
+                                backgroundColor: `${clip.color}22`,
+                                borderColor: clip.muted ? 'rgba(148,163,184,0.3)' : `${clip.color}cc`,
+                                boxShadow: clip.muted ? 'none' : `inset 0 0 12px ${clip.color}30`,
+                              }}
+                              className={`absolute rounded-[4px] border overflow-hidden cursor-grab active:cursor-grabbing select-none ${
+                                clip.muted ? 'opacity-40 grayscale' : ''
+                              }`}
+                            >
+                              <div
+                                className="h-[11px] px-1 flex items-center text-[7.5px] font-bold tracking-wide text-white truncate"
+                                style={{ backgroundColor: `${clip.color}66` }}
+                              >
+                                {clip.name}
+                              </div>
+                              {/* Clip Content: Waveform or Pattern bars */}
+                              <div className="h-[18px] px-0.5 flex items-center gap-[1px] overflow-hidden">
+                                {clip.type === 'audio' && clip.waveformPeaks ? (
+                                  clip.waveformPeaks.slice(0, Math.min(48, Math.floor(width / 3))).map((pk, idx) => (
+                                    <div
+                                      key={idx}
+                                      className="flex-1 rounded-full"
+                                      style={{
+                                        height: `${Math.round(pk * 95)}%`,
+                                        backgroundColor: clip.color,
+                                        opacity: 0.85,
+                                      }}
+                                    />
+                                  ))
+                                ) : (
+                                  <div className="w-full h-full relative">
+                                    {[0.15, 0.45, 0.72, 0.3, 0.6].map((yPos, idx) => (
+                                      <div
+                                        key={idx}
+                                        className="absolute h-[2.5px] rounded-full"
+                                        style={{
+                                          left: `${idx * 19 + 3}%`,
+                                          width: '15%',
+                                          top: `${yPos * 75}%`,
+                                          backgroundColor: clip.color,
+                                        }}
+                                      />
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                              {/* Right Resize Handle */}
+                              <div
+                                onPointerDown={(e) => {
+                                  e.stopPropagation();
+                                  setDraggingClip({
+                                    clipId: clip.id,
+                                    mode: 'resize',
+                                    startX: e.clientX,
+                                    origBar: clip.startBar,
+                                    origLen: clip.lengthBars,
+                                    origTrackId: clip.trackId,
+                                  });
+                                }}
+                                className="absolute right-0 top-0 bottom-0 w-1.5 cursor-ew-resize hover:bg-white/40"
+                              />
+                            </div>
+                          );
+                        })}
+                      </div>
+                    );
+                  })}
+
+                  {/* Glowing Orange Loop Region Frame (Bar 41 to Bar 61: QUANTUM DROP) */}
+                  {loopEnabled && (
+                    <div
+                      style={{
+                        left: (loopStartBar - 1) * barWidth,
+                        width: (loopEndBar - loopStartBar) * barWidth,
+                        top: 2,
+                        height: 34 + tracks.length * ROW_HEIGHT,
+                      }}
+                      className="absolute pointer-events-none z-20 rounded-md border-2 border-orange-500/85 shadow-[0_0_22px_rgba(255,107,43,0.4),inset_0_0_26px_rgba(255,107,43,0.12)]"
+                    />
+                  )}
+
+                  {/* Neon Lime Green Playhead */}
+                  <div
+                    data-testid="playlist-playhead"
+                    style={{
+                      left: (currentBar - 1) * barWidth,
+                      top: 0,
+                      height: 36 + tracks.length * ROW_HEIGHT,
+                    }}
+                    className="absolute z-30 w-[2px] bg-[#52ff5a] shadow-[0_0_12px_#52ff5a] pointer-events-none"
+                  >
+                    <div className="w-0 h-0 border-l-[5px] border-r-[5px] border-t-[7px] border-l-transparent border-r-transparent border-t-[#52ff5a] -ml-[4px]" />
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
