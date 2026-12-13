@@ -1,7 +1,7 @@
 import type { StepSequencerRow } from '../types/daw';
 import { midiToFrequency } from '../utils/musicTheory';
 
-export function createNoiseBuffer(ctx: AudioContext, seconds = 2.0): AudioBuffer {
+export function createNoiseBuffer(ctx: BaseAudioContext, seconds = 2.0): AudioBuffer {
   const length = Math.floor(ctx.sampleRate * seconds);
   const buf = ctx.createBuffer(1, length, ctx.sampleRate);
   const data = buf.getChannelData(0);
@@ -11,7 +11,7 @@ export function createNoiseBuffer(ctx: AudioContext, seconds = 2.0): AudioBuffer
   return buf;
 }
 
-export function createImpulseResponse(ctx: AudioContext, durationSec = 2.4, decay = 2.8): AudioBuffer {
+export function createImpulseResponse(ctx: BaseAudioContext, durationSec = 2.4, decay = 2.8): AudioBuffer {
   const length = Math.floor(ctx.sampleRate * durationSec);
   const impulse = ctx.createBuffer(2, length, ctx.sampleRate);
   for (let c = 0; c < 2; c++) {
@@ -24,7 +24,7 @@ export function createImpulseResponse(ctx: AudioContext, durationSec = 2.4, deca
 }
 
 export function triggerSynthVoice(
-  ctx: AudioContext,
+  ctx: BaseAudioContext,
   dest: AudioNode,
   midiPitch: number,
   t: number,
@@ -73,7 +73,7 @@ export function triggerSynthVoice(
 }
 
 export function triggerDrumVoice(
-  ctx: AudioContext,
+  ctx: BaseAudioContext,
   dest: AudioNode,
   noiseBuffer: AudioBuffer | null,
   row: StepSequencerRow,

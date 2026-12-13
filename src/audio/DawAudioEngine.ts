@@ -2,6 +2,7 @@ import { useDawStore } from '../store/useDawStore';
 import type { MixerChannel } from '../types/daw';
 import type { StepSequencerRow } from '../types/daw';
 import { MAX_RACK_SAMPLE_BYTES, MAX_RACK_SAMPLE_SECONDS, readRackSample, writeRackSample } from './localRackSamples';
+import { encodeStereoWav } from './wavExport';
 import { getPatternHits } from '../utils/stepPatterns';
 import { dbToGain, evaluateAutomationCurve, stepTimeWithSwing } from '../utils/musicTheory';
 import {
@@ -10,6 +11,8 @@ import {
   triggerDrumVoice,
   triggerSynthVoice,
 } from './synthVoices';
+
+type DawState = ReturnType<typeof useDawStore.getState>;
 
 interface ChannelNodes {
   input: GainNode;
@@ -27,7 +30,7 @@ interface ChannelNodes {
 }
 
 class DawAudioEngine {
-  private ctx: AudioContext | null = null;
+  private ctx: BaseAudioContext | null = null;
   private masterGain: GainNode | null = null;
   private masterLimiter: DynamicsCompressorNode | null = null;
   private masterAnalyserL: AnalyserNode | null = null;
@@ -71,15 +74,23 @@ class DawAudioEngine {
   public init(): AudioContext {
     if (this.ctx) {
       if (this.ctx.state === 'suspended') {
-        void this.ctx.resume();
+        void (this.ctx as AudioContext).resume();
       }
-      return this.ctx;
+      return this.ctx as AudioContext;
     }
 
     const AudioCtx =
       window.AudioContext ||
       (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     const ctx = new AudioCtx({ latencyHint: 'interactive' });
+    const state = useDawStore.getState();
+    this.buildGraph(ctx, state, true);
+    const latencyMs = ((ctx.baseLatency ?? 0.005) + (ctx.outputLatency ?? 0)) * 1000;
+    state.setTelemetry({ audioLatencyMs: Number(Math.max(0.4, latencyMs).toFixed(2)) });
+    return ctx;
+  }
+
+  private buildGraph(ctx: BaseAudioContext, state: DawState, realtime: boolean): void {
     this.ctx = ctx;
     this.noiseBuffer = createNoiseBuffer(ctx, 2.0);
 
@@ -89,7 +100,7 @@ class DawAudioEngine {
     this.masterFilter.Q.value = 1.2;
 
     this.masterGain = ctx.createGain();
-    this.masterGain.gain.value = dbToGain(useDawStore.getState().masterVolumeDb);
+    this.masterGain.gain.value = state.masterMuted ? 0 : dbToGain(state.masterVolumeDb);
 
     this.masterLimiter = ctx.createDynamicsCompressor();
     this.masterLimiter.threshold.value = -2.0;
@@ -115,7 +126,7 @@ class DawAudioEngine {
     splitter.connect(this.masterAnalyserL, 0);
     splitter.connect(this.masterAnalyserR, 1);
     this.masterFftAnalyser.connect(ctx.destination);
-    void this.attachPeakTap(ctx, this.masterLimiter);
+    if (realtime) void this.attachPeakTap(ctx as AudioContext, this.masterLimiter);
 
     this.reverbConvolver = ctx.createConvolver();
     this.reverbConvolver.buffer = createImpulseResponse(ctx, 2.4, 2.8);
@@ -125,7 +136,7 @@ class DawAudioEngine {
     this.reverbReturn.connect(this.masterFilter);
 
     this.delayNode = ctx.createDelay(2.0);
-    this.delayNode.delayTime.value = (60 / useDawStore.getState().bpm) * 0.75;
+    this.delayNode.delayTime.value = (60 / state.bpm) * 0.75;
     this.delayFeedback = ctx.createGain();
     this.delayFeedback.gain.value = 0.36;
     this.delayReturn = ctx.createGain();
@@ -135,16 +146,11 @@ class DawAudioEngine {
     this.delayNode.connect(this.delayReturn);
     this.delayReturn.connect(this.masterFilter);
 
-    useDawStore.getState().mixerChannels.forEach((ch) => {
+    state.mixerChannels.forEach((ch) => {
       this.channels.set(ch.id, this.createChannelNodes(ctx, ch));
     });
 
-    const latencyMs = ((ctx.baseLatency ?? 0.005) + (ctx.outputLatency ?? 0)) * 1000;
-    useDawStore.getState().setTelemetry({
-      audioLatencyMs: Number(Math.max(0.4, latencyMs).toFixed(2)),
-    });
-
-    return ctx;
+    if (!realtime) this.syncMixerState(state, true);
   }
 
   private async attachPeakTap(ctx: AudioContext, master: AudioNode): Promise<void> {
@@ -178,7 +184,7 @@ class DawAudioEngine {
     }
   }
 
-  private createChannelNodes(ctx: AudioContext, ch: MixerChannel): ChannelNodes {
+  private createChannelNodes(ctx: BaseAudioContext, ch: MixerChannel): ChannelNodes {
     const input = ctx.createGain();
     const eqLow = ctx.createBiquadFilter();
     eqLow.type = 'lowshelf';
@@ -258,16 +264,19 @@ class DawAudioEngine {
     };
   }
 
-  public syncMixerState(): void {
+  public syncMixerState(state = useDawStore.getState(), immediate = false): void {
     if (!this.ctx) return;
-    const state = useDawStore.getState();
     const now = this.ctx.currentTime;
+    const apply = (param: AudioParam, value: number, time: number, smoothing: number) => {
+      if (immediate) param.setValueAtTime(value, time);
+      else param.setTargetAtTime(value, time, smoothing);
+    };
 
     if (this.masterGain) {
-      this.masterGain.gain.setTargetAtTime(state.masterMuted ? 0 : dbToGain(state.masterVolumeDb), now, 0.015);
+      apply(this.masterGain.gain, state.masterMuted ? 0 : dbToGain(state.masterVolumeDb), now, 0.015);
     }
     if (this.delayNode) {
-      this.delayNode.delayTime.setTargetAtTime((60 / state.bpm) * 0.75, now, 0.03);
+      apply(this.delayNode.delayTime, (60 / state.bpm) * 0.75, now, 0.03);
     }
 
     const anySolo = state.mixerChannels.some((c) => c.solo);
@@ -282,30 +291,30 @@ class DawAudioEngine {
       const reverbEnabled = ch.fxSlots[4]?.enabled ?? true;
       const delayEnabled = ch.fxSlots[6]?.enabled ?? true;
 
-      nodes.eqLow.frequency.setTargetAtTime(ch.eqBands[0]?.freq ?? 110, now, 0.02);
-      nodes.eqLow.gain.setTargetAtTime(eqEnabled ? (ch.eqBands[0]?.gain ?? 0) : 0, now, 0.02);
+      apply(nodes.eqLow.frequency, ch.eqBands[0]?.freq ?? 110, now, 0.02);
+      apply(nodes.eqLow.gain, eqEnabled ? (ch.eqBands[0]?.gain ?? 0) : 0, now, 0.02);
 
-      nodes.eqMid.frequency.setTargetAtTime(ch.eqBands[1]?.freq ?? 1400, now, 0.02);
-      nodes.eqMid.gain.setTargetAtTime(eqEnabled ? (ch.eqBands[1]?.gain ?? 0) : 0, now, 0.02);
+      apply(nodes.eqMid.frequency, ch.eqBands[1]?.freq ?? 1400, now, 0.02);
+      apply(nodes.eqMid.gain, eqEnabled ? (ch.eqBands[1]?.gain ?? 0) : 0, now, 0.02);
 
-      nodes.eqHigh.frequency.setTargetAtTime(ch.eqBands[2]?.freq ?? 7200, now, 0.02);
-      nodes.eqHigh.gain.setTargetAtTime(eqEnabled ? (ch.eqBands[2]?.gain ?? 0) : 0, now, 0.02);
+      apply(nodes.eqHigh.frequency, ch.eqBands[2]?.freq ?? 7200, now, 0.02);
+      apply(nodes.eqHigh.gain, eqEnabled ? (ch.eqBands[2]?.gain ?? 0) : 0, now, 0.02);
 
-      nodes.compressor.threshold.setTargetAtTime(compEnabled ? ch.compressor.threshold : 0, now, 0.02);
-      nodes.compressor.ratio.setTargetAtTime(compEnabled ? ch.compressor.ratio : 1, now, 0.02);
-      nodes.compressor.attack.setTargetAtTime(ch.compressor.attack, now, 0.02);
-      nodes.compressor.release.setTargetAtTime(ch.compressor.release, now, 0.02);
+      apply(nodes.compressor.threshold, compEnabled ? ch.compressor.threshold : 0, now, 0.02);
+      apply(nodes.compressor.ratio, compEnabled ? ch.compressor.ratio : 1, now, 0.02);
+      apply(nodes.compressor.attack, ch.compressor.attack, now, 0.02);
+      apply(nodes.compressor.release, ch.compressor.release, now, 0.02);
 
-      nodes.panner3d.positionX.setTargetAtTime(spatialEnabled ? ch.spatial.x * 3.2 : 0, now, 0.025);
-      nodes.panner3d.positionY.setTargetAtTime(spatialEnabled ? ch.spatial.y * 3.2 : 0, now, 0.025);
-      nodes.panner3d.positionZ.setTargetAtTime(spatialEnabled ? ch.spatial.z * 3.2 - 1 : -1, now, 0.025);
+      apply(nodes.panner3d.positionX, spatialEnabled ? ch.spatial.x * 3.2 : 0, now, 0.025);
+      apply(nodes.panner3d.positionY, spatialEnabled ? ch.spatial.y * 3.2 : 0, now, 0.025);
+      apply(nodes.panner3d.positionZ, spatialEnabled ? ch.spatial.z * 3.2 - 1 : -1, now, 0.025);
 
-      nodes.stereoPan.pan.setTargetAtTime(ch.pan, now, 0.02);
+      apply(nodes.stereoPan.pan, ch.pan, now, 0.02);
 
       const audible = !ch.muted && (!anySolo || ch.solo);
-      nodes.fader.gain.setTargetAtTime(audible ? dbToGain(ch.volumeDb) : 0, now, 0.015);
-      nodes.reverbSend.gain.setTargetAtTime(reverbEnabled ? ch.reverbWet : 0, now, 0.02);
-      nodes.delaySend.gain.setTargetAtTime(delayEnabled ? ch.delayWet : 0, now, 0.02);
+      apply(nodes.fader.gain, audible ? dbToGain(ch.volumeDb) : 0, now, 0.015);
+      apply(nodes.reverbSend.gain, reverbEnabled ? ch.reverbWet : 0, now, 0.02);
+      apply(nodes.delaySend.gain, delayEnabled ? ch.delayWet : 0, now, 0.02);
     });
   }
 
@@ -401,7 +410,7 @@ class DawAudioEngine {
 
     const sixteenthSec = 60 / state.bpm / 4;
     while (this.nextStepTime < this.ctx.currentTime + 0.11) {
-      this.scheduleStep(this.currentSixteenth, this.nextStepTime, sixteenthSec);
+      this.scheduleStep(this.currentSixteenth, this.nextStepTime, sixteenthSec, state, true);
       this.nextStepTime += sixteenthSec;
       this.currentSixteenth++;
 
@@ -421,9 +430,8 @@ class DawAudioEngine {
     }
   }
 
-  private scheduleStep(globalStep: number, rawTime: number, sixteenthSec: number): void {
+  private scheduleStep(globalStep: number, rawTime: number, sixteenthSec: number, state: DawState, realtime: boolean): void {
     if (!this.ctx) return;
-    const state = useDawStore.getState();
     const stepIn32 = ((globalStep % 32) + 32) % 32;
     const stepIn64 = ((globalStep % 64) + 64) % 64;
     const barPos = 1 + globalStep / 16;
@@ -432,14 +440,14 @@ class DawAudioEngine {
     const t = rawTime + swingOffset;
 
     const delayMs = Math.max(0, (t - this.ctx.currentTime) * 1000);
-    window.setTimeout(() => {
+    if (realtime) window.setTimeout(() => {
       if (useDawStore.getState().isPlaying) {
         useDawStore.getState().setCurrentStep(stepIn32);
         useDawStore.getState().setCurrentBar(barPos);
       }
     }, delayMs);
 
-    this.applyAutomationAtBar(barPos, t);
+    this.applyAutomationAtBar(barPos, t, state);
 
     const kickTrackActive = !state.playlistTracks[0]?.muted;
     const percTrackActive = !state.playlistTracks[1]?.muted;
@@ -511,9 +519,9 @@ class DawAudioEngine {
     }
   }
 
-  private applyAutomationAtBar(bar: number, time: number): void {
+  private applyAutomationAtBar(bar: number, time: number, state: DawState): void {
     if (!this.ctx) return;
-    const tracks = useDawStore.getState().playlistTracks;
+    const tracks = state.playlistTracks;
     const cutoffTrack = tracks.find((tr) => tr.automationTarget === 'cutoff');
     if (cutoffTrack && !cutoffTrack.muted && cutoffTrack.automationPoints && this.masterFilter) {
       const val = evaluateAutomationCurve(cutoffTrack.automationPoints, bar);
@@ -534,6 +542,59 @@ class DawAudioEngine {
         spatialNodes.panner3d.positionZ.setTargetAtTime(-Math.cos(angle) * 3.0, time, 0.05);
       }
     }
+  }
+
+  /** Render the current Playlist once, from bar 1, without touching live transport. */
+  public async exportArrangementWav(): Promise<Blob> {
+    const state: DawState = { ...useDawStore.getState(), transportMode: 'song', loopEnabled: false };
+    const clips = state.playlistClips.filter((clip) =>
+      !clip.muted && state.playlistTracks.some((track) => track.id === clip.trackId && !track.muted));
+    const stepsPerBar = 16;
+    const stepSeconds = 60 / state.bpm / 4;
+    if (!Number.isFinite(stepSeconds) || stepSeconds <= 0) throw new Error('Choose a valid tempo.');
+    const steps = Math.max(stepsPerBar, state.legacyRackInSong ? 64 : 0,
+      ...clips.map((clip) => Math.ceil((clip.startBar - 1 + clip.lengthBars) * stepsPerBar)));
+    if (!Number.isSafeInteger(steps) || steps > 4096) throw new Error('This arrangement is too long to export.');
+    const patternIds = new Set(clips.map((clip) => clip.patternId));
+    const rows = [
+      ...(state.legacyRackInSong ? state.stepRows : []),
+      ...state.stepPatterns.filter((pattern) => patternIds.has(pattern.id)).flatMap((pattern) => pattern.rows),
+    ];
+    const rackIds = [...new Set(rows.flatMap((row) => row.audioAssetId && !row.muted ? [row.audioAssetId] : []))];
+    const sampleRate = 44100;
+    const decoder = new OfflineAudioContext(2, 1, sampleRate);
+    const offline = new DawAudioEngine();
+    let end = steps * stepSeconds;
+    for (const id of rackIds) {
+      let buffer = this.rackDecoded.get(id);
+      if (!buffer) {
+        const sample = await readRackSample(id);
+        if (!sample || !sample.size || sample.size > MAX_RACK_SAMPLE_BYTES) throw new Error('An arrangement sample is missing in this browser.');
+        buffer = await decoder.decodeAudioData(await sample.arrayBuffer());
+      }
+      if (buffer.duration > MAX_RACK_SAMPLE_SECONDS || buffer.numberOfChannels > 2) throw new Error('An arrangement sample is not supported.');
+      offline.rackDecoded.set(id, buffer);
+    }
+    const rackTail = rows.reduce((longest, row) => {
+      const buf = row.audioAssetId && offline.rackDecoded.get(row.audioAssetId);
+      if (!buf || row.muted) return longest;
+      const slowest = row.pitches.reduce((min, pitch) => Number.isFinite(pitch) ? Math.min(min, pitch) : min, 0);
+      return Math.max(longest, buf.duration / Math.pow(2, slowest / 12));
+    }, 0);
+    end += rackTail;
+    for (const clip of clips) {
+      if (!clip.audioAssetId) continue;
+      const buffer = this.decodedAssets.get(clip.audioAssetId);
+      if (!buffer) throw new Error('An audio clip is not loaded. Load or preview it before exporting.');
+      offline.decodedAssets.set(clip.audioAssetId, buffer);
+      end = Math.max(end, (clip.startBar - 1) * stepsPerBar * stepSeconds + buffer.duration);
+    }
+    const duration = end + 4; // Includes compressor release and normal reverb/delay tails.
+    if (!Number.isFinite(duration) || duration > 240) throw new Error('WAV export is limited to four minutes including effects.');
+    const ctx = new OfflineAudioContext(2, Math.ceil(duration * sampleRate), sampleRate);
+    offline.buildGraph(ctx, state, false);
+    for (let i = 0; i < steps; i++) offline.scheduleStep(i, i * stepSeconds, stepSeconds, state, false);
+    return encodeStereoWav(await ctx.startRendering());
   }
 
   public async importRackSample(file: File): Promise<string> {

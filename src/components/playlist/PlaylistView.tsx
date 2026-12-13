@@ -89,6 +89,34 @@ export const PlaylistView: React.FC = () => {
   const updateAutomationPoint = useDawStore((s) => s.updateAutomationPoint);
   const commitAssetToPlaylist = useDawStore((s) => s.commitAssetToPlaylist);
 
+  const [exporting, setExporting] = useState(false);
+  const [exportMessage, setExportMessage] = useState('');
+  const exportInProgress = useRef(false);
+
+  const handleExport = async () => {
+    if (exportInProgress.current) return;
+    exportInProgress.current = true;
+    setExporting(true);
+    setExportMessage('');
+    try {
+      const file = await dawAudioEngine.exportArrangementWav();
+      const url = URL.createObjectURL(file);
+      const download = document.createElement('a');
+      download.href = url;
+      download.download = 'Studio-285-Arrangement.wav';
+      document.body.append(download);
+      download.click();
+      download.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 30000);
+      setExportMessage('WAV exported · stereo PCM · 44.1 kHz');
+    } catch (error) {
+      setExportMessage(error instanceof Error ? error.message : 'The WAV export failed.');
+    } finally {
+      exportInProgress.current = false;
+      setExporting(false);
+    }
+  };
+
   const [draggingAuto, setDraggingAuto] = useState<{ trackId: number; pointIndex: number } | null>(null);
   const [draggingClip, setDraggingClip] = useState<{
     clipId: string;
@@ -254,11 +282,18 @@ export const PlaylistView: React.FC = () => {
             <span>Playlist • Arrangement 1 • Quantum Multiverse Arrangement</span>
           </div>
           <div className="flex items-center gap-1.5 text-[10px] font-mono-tabular text-slate-400">
+            <button type="button" onClick={handleExport} disabled={exporting}
+              title="Render the arrangement once from bar 1 through the current mixer"
+              className="rounded border border-cyan-400/40 px-2 py-0.5 text-cyan-200 disabled:opacity-50">
+              {exporting ? 'Rendering WAV…' : 'Export WAV'}
+            </button>
             <span>Bars 1 to 89</span>
             <span>•</span>
             <span className="text-orange-400">Loop 41 to 61</span>
           </div>
         </div>
+
+        {exportMessage && <p role="status" className="shrink-0 px-3 py-1 text-[10px] text-slate-200">{exportMessage}</p>}
 
         {/* Main Split: Picker Panel + Arrangement Canvas */}
         <div className="flex-1 flex min-h-0">
