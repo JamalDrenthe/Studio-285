@@ -11,6 +11,7 @@ import { TopTransportBar } from './components/shared/TopTransportBar';
 import { useDawStore } from './store/useDawStore';
 
 export default function App() {
+  const samplePlaybackWarning = useDawStore((s) => s.samplePlaybackWarning);
   const activeView = useDawStore((s) => s.activeView);
   const setActiveView = useDawStore((s) => s.setActiveView);
   const setActiveModal = useDawStore((s) => s.setActiveModal);
@@ -133,6 +134,7 @@ export default function App() {
       className="h-screen w-screen flex flex-col bg-[#0b0f17] text-slate-100 overflow-hidden"
     >
       <TopTransportBar />
+      {samplePlaybackWarning && <p role="status" className="shrink-0 bg-amber-950/60 px-3 py-1 text-[11px] text-amber-200">{samplePlaybackWarning}</p>}
       <main className="flex-1 flex flex-col min-h-0 overflow-hidden">
         {activeView === 'playlist' && <PlaylistView />}
         {activeView === 'channelRack' && <ChannelRackView />}

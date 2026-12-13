@@ -22,6 +22,7 @@ import type {
   SavedProjectRecord,
   SpatialCoords,
   StepSequencerRow,
+  StepPattern,
   SunoToolInfo,
   TransportMode,
   WorkspaceView,
@@ -44,6 +45,8 @@ import {
   saveProjectToLibrary,
   setActiveProjectInLibrary,
 } from '../utils/projectStorage';
+
+import { copyStepRows, MAX_STEP_PATTERNS } from '../utils/stepPatterns';
 
 export interface TelemetryState {
   qpuLoad: number;
@@ -102,6 +105,9 @@ interface DawState {
   selectedPickerCategory: string;
 
   stepRows: StepSequencerRow[];
+  stepPatterns: StepPattern[];
+  samplePlaybackWarning: string | null;
+  legacyRackInSong: boolean;
   selectedStepRowId: string;
   stepFilterCategory: 'all' | 'drums' | 'synths' | 'audio';
   aiGrooveAssistant: boolean;
@@ -177,6 +183,9 @@ interface DawState {
   setChannelDelayWet: (id: number, wet: number) => void;
   applyAiAutoMix: () => void;
 
+  addRackSample: (assetId: string, name: string) => boolean;
+  saveStepPattern: (name: string) => string | null;
+  loadStepPattern: (id: string) => boolean;
   selectStepRow: (rowId: string) => void;
   toggleStep: (rowId: string, stepIndex: number) => void;
   setStepVelocity: (rowId: string, stepIndex: number, velocity: number) => void;
@@ -251,6 +260,9 @@ export const useDawStore = create<DawState>((set, get) => ({
   selectedPickerCategory: 'Patterns',
 
   stepRows: INITIAL_STEP_ROWS,
+  stepPatterns: [],
+  samplePlaybackWarning: null,
+  legacyRackInSong: true,
   selectedStepRowId: 'row_kick',
   stepFilterCategory: 'all',
   aiGrooveAssistant: true,
@@ -467,6 +479,41 @@ export const useDawStore = create<DawState>((set, get) => ({
       }),
     })),
 
+  addRackSample: (assetId, name) => {
+    const { stepRows } = get();
+    if (stepRows.filter((row) => row.category === 'audio').length >= 16) return false;
+    const id = `row_${assetId}`;
+    const row: StepSequencerRow = {
+      id,
+      name,
+      shortName: name.slice(0, 12),
+      color: '#18d8f0',
+      category: 'audio',
+      mixerInsert: 18,
+      muted: false, volume: 0.8, pan: 0,
+      icon: 'audio', synthType: 'vocalSlice',
+      steps: Array(32).fill(false), velocities: Array(32).fill(0.8), pitches: Array(32).fill(0),
+      audioAssetId: assetId,
+    };
+    set({ stepRows: [...stepRows, row], selectedStepRowId: id, stepFilterCategory: 'all' });
+    return true;
+  },
+  saveStepPattern: (rawName) => {
+    const { stepRows, stepPatterns } = get();
+    const name = rawName.trim();
+    if (!name || name.length > 40) return 'Enter a pattern name of 1 to 40 characters.';
+    if (stepPatterns.length >= MAX_STEP_PATTERNS) return 'This project has reached its pattern limit.';
+    if (!stepRows.some((row) => !row.muted && row.steps.some(Boolean))) return 'Turn on a step in an unmuted row first.';
+    set({ stepPatterns: [...stepPatterns, { id: crypto.randomUUID(), name, rows: copyStepRows(stepRows) }] });
+    return null;
+  },
+  loadStepPattern: (id) => {
+    const pattern = get().stepPatterns.find((item) => item.id === id);
+    if (!pattern) return false;
+    const rows = copyStepRows(pattern.rows);
+    set({ stepRows: rows, selectedStepRowId: rows[0]?.id ?? '', stepFilterCategory: 'all' });
+    return true;
+  },
   selectStepRow: (rowId) => set({ selectedStepRowId: rowId }),
   toggleStep: (rowId, stepIndex) =>
     set((s) => ({
@@ -648,6 +695,8 @@ export const useDawStore = create<DawState>((set, get) => ({
         lastSavedAt: active.updatedAt,
         projectStorageError: null,
         isPlaying: false,
+        currentBar: snap.loopStartBar,
+        currentStep: 0,
         bpm: snap.bpm,
         swing: snap.swing,
         loopEnabled: snap.loopEnabled,
@@ -664,6 +713,8 @@ export const useDawStore = create<DawState>((set, get) => ({
         playlistTracks: snap.playlistTracks,
         playlistClips: snap.playlistClips,
         stepRows: snap.stepRows,
+        stepPatterns: snap.stepPatterns ?? [],
+        legacyRackInSong: snap.legacyRackInSong ?? true,
         selectedStepRowId: snap.selectedStepRowId,
         pianoRollNotes: snap.pianoRollNotes,
         pianoRollScaleLock: snap.pianoRollScaleLock,
@@ -704,6 +755,8 @@ export const useDawStore = create<DawState>((set, get) => ({
       playlistTracks: s.playlistTracks,
       playlistClips: s.playlistClips,
       stepRows: s.stepRows,
+      stepPatterns: s.stepPatterns,
+      legacyRackInSong: s.legacyRackInSong,
       selectedStepRowId: s.selectedStepRowId,
       pianoRollNotes: s.pianoRollNotes,
       pianoRollScaleLock: s.pianoRollScaleLock,
@@ -777,6 +830,8 @@ export const useDawStore = create<DawState>((set, get) => ({
       playlistTracks: snap.playlistTracks,
       playlistClips: snap.playlistClips,
       stepRows: snap.stepRows,
+      stepPatterns: snap.stepPatterns ?? [],
+      legacyRackInSong: snap.legacyRackInSong ?? true,
       selectedStepRowId: snap.selectedStepRowId,
       pianoRollNotes: snap.pianoRollNotes,
       pianoRollScaleLock: snap.pianoRollScaleLock,
@@ -883,6 +938,8 @@ export const useDawStore = create<DawState>((set, get) => ({
       playlistTracks: blank.playlistTracks,
       playlistClips: blank.playlistClips,
       stepRows: blank.stepRows,
+      stepPatterns: blank.stepPatterns ?? [],
+      legacyRackInSong: blank.legacyRackInSong ?? true,
       selectedStepRowId: blank.selectedStepRowId,
       pianoRollNotes: blank.pianoRollNotes,
       pianoRollScaleLock: blank.pianoRollScaleLock,
@@ -925,6 +982,8 @@ export const useDawStore = create<DawState>((set, get) => ({
       playlistTracks: demo.playlistTracks,
       playlistClips: demo.playlistClips,
       stepRows: demo.stepRows,
+      stepPatterns: demo.stepPatterns ?? [],
+      legacyRackInSong: demo.legacyRackInSong ?? true,
       selectedStepRowId: demo.selectedStepRowId,
       pianoRollNotes: demo.pianoRollNotes,
       pianoRollScaleLock: demo.pianoRollScaleLock,

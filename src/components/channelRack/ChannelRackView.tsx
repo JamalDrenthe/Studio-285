@@ -60,6 +60,16 @@ export const ChannelRackView: React.FC = () => {
   const toggleStepGraphOpen = useDawStore((s) => s.toggleStepGraphOpen);
   const mutateSelectedRowGroove = useDawStore((s) => s.mutateSelectedRowGroove);
 
+  const addRackSample = useDawStore((s) => s.addRackSample);
+  const activeProjectId = useDawStore((s) => s.activeProjectId);
+  const [importing, setImporting] = useState(false);
+  const stepPatterns = useDawStore((s) => s.stepPatterns);
+  const legacyRackInSong = useDawStore((s) => s.legacyRackInSong);
+  const saveStepPattern = useDawStore((s) => s.saveStepPattern);
+  const loadStepPattern = useDawStore((s) => s.loadStepPattern);
+  const [patternName, setPatternName] = useState('');
+  const [patternMessage, setPatternMessage] = useState('');
+
   const [activePad, setActivePad] = useState<number | null>(null);
   const [meterLevels, setMeterLevels] = useState<number[]>(() => Array(21).fill(0));
 
@@ -91,7 +101,7 @@ export const ChannelRackView: React.FC = () => {
         <div className="h-7 px-3 bg-[#151d2e] border-b border-white/10 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2 text-[11px] font-semibold text-slate-200">
             <Activity className="w-3.5 h-3.5 text-orange-400" />
-            <span>Channel Rack • Pattern 1 • Step Sequencer & Neural Pad Matrix v50</span>
+            <span>Channel Rack • Step Sequencer & Pads</span>
           </div>
           <div className="text-[10px] font-mono-tabular text-slate-400">
             Step {currentStep + 1} / 32 • Swing {swing}%
@@ -155,11 +165,6 @@ export const ChannelRackView: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
-            <div className="flex items-center gap-1 px-2 py-0.5 rounded bg-[#0c111b] border border-white/10 text-[10px] text-slate-200">
-              <span>Pattern 1 • Quantum Beat</span>
-              <Plus className="w-3 h-3 text-cyan-400" />
-            </div>
-
             <button
               type="button"
               onClick={toggleStepGraphOpen}
@@ -210,6 +215,59 @@ export const ChannelRackView: React.FC = () => {
               AI Groove
             </button>
           </div>
+        </div>
+
+        <div className="px-2.5 py-2 bg-[#121928] border-b border-white/10 flex flex-wrap items-center gap-2 shrink-0 text-[11px]">
+          <label className="flex items-center gap-1 rounded border border-cyan-400/40 px-2 py-1 text-cyan-200 hover:bg-cyan-500/20 focus-within:ring-2 focus-within:ring-cyan-400">
+            {importing ? 'Importing…' : 'Import sample'}
+            <input type="file" accept="audio/*,.wav,.mp3,.ogg,.flac,.m4a,.aiff" aria-label="Import rack sample"
+              disabled={importing} className="sr-only" onChange={async (event) => {
+                const file = event.currentTarget.files?.[0];
+                event.currentTarget.value = '';
+                if (!file) return;
+                if (useDawStore.getState().stepRows.filter((row) => row.category === 'audio').length >= 16) {
+                  setPatternMessage('The rack can hold up to 16 imported samples.');
+                  return;
+                }
+                setImporting(true);
+                try {
+                  const assetId = await dawAudioEngine.importRackSample(file);
+                  if (useDawStore.getState().activeProjectId !== activeProjectId) {
+                    setPatternMessage('Project changed; reselect the sample to import it in this rack.');
+                    return;
+                  }
+                  const name = file.name.replace(/\.[^.]+$/, '').slice(0, 40) || 'Sample';
+                  if (addRackSample(assetId, name)) setPatternMessage('Sample imported locally on mixer insert 18. Turn on its steps, then save your pattern and project.');
+                } catch (error) {
+                  setPatternMessage(error instanceof Error ? error.message : 'Sample import failed.');
+                } finally {
+                  setImporting(false);
+                }
+              }} />
+          </label>
+          <form className="flex flex-wrap items-center gap-2" onSubmit={(event) => {
+            event.preventDefault();
+            const error = saveStepPattern(patternName);
+            setPatternMessage(error ?? 'Pattern saved in this project. Place it from the Playlist picker.');
+            if (!error) setPatternName('');
+          }}>
+            <input aria-label="Pattern name" placeholder="Pattern name" maxLength={40} value={patternName}
+              onChange={(event) => setPatternName(event.target.value)}
+              className="w-32 rounded border border-white/20 bg-[#0c111b] px-2 py-1 text-slate-100" />
+            <button type="submit" className="flex items-center gap-1 rounded border border-cyan-400/40 px-2 py-1 text-cyan-200 hover:bg-cyan-500/20">
+              <Plus className="h-3 w-3" /> Save pattern
+            </button>
+          </form>
+          {stepPatterns.length > 0 && (
+            <select aria-label="Copy saved pattern to Channel Rack" value="" className="max-w-40 rounded border border-white/20 bg-[#0c111b] px-2 py-1 text-slate-100"
+              onChange={(event) => {
+                if (loadStepPattern(event.target.value)) setPatternMessage('Pattern copied to the rack. Placed clips are unchanged.');
+              }}>
+              <option value="">Copy pattern into rack</option>
+              {stepPatterns.map((pattern) => <option key={pattern.id} value={pattern.id}>{pattern.name}</option>)}
+            </select>
+          )}
+          <span role="status" className="text-slate-300">{patternMessage || (legacyRackInSong ? 'Demo keeps its backing sequence. Start a blank project for clip-only drums.' : 'Use PAT to audition. Save a pattern and place it in the Playlist for SONG playback.')}</span>
         </div>
 
         {/* Main Content: 12x32 Step Matrix + Right 4x4 Pad Matrix */}

@@ -19,6 +19,7 @@ export interface PlaylistClip {
   color: string;
   type: 'pattern' | 'audio' | 'automation';
   patternId?: string;
+  patternOffsetSteps?: number;
   audioAssetId?: string;
   waveformPeaks?: number[];
   muted?: boolean;
@@ -74,6 +75,12 @@ export interface StepSequencerRow {
   velocities: number[]; // length 32, 0..1
   pitches: number[]; // length 32, semitone offset -12..12
   audioAssetId?: string;
+}
+
+export interface StepPattern {
+  id: string;
+  name: string;
+  rows: StepSequencerRow[];
 }
 
 export interface PianoRollNote {
@@ -213,6 +220,8 @@ export interface DawProjectSnapshot {
   playlistTracks: PlaylistTrack[];
   playlistClips: PlaylistClip[];
   stepRows: StepSequencerRow[];
+  stepPatterns?: StepPattern[];
+  legacyRackInSong?: boolean;
   selectedStepRowId: string;
   pianoRollNotes: PianoRollNote[];
   pianoRollScaleLock: boolean;

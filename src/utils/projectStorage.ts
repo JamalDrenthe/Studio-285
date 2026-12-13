@@ -107,6 +107,8 @@ export function createBlankArrangementSnapshot(): DawProjectSnapshot {
     loopStartBar: 1,
     loopEndBar: 17,
     playlistClips: [],
+    stepPatterns: [],
+    legacyRackInSong: false,
     stepRows: demo.stepRows.map((row) => ({
       ...row,
       steps: row.steps.map(() => false),

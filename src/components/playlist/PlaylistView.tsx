@@ -72,6 +72,7 @@ export const PlaylistView: React.FC = () => {
   const loopEndBar = useDawStore((s) => s.loopEndBar);
   const playlistTool = useDawStore((s) => s.playlistTool);
   const playlistZoom = useDawStore((s) => s.playlistZoom);
+  const stepPatterns = useDawStore((s) => s.stepPatterns);
   const selectedPickerCategory = useDawStore((s) => s.selectedPickerCategory);
   const aiAssets = useDawStore((s) => s.aiAssets);
 
@@ -180,6 +181,7 @@ export const PlaylistView: React.FC = () => {
         id: `${clip.id}_s_${Date.now()}`,
         startBar: clip.startBar + half,
         lengthBars: clip.lengthBars - half,
+        patternOffsetSteps: clip.patternId ? (clip.patternOffsetSteps ?? 0) + half * 16 : undefined,
       });
     } else if (e.altKey) {
       deletePlaylistClip(clip.id);
@@ -312,6 +314,23 @@ export const PlaylistView: React.FC = () => {
                     </div>
                   </div>
                   <Plus className="w-3 h-3 text-cyan-300 shrink-0 opacity-70 group-hover:opacity-100" />
+                </button>
+              ))}
+
+              {selectedPickerCategory === 'Patterns' && stepPatterns.map((pattern) => (
+                <button key={pattern.id} type="button" aria-label={`Place pattern ${pattern.name} at playhead`}
+                  onClick={() => addPlaylistClip({
+                    id: crypto.randomUUID(),
+                    type: 'pattern',
+                    patternId: pattern.id,
+                    name: pattern.name,
+                    startBar: Math.max(1, Math.min(TOTAL_BARS - 1, Math.floor(currentBar))),
+                    lengthBars: 2,
+                    color: '#18d8f0',
+                    trackId: tracks.find((track) => !track.isAutomation)?.id ?? 1,
+                  })}
+                  className="w-full rounded border border-cyan-400/40 bg-cyan-500/10 px-2 py-1.5 text-left text-[10px] text-cyan-100 hover:bg-cyan-500/20">
+                  {pattern.name} · 2 bars
                 </button>
               ))}
 

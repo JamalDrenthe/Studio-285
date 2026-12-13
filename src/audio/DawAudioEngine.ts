@@ -1,5 +1,8 @@
 import { useDawStore } from '../store/useDawStore';
 import type { MixerChannel } from '../types/daw';
+import type { StepSequencerRow } from '../types/daw';
+import { MAX_RACK_SAMPLE_BYTES, MAX_RACK_SAMPLE_SECONDS, readRackSample, writeRackSample } from './localRackSamples';
+import { getPatternHits } from '../utils/stepPatterns';
 import { dbToGain, evaluateAutomationCurve, stepTimeWithSwing } from '../utils/musicTheory';
 import {
   createImpulseResponse,
@@ -40,6 +43,8 @@ class DawAudioEngine {
 
   private channels = new Map<number, ChannelNodes>();
   private decodedAssets = new Map<string, AudioBuffer>();
+  private rackDecoded = new Map<string, AudioBuffer>();
+  private playbackSession = 0;
   private activeBufferSources = new Set<AudioBufferSourceNode>();
 
   private schedulerTimer: number | null = null;
@@ -307,18 +312,39 @@ class DawAudioEngine {
   public start(): void {
     const ctx = this.init();
     this.syncMixerState();
-    if (this.schedulerTimer !== null) return;
+    if (useDawStore.getState().isPlaying) return;
 
     const state = useDawStore.getState();
-    this.currentSixteenth = Math.max(0, Math.floor((state.currentBar - 1) * 16));
-    this.nextStepTime = ctx.currentTime + 0.04;
+    const session = ++this.playbackSession;
+    this.currentSixteenth = state.transportMode === 'pat' ? 0 : Math.max(0, Math.floor((state.currentBar - 1) * 16));
     this.lastPlayedClipTriggers.clear();
-    useDawStore.getState().setIsPlaying(true);
-
-    this.schedulerTimer = window.setInterval(() => this.schedulerTick(), 22);
+    useDawStore.setState({ isPlaying: true, samplePlaybackWarning: null });
+    const usedPatternIds = new Set(state.playlistClips.map((clip) => clip.patternId));
+    const rows = state.transportMode === 'pat' ? state.stepRows : [
+      ...(state.legacyRackInSong ? state.stepRows : []),
+      ...state.stepPatterns.filter((pattern) => usedPatternIds.has(pattern.id)).flatMap((pattern) => pattern.rows),
+    ];
+    const assets = [...new Set(rows.flatMap((row) => row.audioAssetId ? [row.audioAssetId] : []))];
+    void (async () => {
+      // Keep session memory proportional to the active arrangement, not the library.
+      const wanted = new Set(assets);
+      for (const id of this.rackDecoded.keys()) if (!wanted.has(id)) this.rackDecoded.delete(id);
+      let missing = 0;
+      for (const id of assets) {
+        if (session !== this.playbackSession) return;
+        if (!(await this.prepareRackSample(id))) missing++;
+      }
+      if (session !== this.playbackSession || !useDawStore.getState().isPlaying) return;
+      if (missing > 0) useDawStore.setState({
+        samplePlaybackWarning: `${missing} rack sample(s) could not be loaded from this browser. Those channels will be silent.`,
+      });
+      this.nextStepTime = ctx.currentTime + 0.04;
+      this.schedulerTimer = window.setInterval(() => this.schedulerTick(), 22);
+    })();
   }
 
   public stop(): void {
+    ++this.playbackSession;
     if (this.schedulerTimer !== null) {
       window.clearInterval(this.schedulerTimer);
       this.schedulerTimer = null;
@@ -417,7 +443,7 @@ class DawAudioEngine {
 
     const kickTrackActive = !state.playlistTracks[0]?.muted;
     const percTrackActive = !state.playlistTracks[1]?.muted;
-    state.stepRows.forEach((row) => {
+    if (state.transportMode === 'pat' || state.legacyRackInSong) state.stepRows.forEach((row) => {
       if (row.muted) return;
       if (state.transportMode === 'song' && row.category === 'drums' && !kickTrackActive && !percTrackActive) {
         return;
@@ -425,10 +451,17 @@ class DawAudioEngine {
       if (row.steps[stepIn32]) {
         const ch = this.channels.get(row.mixerInsert) ?? this.channels.get(1);
         if (ch && this.ctx) {
-          triggerDrumVoice(this.ctx, ch.input, this.noiseBuffer, row, t, row.velocities[stepIn32] ?? 0.8, row.pitches[stepIn32] ?? 0);
+          this.playRackRow(row, ch.input, t, row.velocities[stepIn32] ?? 0.8, row.pitches[stepIn32] ?? 0);
         }
       }
     });
+
+    if (state.transportMode === 'song') {
+      for (const { row, step } of getPatternHits(globalStep, state.playlistClips, state.playlistTracks, state.stepPatterns)) {
+        const channel = this.channels.get(row.mixerInsert) ?? this.channels.get(1);
+        if (channel) this.playRackRow(row, channel.input, t, row.velocities[step] ?? 0.8, row.pitches[step] ?? 0);
+      }
+    }
 
     const leadTrackMuted = state.playlistTracks[6]?.muted;
     if (!leadTrackMuted) {
@@ -503,13 +536,80 @@ class DawAudioEngine {
     }
   }
 
+  public async importRackSample(file: File): Promise<string> {
+    if (!file.size || file.size > MAX_RACK_SAMPLE_BYTES) throw new Error('Choose an audio file up to 16 MiB.');
+    const ctx = this.init();
+    const bytes = await file.arrayBuffer();
+    let decoded: AudioBuffer;
+    try {
+      decoded = await ctx.decodeAudioData(bytes);
+    } catch {
+      throw new Error('This browser could not decode the audio file.');
+    }
+    if (decoded.duration > MAX_RACK_SAMPLE_SECONDS || decoded.numberOfChannels > 2) {
+      throw new Error('Choose a mono or stereo sample up to 30 seconds.');
+    }
+    const assetId = crypto.randomUUID();
+    await writeRackSample(assetId, file);
+    this.rackDecoded.set(assetId, decoded);
+    return assetId;
+  }
+
+  private async prepareRackSample(id: string): Promise<boolean> {
+    if (this.rackDecoded.has(id)) return true;
+    try {
+      const blob = await readRackSample(id);
+      if (!blob || !this.ctx || blob.size > MAX_RACK_SAMPLE_BYTES) return false;
+      const decoded = await this.ctx.decodeAudioData(await blob.arrayBuffer());
+      if (decoded.duration > MAX_RACK_SAMPLE_SECONDS || decoded.numberOfChannels > 2) return false;
+      this.rackDecoded.set(id, decoded);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private playRackRow(row: StepSequencerRow, output: AudioNode, time: number, velocity: number, pitch: number): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    if (!row.audioAssetId) {
+      triggerDrumVoice(ctx, output, this.noiseBuffer, row, time, velocity, pitch);
+      return;
+    }
+    const buffer = this.rackDecoded.get(row.audioAssetId);
+    if (!buffer) return;
+    const source = ctx.createBufferSource();
+    const gain = ctx.createGain();
+    const pan = ctx.createStereoPanner();
+    source.buffer = buffer;
+    source.playbackRate.value = Math.pow(2, pitch / 12);
+    gain.gain.value = Math.max(0, Math.min(1, velocity * row.volume));
+    pan.pan.value = row.pan;
+    source.connect(gain).connect(pan).connect(output);
+    this.activeBufferSources.add(source);
+    source.onended = () => {
+      this.activeBufferSources.delete(source);
+      source.disconnect();
+      gain.disconnect();
+      pan.disconnect();
+    };
+    source.start(time);
+  }
+
   public triggerPad(rowId: string, velocity = 0.9): void {
     const ctx = this.init();
     this.syncMixerState();
     const row = useDawStore.getState().stepRows.find((r) => r.id === rowId);
     if (!row) return;
     const ch = this.channels.get(row.mixerInsert) ?? this.channels.get(1);
-    if (ch) triggerDrumVoice(ctx, ch.input, this.noiseBuffer, row, ctx.currentTime + 0.005, velocity, 0);
+    if (!ch) return;
+    if (row.audioAssetId) {
+      void this.prepareRackSample(row.audioAssetId).then((ready) => {
+        if (ready) this.playRackRow(row, ch.input, ctx.currentTime + 0.005, velocity, 0);
+      });
+    } else {
+      this.playRackRow(row, ch.input, ctx.currentTime + 0.005, velocity, 0);
+    }
   }
 
   public triggerPianoKey(midiPitch: number, velocity = 0.82): void {
