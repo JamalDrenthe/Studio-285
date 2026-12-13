@@ -288,6 +288,8 @@ class DawAudioEngine {
 
       nodes.compressor.threshold.setTargetAtTime(compEnabled ? ch.compressor.threshold : 0, now, 0.02);
       nodes.compressor.ratio.setTargetAtTime(compEnabled ? ch.compressor.ratio : 1, now, 0.02);
+      nodes.compressor.attack.setTargetAtTime(ch.compressor.attack, now, 0.02);
+      nodes.compressor.release.setTargetAtTime(ch.compressor.release, now, 0.02);
 
       nodes.panner3d.positionX.setTargetAtTime(spatialEnabled ? ch.spatial.x * 3.2 : 0, now, 0.025);
       nodes.panner3d.positionY.setTargetAtTime(spatialEnabled ? ch.spatial.y * 3.2 : 0, now, 0.025);

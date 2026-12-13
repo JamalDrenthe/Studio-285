@@ -1,0 +1,32 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function own(uid) {
+      return request.auth != null && request.auth.uid == uid
+        && request.auth.token.firebase.sign_in_provider == 'google.com';
+    }
+    function bounded(n, lo, hi) {
+      return n is number && n >= lo && n <= hi;
+    }
+    function vocal(v) {
+      return v.keys().hasOnly(['volumeDb','pan','lowDb','midDb','highDb','threshold','ratio','attack','release','reverb','delay'])
+        && bounded(v.volumeDb,-40,10) && bounded(v.pan,-1,1)
+        && bounded(v.lowDb,-15,15) && bounded(v.midDb,-15,15) && bounded(v.highDb,-15,15)
+        && bounded(v.threshold,-100,0) && bounded(v.ratio,1,20)
+        && bounded(v.attack,0,1) && bounded(v.release,0,1)
+        && bounded(v.reverb,0,1) && bounded(v.delay,0,1);
+    }
+    function valid(p) {
+      return p.keys().hasOnly(['schema','name','kind','values','createdAt'])
+        && p.schema == 1 && p.name is string && p.name.size() > 0 && p.name.size() <= 64
+        && p.createdAt == request.time && p.values is map
+        && ((p.kind == 'vocal' && vocal(p.values)) ||
+            (p.kind == 'master' && p.values.keys().hasOnly(['masterDb']) && bounded(p.values.masterDb,-40,10)));
+    }
+    match /studioUsers/{uid}/mixPresets/{presetId} {
+      allow get, delete: if own(uid);
+      allow list: if own(uid) && request.query.limit <= 25;
+      allow create: if own(uid) && presetId.matches('[a-zA-Z0-9]{20}') && valid(request.resource.data);
+    }
+  }
+}
