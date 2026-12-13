@@ -84,3 +84,14 @@ test('fails closed on wrong size or checksum and refuses traversal',async()=>{
  assert.equal((await f.req('HEAD',{id:good.id})).status,404);
  assert.equal(f.writes(),1);
 });
+
+test('sample import accepts a larger original without increasing the recording limit',async()=>{
+ const f=fixture(), big=Buffer.alloc(17*1024*1024);
+ big.write('RIFF',0);big.write('WAVE',8);
+ const item=row('Pack/Long.wav',big,'wav');
+ assert.equal((await f.req('PUT',{body:JSON.stringify(catalog([item]))})).status,201);
+ assert.equal((await f.req('PUT',{id:item.id,body:big,bytes:big.length})).status,201);
+ const saved=await f.req('GET',{id:item.id});
+ assert.equal(saved.headers.get('Content-Length'),String(big.length));
+ assert.equal(hash(Buffer.from(await saved.arrayBuffer())),item.sha256);
+});
