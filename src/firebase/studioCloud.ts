@@ -66,3 +66,11 @@ export async function checkStudioAdmin(expectedUid: string, signal?: AbortSignal
   }
   return auth.currentUser?.uid === expectedUid && !signal?.aborted ? admin as StudioAdmin : null;
 }
+
+export async function studioAudioToken(expectedUid: string) {
+  const account=auth.currentUser;
+  if (!account || account.uid!==expectedUid) throw new Error('Your Studio session changed.');
+  const token=await account.getIdToken();
+  if (auth.currentUser?.uid!==expectedUid) throw new Error('Your Studio session changed.');
+  return token;
+}
