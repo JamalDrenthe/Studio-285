@@ -57,6 +57,7 @@ test('private sample library keeps exact bytes and pack filters across reload, i
     await page.getByText('0 of 0 samples').waitFor();
     let network = [];
     page.on('request', request => network.push(request.method() + ' ' + request.url()));
+    await page.locator('input[webkitdirectory]:enabled').waitFor();
     await page.getByLabel('Select your Splice folder').setInputFiles(directory);
     await page.getByText('37 added, 0 already saved.').waitFor();
     await page.getByText('37 of 37 samples').waitFor();
@@ -92,6 +93,7 @@ test('private sample library keeps exact bytes and pack filters across reload, i
     await page.reload();
     await page.getByRole('button', { name: 'Splice library' }).click();
     await page.getByText('37 of 37 samples').waitFor();
+    await page.locator('input[webkitdirectory]:enabled').waitFor();
     await page.getByLabel('Select your Splice folder').setInputFiles(directory);
     await page.getByText('0 added, 37 already saved.').waitFor();
     const other = await browser.newContext();
