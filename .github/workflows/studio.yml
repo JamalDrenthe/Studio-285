@@ -26,8 +26,8 @@ jobs:
       - name: Verify rendering and production flow
         run: npm test
       - name: Firefox
-        run: BROWSER=firefox node --test scripts/verify-vocal-browser.test.mjs
+        run: BROWSER=firefox node --test scripts/verify-vocal-browser.test.mjs scripts/verify-vocal-eq-response.test.mjs
       - name: WebKit
-        run: BROWSER=webkit node --test scripts/verify-vocal-browser.test.mjs
+        run: BROWSER=webkit node --test scripts/verify-vocal-browser.test.mjs scripts/verify-vocal-eq-response.test.mjs
       - name: Private presets and synthetic audio backup
         run: npx --yes firebase-tools emulators:exec --project demo-studio285 --only firestore "node scripts/verify-cloud-presets-rules.mjs && node scripts/verify-vocal-cloud.mjs"
