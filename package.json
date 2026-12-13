@@ -6,11 +6,11 @@
   "scripts": {
     "dev": "tsx server.ts",
     "start": "node server.ts",
-    "build": "vite build",
-    "preview": "vite preview",
+    "build": "node node_modules/vite/bin/vite.js build",
+    "preview": "node node_modules/vite/bin/vite.js preview",
     "clean": "rm -rf dist server.js",
     "test": "node --import tsx --test --test-concurrency=1 scripts/*.test.mjs scripts/*.test.ts src/utils/*.test.ts scripts/verify-sample-pitch.mjs",
-    "studio": "vite preview --host 127.0.0.1 --port 5285 --strictPort",
+    "studio": "node scripts/studio-local.mjs",
     "lint": "tsc --noEmit"
   },
   "dependencies": {

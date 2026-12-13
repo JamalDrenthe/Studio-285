@@ -1,7 +1,7 @@
 import { gain, clamp, stages, type Clip, type Session, type Track } from './model';
 import { encodeStereoWav } from '../audio/wavExport';
 
-const moduleURL = '/worklets/vocal.js?v=2';
+const moduleURL = '/worklets/vocal.js?v=3';
 export type Library = Map<string, AudioBuffer>;
 export const end = (p: Session) => Math.max(0, ...p.clips.map((c) => c.start + c.length));
 export const channelData = (b: AudioBuffer) =>
@@ -284,7 +284,7 @@ export class VocalAudio {
   }
   duration(p: Session, b: Library) {
     const tail = Math.max(2, (45 / p.bpm) * 7);
-    return Math.max(0, ...p.clips.map((c) => c.start + (b.get(c.id)?.duration ?? 0))) + tail;
+    return Math.max(0, ...p.clips.map((c) => (b.has(c.id) ? c.start + b.get(c.id)!.duration : 0))) + tail;
   }
   async export(p: Session) {
     const buffers = await this.prepare(p, 0);

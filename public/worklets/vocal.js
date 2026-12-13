@@ -20,11 +20,12 @@ class Capture extends AudioWorkletProcessor {
     this.port.postMessage(samples, [samples.buffer]);
     this.n = 0;
   }
-  process([input]) {
+  process([input], [output]) {
     if (this.done) return false;
     const x = input[0];
-    if (currentFrame + 128 <= this.start || this.start === Infinity) return true;
-    for (let i = Math.max(0, this.start - currentFrame); i < 128; i++) {
+    const frames = output[0].length;
+    if (currentFrame + frames <= this.start || this.start === Infinity) return true;
+    for (let i = Math.max(0, this.start - currentFrame); i < frames; i++) {
       this.buffer[this.n++] = x?.[i] ?? 0;
       if (this.n === 4096) this.flush();
     }
@@ -46,6 +47,14 @@ class Duck extends AudioWorkletProcessor {
   }
   process([input, key], [output], { amount }) {
     if (this.done) return false;
+    if (amount[0] === 0) {
+      if (input.length) {
+        output[0].set(input[0]);
+        output[1].set(input[1] ?? input[0]);
+      }
+      this.env = 0;
+      return true;
+    }
     for (let i = 0; i < output[0].length; i++) {
       const v = Math.max(Math.abs(key[0]?.[i] || 0), Math.abs(key[1]?.[i] || 0));
       const a = v > this.env ? this.attack : this.release;

@@ -2,7 +2,7 @@
 
 ## Een sessie opnemen
 
-Open **Studio 285.cmd** in Windows of voer `npm run studio` uit na `npm run build`. Gebruik steeds dezelfde browser en hetzelfde adres, http://127.0.0.1:5285/. Houd het lokale servervenster open. De lokale build werkt zonder account. Firebase en de privébibliotheek vereisen een geconfigureerde omgeving.
+Pak de Windows-zip volledig uit. Met Node.js 24 op je computer kun je **Studio 285.cmd** openen zonder extra pakketten te installeren. Vanuit de broncode kun je na installatie van de pakketten dezelfde starter gebruiken of voer `npm run studio` uit na `npm run build`. Gebruik steeds dezelfde browser en hetzelfde adres, http://127.0.0.1:5285/. Houd het lokale servervenster open. De lokale build werkt zonder account. Firebase en de privébibliotheek vereisen een geconfigureerde omgeving.
 
 1. Selecteer **Instrumental** en gebruik **Import** of sleep een audiobestand naar het spoor. Een bestaande Production-arrangementmix haal je op via de sessienaam en **Import Production playlist mix**.
 2. Selecteer **Lead Vocal**, **Double**, **Ad-libs** of **Harmony**. Het geselecteerde spoor ontvangt de opname. Gebruik **Mic check** om acht seconden het ingangsniveau te controleren. Deze controle slaat geen take op. Na microfoontoestemming kun je een andere ingang kiezen.
@@ -11,7 +11,7 @@ Open **Studio 285.cmd** in Windows of voer `npm run studio` uit na `npm run buil
 5. Sleep clips, splits met **S**, verwijder met **Delete**, herstel met **Ctrl Z** en herhaal met **Ctrl Y**. Dubbelklik op een clip voor inpunt, lengte, fades, clipgain, dupliceren en herstel. **Dry WAV** bewaart het complete bronbestand van de take op de sessiesamplerate. **Relink** koppelt vervangende audio aan alle fragmenten van dezelfde bron.
 6. **Auto level** meet bij nieuwe takes de actieve blokken en de piek. **Auto Mix** herberekent de clipgain, faders, compressiedrempels en lichte ducking van de muziek vanaf de lead. Richtwaarden zijn −18 dBFS RMS voor lead, −23 voor muziek en −26 voor extra stemmen. Dit is een startbalans. Je kunt die in één keer ongedaan maken.
 7. **B · Mix** en **A · Dry** schakelen de insertketen aan en uit. Clipgain, fades, pan, volume, bussen en master blijven hoorbaar. **Routing** bevat volumeautomatisering, de bussen Vocals, Music en Master, de effectreturns, mastercompressie en piekbegrenzing. Een solo-export bevat de effecten en master van dat spoor. **Export WAV** rendert de volledige hoorbare mix met effectstaarten als stereo 48 kHz, 16-bit PCM.
-8. De browser bewaart sessies en bronmateriaal lokaal in IndexedDB. Gebruik **Ctrl S** voor direct opslaan. Open de sessienaam voor nieuwe sessies, kopieën en presets. **Download session** bundelt het volledige bronmateriaal, ook gedempte en ingekorte takes, en alle instellingen in één ongecodeerd `.s285`-bestand. **Open .s285** importeert als kopie. Bewaar een eigen back-up voordat je browsergegevens wist of van domein wisselt.
+8. De browser bewaart sessies en bronmateriaal lokaal in IndexedDB. Gebruik **Ctrl S** voor direct opslaan. Open de sessienaam voor nieuwe sessies, kopieën en presets. **Download session** bundelt het volledige bronmateriaal, ook gedempte en ingekorte takes, en alle instellingen in één ongecodeerd `.s285`-bestand. **Open .s285** importeert als kopie. Bewaar een eigen back-up voordat je browsergegevens wist of van domein wisselt. Bij **Save failed** blijft de opname in het geheugen. Download direct een sessiekopie, maak ruimte vrij en gebruik **Save** opnieuw voordat je afsluit.
 
 ## JD Legacy Vocal
 

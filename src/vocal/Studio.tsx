@@ -58,7 +58,7 @@ import {
   presets,
   recall,
   restore,
-  save,
+  save as saveSession,
   savePreset,
   sessions,
   storeAudio,
@@ -155,8 +155,28 @@ export default function Studio({ produce }: { produce: () => void }) {
         '',
     );
   }
+  // A metadata-only save would replace the last recoverable version with dangling clip references.
+  const unpersisted = useRef(new Set<string>());
+  async function save(next: Session, retryAudio = true) {
+    for (const asset of unpersisted.current) {
+      if (!next.clips.some((clip) => clip.asset === asset)) continue;
+      const source = audio.assets.get(asset);
+      if (retryAudio && source) {
+        try {
+          await storeAudio(asset, source);
+          unpersisted.current.delete(asset);
+          continue;
+        } catch {
+          // Keep the entire take available for a session download and another save attempt.
+        }
+      }
+      throw Error('Audio unsaved · download session or free space and retry Save');
+    }
+    await saveSession(next);
+  }
   async function open(next: Session) {
     const lib = await restore(next);
+    unpersisted.current.clear();
     audio.assets = lib;
     audio.cache.clear();
     history.current = [];
@@ -191,14 +211,14 @@ export default function Studio({ produce }: { produce: () => void }) {
   }
   const [ready, setReady] = useState(false);
   useEffect(() => {
-    if (mode !== 'record') return;
+    if (mode !== 'record' && writing !== 'Save failed' && writing !== 'Saving…') return;
     const warn = (e: BeforeUnloadEvent) => {
       e.preventDefault();
       e.returnValue = true;
     };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
-  }, [mode]);
+  }, [mode, writing]);
   useEffect(() => {
     audio.progress = message;
     enumerate();
@@ -233,11 +253,12 @@ export default function Studio({ produce }: { produce: () => void }) {
   useEffect(() => {
     if (!ready) return;
     setWriting('Saving…');
-    void save(p)
+    void save(p, false)
       .then(() => {
         if (current.current === p) setWriting('Saved locally');
       })
       .catch((e) => {
+        if (current.current !== p) return;
         setWriting('Save failed');
         error(e);
       });
@@ -265,18 +286,19 @@ export default function Studio({ produce }: { produce: () => void }) {
   async function add(b: AudioBuffer, label: string, target: Track, start: number, recorded = false) {
     if (b.duration > 590 || b.numberOfChannels > 2 || b.duration < 0.01)
       throw Error('Use mono or stereo audio between 10 ms and 9:50');
+    const old = relink.current;
+    if (old && p.clips.some((x) => x.asset === old && x.length + x.offset > b.duration + 0.001))
+      throw Error('Replacement too short');
     const key = id();
     audio.assets.set(key, b);
     let storageError = '';
     try {
       await storeAudio(key, b);
     } catch {
+      unpersisted.current.add(key);
       storageError = ' · Storage full — download original now';
     }
-    if (relink.current) {
-      const old = relink.current;
-      if (p.clips.some((x) => x.asset === old && x.length + x.offset > b.duration + 0.001))
-        throw Error('Replacement too short');
+    if (old) {
       change({ ...p, clips: p.clips.map((x) => (x.asset === old ? { ...x, asset: key } : x)) });
       message('Relinked' + storageError);
       return;
@@ -299,7 +321,7 @@ export default function Studio({ produce }: { produce: () => void }) {
     const next = { ...current.current, clips: [...clips, clip] };
     if (!storageError)
       try {
-        await save(next);
+        await save(next, false);
       } catch {
         storageError = ' · Session save failed — download original now';
       }
@@ -460,10 +482,15 @@ export default function Studio({ produce }: { produce: () => void }) {
   function write() {
     void save(p)
       .then(() => {
+        if (current.current !== p) return;
         setWriting('Saved locally');
         message('Session saved');
       })
-      .catch(error);
+      .catch((e) => {
+        if (current.current !== p) return;
+        setWriting('Save failed');
+        error(e);
+      });
   }
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -1218,7 +1245,7 @@ export default function Studio({ produce }: { produce: () => void }) {
         <span role="status">{status}</span>
         {audio.cancel && <button onClick={() => audio.cancel?.()}>Cancel render</button>}
         <i />
-        <span>{writing}</span>
+        <span role={writing === 'Save failed' ? 'alert' : undefined}>{writing}</span>
         <span>48 kHz · Stereo</span>
         <span>Vocal Studio 2</span>
       </footer>
@@ -1229,6 +1256,9 @@ export default function Studio({ produce }: { produce: () => void }) {
             <X size={16} />
           </button>
         </div>
+        {writing === 'Save failed' && (
+          <strong role="alert">Unsaved · download this session before closing or switching.</strong>
+        )}
         <section>
           <input
             aria-label="Session name"
@@ -1265,6 +1295,7 @@ export default function Studio({ produce }: { produce: () => void }) {
                 void run(async () => {
                   await save(p);
                   await refresh();
+                  setWriting('Saved locally');
                   message('Saved locally');
                 })
               }

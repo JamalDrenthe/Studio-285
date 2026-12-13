@@ -158,6 +158,34 @@ test('Vocal session · ' + target, { timeout: 90000 }, async () => {
     await btn('Production').click();
     await page.getByText('← Vocal Studio', { exact: true }).click();
     await clips.first().waitFor();
+    if (target === 'chromium') {
+      // Simulate a full audio store while smaller metadata writes can still succeed.
+      await page.evaluate(() => {
+        const put = IDBObjectStore.prototype.put;
+        IDBObjectStore.prototype.put = function (...args) {
+          if (this.name === 'audio' && !window.allowAudioWrite)
+            throw new DOMException('Full', 'QuotaExceededError');
+          return put.apply(this, args);
+        };
+      });
+      await page.locator('.v-tools input[type=file]').setInputFiles({
+        name: 'Retry.wav', mimeType: 'audio/wav', buffer: tone(),
+      });
+      await page.locator('footer [role=alert]').filter({ hasText: 'Save failed' }).waitFor();
+      await clips.nth(2).waitFor();
+      await btn('Midnight Session').click();
+      await page.locator('dialog [role=alert]').waitFor();
+      await btn('New session').click();
+      await btn('Download session').waitFor();
+      const [copy] = await Promise.all([page.waitForEvent('download'), btn('Download session').click()]);
+      assert.ok((await readFile(await copy.path())).length > contents.length + 350000);
+      await page.evaluate(() => { window.allowAudioWrite = true; });
+      await page.locator('dialog').getByRole('button', { name: 'Save', exact: true }).click();
+      await page.locator('dialog [role=alert]').waitFor({ state: 'hidden' });
+      await page.reload();
+      await clips.nth(2).waitFor();
+      assert.equal(await status(), 'Ready');
+    }
     assert.deepEqual(errors, []);
   } catch (e) {
     if (page)
