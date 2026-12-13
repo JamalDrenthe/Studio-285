@@ -74,3 +74,19 @@ export async function studioAudioToken(expectedUid: string) {
   if (auth.currentUser?.uid!==expectedUid) throw new Error('Your Studio session changed.');
   return token;
 }
+
+export type VocalDocument={id:string,name:string,kind:'session'|'preset',payload:string}
+function documents(expected:string){
+ if(uid()!==expected)throw Error('Studio account changed')
+ return collection(db,'studioUsers',expected,'vocalV2')
+}
+export async function saveVocalDocument(expected:string,name:string,kind:VocalDocument['kind'],data:unknown){
+ const payload=JSON.stringify(data)
+ if(!name.trim()||name.length>64||payload.length>180000)throw Error('Check document name or size')
+ await addDoc(documents(expected),{name,kind,schema:2,payload,createdAt:serverTimestamp()})
+}
+export async function vocalDocuments(expected:string):Promise<VocalDocument[]>{
+ const snaps=await getDocs(query(documents(expected),orderBy('createdAt','desc'),limit(25)))
+ documents(expected)
+ return snaps.docs.map(s=>({id:s.id,...s.data()} as VocalDocument))
+}

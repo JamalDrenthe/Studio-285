@@ -49,3 +49,20 @@ test('Only the Google-authenticated owner may create, read, list and delete boun
   assert.deepEqual((await loaded.json()).fields.values.mapValue.fields,vocal);
   await status(await execute('/'+path,{uid:'alice',method:'DELETE'}),200);
 });
+
+test('private V2 documents support ordered effects and reject other users and invalid schema',async()=>{
+ const v2path=path.replace('mixPresets','vocalV2')
+ const commit=(user,overrides={})=>{
+  const data=create({schema:{integerValue:'2'},name:{stringValue:'Lead'},kind:{stringValue:'preset'},payload:{stringValue:JSON.stringify({slots:[{index:4,values:[0,1]}]})},...overrides})
+  data.writes[0].update.name=data.writes[0].update.name.replace('mixPresets','vocalV2')
+  return execute(':commit',{uid:user,method:'POST',body:data})
+ }
+ await status(await commit('bob'),403)
+ await status(await commit('alice',{schema:{integerValue:'1'}}),403)
+ await status(await commit('alice',{kind:{stringValue:'other'}}),403)
+ await status(await commit('alice'),200)
+ await status(await execute('/'+v2path,{uid:'alice'}),200)
+ await status(await execute('/'+v2path,{uid:'bob'}),403)
+ await status(await execute('/'+v2path),403)
+ await status(await execute('/'+v2path,{uid:'alice',method:'DELETE'}),200)
+})

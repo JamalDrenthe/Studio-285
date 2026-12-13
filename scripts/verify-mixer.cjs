@@ -12,7 +12,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright-core')
      configurable: true, get: () => ({ addModule: async () => { throw Error('Simulated worklet load failure'); } }),
     });
    });
-   await page.goto(process.env.STUDIO_URL || 'http://127.0.0.1:4173/');
+   await page.goto(new URL('/?production',process.env.STUDIO_URL || 'http://127.0.0.1:4173/').href);
    await page.getByRole('tab',{name:/Mixer/i}).click();
    const peak = page.getByTestId('master-sample-peak');
    assert.equal(await peak.textContent(), '−∞');

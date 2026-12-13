@@ -334,6 +334,9 @@ class DawAudioEngine {
       ...state.stepPatterns.filter((pattern) => usedPatternIds.has(pattern.id)).flatMap((pattern) => pattern.rows),
     ];
     const assets = [...new Set(rows.flatMap((row) => row.audioAssetId ? [row.audioAssetId] : []))];
+    if(state.transportMode==='song')for(const c of state.playlistClips){
+      if(c.audioAssetId&&!this.decodedAssets.has(c.audioAssetId)&&!assets.includes(c.audioAssetId))assets.push(c.audioAssetId)
+    }
     void (async () => {
       // Keep session memory proportional to the active arrangement, not the library.
       const wanted = new Set(assets);
@@ -495,20 +498,20 @@ class DawAudioEngine {
     if (state.transportMode === 'song') {
       state.playlistClips.forEach((clip) => {
         if (clip.muted || !clip.audioAssetId) return;
-        const clipStartSixteenth = (clip.startBar - 1) * 16;
+        const clipStartSixteenth = Math.round((clip.startBar - 1) * 16);
         const trigKey = `${clip.id}_${Math.floor(barPos)}`;
         if (globalStep === clipStartSixteenth && !this.lastPlayedClipTriggers.has(trigKey)) {
           this.lastPlayedClipTriggers.add(trigKey);
-          const buf = this.decodedAssets.get(clip.audioAssetId);
+          const buf = this.decodedAssets.get(clip.audioAssetId)??this.rackDecoded.get(clip.audioAssetId);
           if (buf && this.ctx) {
             const track = state.playlistTracks.find((tr) => tr.id === clip.trackId);
-            if (track && !track.muted) {
+            if (track && !track.muted && (track.solo || !state.playlistTracks.some(t=>t.solo))) {
               const ch = this.channels.get(track.mixerInsert) ?? this.channels.get(18);
               if (ch) {
                 const src = this.ctx.createBufferSource();
                 src.buffer = buf;
                 src.connect(ch.input);
-                src.start(t);
+                src.start(t,(clip.audioOffsetBars??0)*16*sixteenthSec,Math.min(buf.duration,clip.lengthBars*16*sixteenthSec));
                 this.activeBufferSources.add(src);
                 src.onended = () => this.activeBufferSources.delete(src);
               }
@@ -584,7 +587,11 @@ class DawAudioEngine {
     end += rackTail;
     for (const clip of clips) {
       if (!clip.audioAssetId) continue;
-      const buffer = this.decodedAssets.get(clip.audioAssetId);
+      let buffer = this.decodedAssets.get(clip.audioAssetId)??this.rackDecoded.get(clip.audioAssetId);
+      if(!buffer){
+        const local=await readRackSample(clip.audioAssetId);
+        if(local)buffer=await decoder.decodeAudioData(await local.arrayBuffer());
+      }
       if (!buffer) throw new Error('An audio clip is not loaded. Load or preview it before exporting.');
       offline.decodedAssets.set(clip.audioAssetId, buffer);
       end = Math.max(end, (clip.startBar - 1) * stepsPerBar * stepSeconds + buffer.duration);

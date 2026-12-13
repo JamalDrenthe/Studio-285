@@ -23,6 +23,16 @@ service cloud.firestore {
         && ((p.kind == 'vocal' && vocal(p.values)) ||
             (p.kind == 'master' && p.values.keys().hasOnly(['masterDb']) && bounded(p.values.masterDb,-40,10)));
     }
+    match /studioUsers/{uid}/vocalV2/{id} {
+      allow get, delete: if own(uid);
+      allow list: if own(uid) && request.query.limit <= 25;
+      allow create: if own(uid) && id.matches('[a-zA-Z0-9]{20}')
+        && request.resource.data.keys().hasOnly(['schema','kind','name','payload','createdAt'])
+        && request.resource.data.schema == 2 && request.resource.data.kind in ['session','preset']
+        && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 64
+        && request.resource.data.payload is string && request.resource.data.payload.size() <= 180000
+        && request.resource.data.createdAt == request.time;
+    }
     match /studioUsers/{uid}/mixPresets/{presetId} {
       allow get, delete: if own(uid);
       allow list: if own(uid) && request.query.limit <= 25;

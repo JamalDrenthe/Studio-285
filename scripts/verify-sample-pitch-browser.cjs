@@ -21,7 +21,7 @@ function toneWav(hz) {
       const writes = [];
       page.on('pageerror', e => errors.push(e.message));
       page.on('request', request => { if (!['GET','HEAD','OPTIONS'].includes(request.method())) writes.push(request.url()); });
-      await page.goto(process.env.STUDIO_URL || 'http://127.0.0.1:4173/');
+      await page.goto(new URL('/?production',process.env.STUDIO_URL || 'http://127.0.0.1:4173/').href);
       await page.getByRole('button',{name:'Sample pitch',exact:true}).click();
       const dlg = page.getByRole('dialog',{name:'Sample pitch'});
       const input = dlg.getByLabel('Choose an audio file', {exact:false});

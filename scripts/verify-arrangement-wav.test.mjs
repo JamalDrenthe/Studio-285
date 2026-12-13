@@ -19,7 +19,7 @@ test('exports placed local sample through Mixer, not dry bytes, and honors maste
       return url.startsWith(origin + '/') || url.startsWith('blob:') ? route.continue() : route.abort();
     });
     const page = await ctx.newPage();
-    await page.goto(origin);
+    await page.goto(origin+'/?production');
     await page.getByRole('button', {name:'Export WAV'}).waitFor();
     await page.evaluate(async () => {
       const { useDawStore } = await import('/src/store/useDawStore.ts');

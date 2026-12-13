@@ -48,11 +48,11 @@ test('private sample library keeps exact bytes and pack filters across reload, i
     await writeFile(join(pack1, item), wav);
     for (let i = 0; i < 36; i++) await writeFile(join(pack2, 'beat_' + i + '.wav'), wav);
     await writeFile(join(pack1, 'license.txt'), 'Not audio');
-    browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium', args: ['--no-sandbox'] });
+    browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ['--no-sandbox'] });
     const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
     await context.route('**/*', route => route.request().url().startsWith(origin + '/') ? route.continue() : route.abort());
     const page = await context.newPage();
-    await page.goto(origin);
+    await page.goto(origin+'/?production');
     await page.getByRole('button', { name: 'Splice library' }).click();
     await page.getByText('0 of 0 samples').waitFor();
     let network = [];
@@ -99,7 +99,7 @@ test('private sample library keeps exact bytes and pack filters across reload, i
     const other = await browser.newContext();
     await other.route('**/*', route => route.request().url().startsWith(origin + '/') ? route.continue() : route.abort());
     const isolated = await other.newPage();
-    await isolated.goto(origin);
+    await isolated.goto(origin+'/?production');
     await isolated.getByRole('button', { name: 'Splice library' }).click();
     await isolated.getByText('0 of 0 samples').waitFor();
     await other.close();

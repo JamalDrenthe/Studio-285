@@ -1,18 +1,12 @@
-import { useEffect } from 'react';
+import Studio from './vocal/Studio';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { dawAudioEngine } from './audio/DawAudioEngine';
-import { AiCommandModal } from './components/ai/AiCommandModal';
-import { ChannelRackView } from './components/channelRack/ChannelRackView';
-import { MixerView } from './components/mixer/MixerView';
-import { PianoRollView } from './components/pianoRoll/PianoRollView';
-import { PlaylistView } from './components/playlist/PlaylistView';
-import { ProjectManagerModal } from './components/projects/ProjectManagerModal';
-import { BottomStatusBar } from './components/shared/BottomStatusBar';
-import { TopTransportBar } from './components/shared/TopTransportBar';
 import { useDawStore } from './store/useDawStore';
 
+const Production = lazy(() => import('./Production'));
+
 export default function App() {
-  const samplePlaybackWarning = useDawStore((s) => s.samplePlaybackWarning);
-  const activeView = useDawStore((s) => s.activeView);
+  const [vocal, setVocal] = useState(!new URLSearchParams(location.search).has('production'));
   const setActiveView = useDawStore((s) => s.setActiveView);
   const setActiveModal = useDawStore((s) => s.setActiveModal);
   const setSunoStatus = useDawStore((s) => s.setSunoStatus);
@@ -29,6 +23,7 @@ export default function App() {
 
   // Hydrate backend status (Lyria, Suno MCP discovered tools, cached audio assets) + WebSocket telemetry
   useEffect(() => {
+    if (vocal || (!import.meta.env.DEV && location.hostname.endsWith('jamaldrenthe.com'))) return;
     let active = true;
     const loadInitial = async () => {
       try {
@@ -85,10 +80,11 @@ export default function App() {
       if (pingTimer !== null) window.clearInterval(pingTimer);
       ws?.close();
     };
-  }, [setAiAssets, setAiJob, setLyriaStatus, setSunoStatus, setTelemetry]);
+  }, [setAiAssets, setAiJob, setLyriaStatus, setSunoStatus, setTelemetry, vocal]);
 
   // Global DAW Keyboard Shortcuts (F5, F6, F7, F9, Space, Escape)
   useEffect(() => {
+    if (vocal) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
@@ -126,24 +122,18 @@ export default function App() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [setActiveModal, setActiveView]);
+  }, [setActiveModal, setActiveView, vocal]);
+
+  if (vocal) return <Studio produce={() => setVocal(false)} />;
 
   return (
-    <div
-      data-active-view={activeView}
-      className="h-screen w-screen flex flex-col bg-[#0b0f17] text-slate-100 overflow-hidden"
-    >
-      <TopTransportBar />
-      {samplePlaybackWarning && <p role="status" className="shrink-0 bg-amber-950/60 px-3 py-1 text-[11px] text-amber-200">{samplePlaybackWarning}</p>}
-      <main className="flex-1 flex flex-col min-h-0 overflow-hidden">
-        {activeView === 'playlist' && <PlaylistView />}
-        {activeView === 'channelRack' && <ChannelRackView />}
-        {activeView === 'pianoRoll' && <PianoRollView />}
-        {activeView === 'mixer' && <MixerView />}
-      </main>
-      <BottomStatusBar />
-      <AiCommandModal />
-      <ProjectManagerModal />
-    </div>
+    <Suspense fallback={<p>Loading Production…</p>}>
+      <Production
+        vocal={() => {
+          dawAudioEngine.stop();
+          setVocal(true);
+        }}
+      />
+    </Suspense>
   );
 }

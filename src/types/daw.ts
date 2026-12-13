@@ -20,6 +20,7 @@ export interface PlaylistClip {
   type: 'pattern' | 'audio' | 'automation';
   patternId?: string;
   patternOffsetSteps?: number;
+  audioOffsetBars?: number;
   audioAssetId?: string;
   waveformPeaks?: number[];
   muted?: boolean;

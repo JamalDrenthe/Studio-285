@@ -9,6 +9,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
+    "test": "node --import tsx --test --test-concurrency=1 scripts/*.test.mjs scripts/*.test.ts src/utils/*.test.ts scripts/verify-sample-pitch.mjs",
+    "studio": "vite preview --host 127.0.0.1 --port 5285 --strictPort",
     "lint": "tsc --noEmit"
   },
   "dependencies": {

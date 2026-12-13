@@ -1,0 +1,213 @@
+import { buffer, channelData, type Library } from './audio';
+import { validPreset, id, type Session, type Preset } from './model';
+
+const open = new Promise<IDBDatabase>((resolve, reject) => {
+  const r = indexedDB.open('Studio285-vocal', 1);
+  r.onupgradeneeded = () => {
+    for (const key of ['sessions', 'audio', 'presets']) r.result.createObjectStore(key);
+  };
+  r.onerror = () => reject(r.error);
+  r.onsuccess = () => resolve(r.result);
+});
+async function request<T>(store: string, fn: (s: IDBObjectStore) => IDBRequest, write = false): Promise<T> {
+  const db = await open;
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(store, write ? 'readwrite' : 'readonly');
+    const result = fn(tx.objectStore(store));
+    tx.oncomplete = () => resolve(result.result);
+    tx.onabort = () => reject(tx.error || Error('Local storage full'));
+  });
+}
+export const sessions = () => request<Session[]>('sessions', (s) => s.getAll());
+export const presets = () => request<{ name: string; mix: Preset }[]>('presets', (s) => s.getAll());
+export const savePreset = (name: string, mix: Preset) =>
+  request('presets', (s) => s.put({ name, mix }, name), true);
+export async function save(p: Session) {
+  await request('sessions', (s) => s.put(p, p.id), true);
+  localStorage.setItem('vocal.last', p.id);
+}
+export const storeAudio = (asset: string, b: AudioBuffer) =>
+  request('audio', (s) => s.put({ channels: channelData(b), rate: b.sampleRate }, asset), true);
+export const assets = (p: Session) => Array.from(new Set(p.clips.map((c) => c.asset)));
+export async function restore(p: Session) {
+  const lib: Library = new Map();
+  for (const key of assets(p)) {
+    const src = await request<{ channels: Float32Array[]; rate: number }>('audio', (s) => s.get(key));
+    if (src) lib.set(key, buffer(src.channels, src.rate));
+  }
+  return lib;
+}
+
+// Float PCM, chunked on frame boundaries for the private recording endpoint.
+export function floatWav(b: AudioBuffer, start = 0, length = b.length) {
+  const num = b.numberOfChannels,
+    size = length * num * 4;
+  const v = new DataView(new ArrayBuffer(44 + size));
+  const tag = (offset: number, s: string) =>
+    [...s].forEach((c, i) => v.setUint8(offset + i, c.charCodeAt(0)));
+  tag(0, 'RIFF');
+  v.setUint32(4, size + 36, true);
+  tag(8, 'WAVEfmt ');
+  v.setUint32(16, 16, true);
+  v.setUint16(20, 3, true);
+  v.setUint16(22, num, true);
+  v.setUint32(24, b.sampleRate, true);
+  v.setUint32(28, b.sampleRate * num * 4, true);
+  v.setUint16(32, num * 4, true);
+  v.setUint16(34, 32, true);
+  tag(36, 'data');
+  v.setUint32(40, size, true);
+  channelData(b).forEach((x, c) => {
+    for (let i = 0; i < length; i++) v.setFloat32(44 + (i * num + c) * 4, x[start + i], true);
+  });
+  return new Blob([v.buffer], { type: 'audio/wav' });
+}
+export async function backup(p: Session, lib: Library, user: string) {
+  const { uploadRecording } = await import('../firebase/studioRecordings');
+  const { saveVocalDocument } = await import('../firebase/studioCloud');
+  const files: { asset: string; parts: string[] }[] = [];
+  for (const asset of assets(p)) {
+    const b = lib.get(asset);
+    if (!b) throw Error('Relink audio first');
+    const parts: string[] = [];
+    for (let i = 0; i < b.length; i += 1800000)
+      parts.push(await uploadRecording(user, floatWav(b, i, Math.min(1800000, b.length - i))));
+    files.push({ asset, parts });
+  }
+  await saveVocalDocument(user, p.name, 'session', { p, files });
+}
+export function checkSession(p: Session) {
+  const num = (v: number, lo = -100, hi = 100) => Number.isFinite(v) && v >= lo && v <= hi;
+  if (
+    !p ||
+    typeof p.name !== 'string' ||
+    !num(p.bpm, 40, 240) ||
+    !Array.isArray(p.tracks) ||
+    !p.tracks.length ||
+    p.tracks.length > 48 ||
+    p.tracks.some(
+      (t) =>
+        !validPreset(t.mix) ||
+        !['Vocals', 'Music', 'Master'].includes(t.bus) ||
+        typeof t.name !== 'string' ||
+        !num(t.volume) ||
+        !num(t.pan) ||
+        !Array.isArray(t.automation) ||
+        t.automation.some((a) => !num(a.time, 0, 1200) || !num(a.db, -60, 12)),
+    ) ||
+    new Set(p.tracks.map((t) => t.id)).size !== p.tracks.length ||
+    p.tracks.some(
+      (t) => typeof t.id !== 'string' || !/^#[0-9a-f]{6}$/i.test(t.color) || !num(t.volume, -60, 10),
+    ) ||
+    !Array.isArray(p.clips) ||
+    new Set(p.clips.map((c) => c.id)).size !== p.clips.length ||
+    p.clips.some(
+      (c) =>
+        typeof c.id !== 'string' ||
+        typeof c.asset !== 'string' ||
+        typeof c.name !== 'string' ||
+        !p.tracks.some((t) => t.id === c.track) ||
+        !num(c.start, 0, 1200) ||
+        !num(c.offset, 0, 600) ||
+        !num(c.length, 0.001, 600) ||
+        !num(c.trim, -60, 24) ||
+        !num(c.fadeIn, 0, 600) ||
+        !num(c.fadeOut, 0, 600),
+    ) ||
+    !['level', 'vocals', 'music', 'room', 'echo', 'threshold', 'ratio', 'ceiling'].every((k) =>
+      num(p.master?.[k as keyof Session['master']], -60, 20),
+    ) ||
+    !num(p.master.ratio, 1, 20) ||
+    !num(p.master.level, -60, 10) ||
+    !num(p.master.ceiling, -20, 0)
+  )
+    throw Error('Invalid vocal session');
+}
+export async function recall(
+  data: { p: Session; files: { asset: string; parts: string[] }[] },
+  user: string,
+  ctx: AudioContext,
+) {
+  const { retrieveRecording } = await import('../firebase/studioRecordings');
+  const { p, files } = data;
+  checkSession(p);
+  const restored = new Map<string, string>();
+  for (const asset of assets(p)) {
+    const entry = files.find((f) => f.asset === asset);
+    if (!entry) throw Error('Incomplete backup');
+    const parts: AudioBuffer[] = [];
+    for (const key of entry.parts)
+      parts.push(await ctx.decodeAudioData(await (await retrieveRecording(user, key)).arrayBuffer()));
+    const frames = parts.reduce((n, x) => n + x.length, 0);
+    const b = ctx.createBuffer(parts[0].numberOfChannels, frames, ctx.sampleRate);
+    let a = 0;
+    for (const part of parts) {
+      channelData(part).forEach((x, c) => b.getChannelData(c).set(x, a));
+      a += part.length;
+    }
+    const key = id();
+    await storeAudio(key, b);
+    restored.set(asset, key);
+  }
+  return { ...p, id: id(), clips: p.clips.map((c) => ({ ...c, asset: restored.get(c.asset)! })) };
+}
+
+// Portable session: signature, manifest byte length, UTF-8 manifest and de-duplicated planar float audio.
+export function pack(p: Session, lib: Library) {
+  checkSession(p);
+  const audio: Blob[] = [];
+  const files = assets(p).map((asset) => {
+    const b = lib.get(asset);
+    if (!b) throw Error('Missing audio · relink before packing');
+    audio.push(new Blob(channelData(b)));
+    return { asset, channels: b.numberOfChannels, frames: b.length, rate: b.sampleRate };
+  });
+  const manifest = new Blob([JSON.stringify({ p, files })]);
+  if (manifest.size > 4 * 1024 * 1024) throw Error('Session manifest is too large');
+  const header = new DataView(new ArrayBuffer(8));
+  header.setUint32(0, 0x53323835);
+  header.setUint32(4, manifest.size, true);
+  return new Blob([header.buffer, manifest, ...audio], { type: 'application/octet-stream' });
+}
+export async function unpack(file: File) {
+  const header = new DataView(await file.slice(0, 8).arrayBuffer());
+  const length = header.getUint32(4, true);
+  if (header.getUint32(0) !== 0x53323835 || length > 4 * 1024 * 1024)
+    throw Error('Invalid Studio 285 header');
+  let pos = 8 + length;
+  const { p, files } = JSON.parse(await file.slice(8, pos).text()) as {
+    p: Session;
+    files: { asset: string; channels: number; frames: number; rate: number }[];
+  };
+  checkSession(p);
+  const keys = assets(p),
+    lib: Library = new Map(),
+    restored = new Map<string, string>();
+  if (!Array.isArray(files) || files.length !== keys.length) throw Error('Incomplete manifest');
+  for (const [i, { asset, channels, frames, rate }] of files.entries()) {
+    if (
+      asset !== keys[i] ||
+      ![1, 2].includes(channels) ||
+      ![44100, 48000].includes(rate) ||
+      !Number.isInteger(frames) ||
+      frames < 1 ||
+      frames > 600 * rate ||
+      p.clips.some((c) => c.asset === asset && (c.offset + c.length) * rate > frames + 1)
+    )
+      throw Error('Invalid audio reference');
+    const values: Float32Array[] = [];
+    for (let n = 0; n < channels; n++) {
+      const x = new Float32Array(await file.slice(pos, pos + 4 * frames).arrayBuffer());
+      if (x.length !== frames || x.some((v) => !Number.isFinite(v) || Math.abs(v) > 32))
+        throw Error('Invalid audio data');
+      values.push(x);
+      pos += 4 * frames;
+    }
+    const key = id();
+    restored.set(asset, key);
+    lib.set(key, buffer(values, rate));
+  }
+  if (pos !== file.size) throw Error('Unexpected session size');
+  for (const [key, b] of lib) await storeAudio(key, b);
+  return { ...p, id: id(), clips: p.clips.map((c) => ({ ...c, asset: restored.get(c.asset)! })) };
+}

@@ -1,0 +1,1459 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  AudioLines,
+  AudioWaveform,
+  ChevronDown,
+  ChevronRight,
+  Circle,
+  Cloud,
+  Download,
+  FolderOpen,
+  Headphones,
+  Import,
+  Layers,
+  Mic2,
+  Music2,
+  Pause,
+  Play,
+  Plus,
+  Redo2,
+  Save,
+  Scissors,
+  SkipBack,
+  SlidersHorizontal,
+  Sparkles,
+  Square,
+  Trash2,
+  Undo2,
+  Upload,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react';
+import {
+  balance,
+  punch,
+  db,
+  clamp,
+  id,
+  liveParams,
+  measure,
+  preset,
+  session,
+  styles,
+  track,
+  validPreset,
+  type Clip,
+  type Session,
+  type Track,
+  type Preset,
+  type Live,
+} from './model';
+import { VocalAudio, end } from './audio';
+import {
+  pack,
+  unpack,
+  backup,
+  floatWav,
+  presets,
+  recall,
+  restore,
+  save,
+  savePreset,
+  sessions,
+  storeAudio,
+} from './storage';
+import type { VocalDocument } from '../firebase/studioCloud';
+import { StudioAccountCenter } from '../components/shared/StudioAccountCenter';
+import { PrivateSamplePacks } from '../components/shared/PrivateSamplePacks';
+import { dawAudioEngine } from '../audio/DawAudioEngine';
+import { Recording, LegacyPanel, LivePanel, Macro, Meter, Range, time, tint, Wave } from './Controls';
+import './vocal.css';
+
+function download(blob: Blob, name: string, extension = '.wav') {
+  const url = URL.createObjectURL(blob),
+    el = document.createElement('a');
+  el.href = url;
+  el.download = name + extension;
+  el.click();
+  setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+type Mode = 'idle' | 'busy' | 'play' | 'record';
+export default function Studio({ produce }: { produce: () => void }) {
+  const [audio] = useState(() => new VocalAudio()),
+    [p, set] = useState(session),
+    [selected, select] = useState(''),
+    [cid, pick] = useState('');
+  const [mode, setMode] = useState<Mode>('busy'),
+    [cursor, seek] = useState(0),
+    [status, message] = useState('Opening session…');
+  const [tab, panel] = useState('Live FX'),
+    [zoom, setZoom] = useState(48),
+    [input, device] = useState(''),
+    [devices, inputs] = useState<MediaDeviceInfo[]>([]);
+  const [checking, check] = useState(false);
+  const [monitor, listen] = useState(false),
+    [count, leadIn] = useState(false),
+    [snap, grid] = useState(false),
+    [writing, setWriting] = useState('');
+  const [user, account] = useState(''),
+    [cloud, docs] = useState<VocalDocument[]>([]),
+    [rights, consent] = useState(false);
+  const [projects, list] = useState<Session[]>([]),
+    [saved, catalog] = useState<{ name: string; mix: Preset }[]>([]),
+    [title, name] = useState('My vocal');
+  const [autoDb, level] = useState(0),
+    [offset, latency] = useState(0);
+  const history = useRef<Session[]>([]),
+    future = useRef<Session[]>([]),
+    last = useRef(0),
+    current = useRef(p);
+  const archive = useRef<HTMLInputElement>(null),
+    dialog = useRef<HTMLDialogElement>(null),
+    file = useRef<HTMLInputElement>(null),
+    lane = useRef<HTMLDivElement>(null),
+    relink = useRef('');
+  const t = p.tracks.find((t) => t.id === selected) ?? p.tracks[0],
+    m = t.mix,
+    c = p.clips.find((c) => c.id === cid && c.track === t.id);
+  const src = c && audio.assets.get(c.asset);
+  const running = mode === 'record' || mode === 'play',
+    locked = mode === 'busy' || mode === 'record';
+  const seconds = 240 / p.bpm,
+    bars = Math.ceil(Math.max(32, end(p) + seconds, cursor + seconds) / seconds);
+  const width = bars * seconds * zoom;
+  const error = (e: unknown) => message(e instanceof Error ? e.message : String(e));
+  function change(next: Session, group = false) {
+    if (!group || performance.now() - last.current > 450)
+      history.current = [...history.current.slice(-69), current.current];
+    last.current = group ? performance.now() : 0;
+    future.current = [];
+    current.current = next;
+    set(next);
+  }
+  function undo(redo = false) {
+    const [a, b] = redo ? [future, history] : [history, future];
+    const next = a.current.pop();
+    if (next) {
+      b.current.push(p);
+      current.current = next;
+      set(next);
+      last.current = 0;
+    }
+  }
+  function update(partial: Partial<Track>, target = t, group = false) {
+    change({ ...p, tracks: p.tracks.map((a) => (a === target ? { ...a, ...partial } : a)) }, group);
+  }
+  const mix = (patch: Partial<Preset>) => update({ mix: { ...m, ...patch } }, t, !!patch.live);
+  const edit = (patch: Partial<Clip>, group = true) =>
+    change({ ...p, clips: p.clips.map((a) => (a === c ? { ...a, ...patch } : a)) }, group);
+  function choose(a: Track) {
+    select(a.id);
+    pick(
+      [...p.clips].reverse().find((b) => b.track === a.id && !b.muted)?.id ??
+        p.clips.find((b) => b.track === a.id)?.id ??
+        '',
+    );
+  }
+  async function open(next: Session) {
+    const lib = await restore(next);
+    audio.assets = lib;
+    audio.cache.clear();
+    history.current = [];
+    future.current = [];
+    current.current = next;
+    set(next);
+    select(next.tracks[0].id);
+    pick(next.clips[0]?.id ?? '');
+    seek(0);
+    message(next.clips.some((a) => !lib.has(a.asset)) ? 'Missing audio · select a clip to relink' : 'Ready');
+    dialog.current?.close();
+  }
+  async function run(fn: () => Promise<void>) {
+    setMode('busy');
+    try {
+      await fn();
+    } catch (e) {
+      error(e);
+    } finally {
+      setMode('idle');
+    }
+  }
+  async function refresh() {
+    list(await sessions());
+    catalog(await presets());
+  }
+  function enumerate() {
+    navigator.mediaDevices
+      ?.enumerateDevices()
+      .then((d) => inputs(d.filter((x) => x.kind === 'audioinput')))
+      .catch(() => {});
+  }
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    if (mode !== 'record') return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = true;
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [mode]);
+  useEffect(() => {
+    audio.progress = message;
+    enumerate();
+    navigator.mediaDevices?.addEventListener('devicechange', enumerate);
+    let active = true;
+    let unwatch = () => {};
+    import('../firebase/studioCloud')
+      .then(({ watchStudioAccount }) => {
+        if (active)
+          unwatch = watchStudioAccount((a) => {
+            account(a?.uid ?? '');
+            docs([]);
+            consent(false);
+          });
+      })
+      .catch(() => message('Cloud unavailable · local sessions only'));
+    void run(async () => {
+      await refresh();
+      const recent = (await sessions()).find((x) => x.id === localStorage.getItem('vocal.last'));
+      if (recent) await open(recent);
+      else message('Ready');
+      setReady(true);
+    });
+    return () => {
+      active = false;
+      navigator.mediaDevices?.removeEventListener('devicechange', enumerate);
+      unwatch();
+      void audio.stop();
+      void audio.ctx?.close();
+    };
+  }, []);
+  useEffect(() => {
+    if (!ready) return;
+    setWriting('Saving…');
+    void save(p)
+      .then(() => {
+        if (current.current === p) setWriting('Saved locally');
+      })
+      .catch((e) => {
+        setWriting('Save failed');
+        error(e);
+      });
+  }, [p, ready]);
+  useEffect(() => {
+    if (running) audio.graph?.sync(p);
+  }, [p]);
+  useEffect(() => {
+    if (!running) return;
+    const timer = setInterval(() => {
+      const now = audio.position();
+      if (
+        (mode === 'play' && now >= audio.until) ||
+        (mode === 'record' && (now - audio.from >= 589 || audio.mic?.mediaStream.active === false))
+      ) {
+        void stop(true);
+        return;
+      }
+      seek(Math.max(0, now));
+      if (lane.current && now * zoom > lane.current.scrollLeft + lane.current.clientWidth - 220)
+        lane.current.scrollLeft = Math.max(0, now * zoom - 80);
+    }, 35);
+    return () => clearInterval(timer);
+  }, [running, mode, zoom]);
+  async function add(b: AudioBuffer, label: string, target: Track, start: number, recorded = false) {
+    if (b.duration > 590 || b.numberOfChannels > 2 || b.duration < 0.01)
+      throw Error('Use mono or stereo audio between 10 ms and 9:50');
+    const key = id();
+    audio.assets.set(key, b);
+    let storageError = '';
+    try {
+      await storeAudio(key, b);
+    } catch {
+      storageError = ' · Storage full — download original now';
+    }
+    if (relink.current) {
+      const old = relink.current;
+      if (p.clips.some((x) => x.asset === old && x.length + x.offset > b.duration + 0.001))
+        throw Error('Replacement too short');
+      change({ ...p, clips: p.clips.map((x) => (x.asset === old ? { ...x, asset: key } : x)) });
+      message('Relinked' + storageError);
+      return;
+    }
+    const analysis = measure(b.getChannelData(0));
+    const clip: Clip = {
+      id: id(),
+      asset: key,
+      track: target.id,
+      name: label,
+      start,
+      offset: 0,
+      length: b.duration,
+      trim: target.auto ? analysis.trim : 0,
+      fadeIn: 0.003,
+      fadeOut: 0.008,
+      muted: false,
+    };
+    const clips = recorded ? punch(current.current.clips, clip) : current.current.clips;
+    const next = { ...current.current, clips: [...clips, clip] };
+    if (!storageError)
+      try {
+        await save(next);
+      } catch {
+        storageError = ' · Session save failed — download original now';
+      }
+    change(next);
+    pick(clip.id);
+    select(target.id);
+    seek(start);
+    message(
+      (analysis.peak < -60
+        ? 'Low input'
+        : analysis.peak >= -0.1
+          ? 'Hot input'
+          : 'Peak ' + analysis.peak.toFixed(1) + ' dB') +
+        ' · Trim ' +
+        clip.trim +
+        ' dB' +
+        storageError,
+    );
+  }
+  async function load(f: File, target = t, start = cursor, key = '') {
+    relink.current = key;
+    const ctx = await audio.init();
+    await add(await ctx.decodeAudioData(await f.arrayBuffer()), f.name, target, start);
+  }
+  function importer(target = t, key = '') {
+    relink.current = key;
+    choose(target);
+    file.current?.click();
+  }
+  async function testMic() {
+    setMode('busy');
+    message('Opening microphone…');
+    try {
+      await audio.openInput(input);
+      enumerate();
+      check(true);
+    } catch (e) {
+      await audio.stop();
+      error(e);
+      setMode('idle');
+    }
+  }
+  useEffect(() => {
+    if (!checking) return;
+    let peak = 0;
+    const samples = new Float32Array(2048),
+      start = Date.now();
+    const timer = setInterval(() => {
+      audio.input?.getFloatTimeDomainData(samples);
+      for (const v of samples) peak = Math.max(peak, Math.abs(v));
+      const left = 8 - Math.floor((Date.now() - start) / 1000);
+      message(
+        'Mic check · ' +
+          left +
+          ' s · Peak ' +
+          db(peak).toFixed(1) +
+          ' dB · ' +
+          (peak > 0.9 ? 'Reduce input gain' : peak < 0.03 ? 'Low signal' : 'Signal detected'),
+      );
+      if (left <= 0) check(false);
+    }, 60);
+    return () => {
+      clearInterval(timer);
+      void audio.stop();
+      setMode('idle');
+    };
+  }, [checking]);
+  async function play(record = false, point = cursor, next = p) {
+    if (mode === 'busy') return;
+    setMode('busy');
+    message(record ? 'Opening input…' : 'Preparing audio…');
+    try {
+      const from = !record && point >= end(next) && end(next) > 0 ? 0 : point;
+      await audio.play(
+        next,
+        from,
+        record ? { track: t, monitor, device: input, leadIn: count ? seconds : 0 } : undefined,
+      );
+      enumerate();
+      setMode(record ? 'record' : 'play');
+      message(record ? 'Recording · ' + t.name : 'Playback');
+    } catch (e) {
+      await audio.stop();
+      setMode('idle');
+      error(e);
+    }
+  }
+  async function stop(rewind = false) {
+    setMode('busy');
+    try {
+      const b = await audio.stop();
+      if (b) {
+        relink.current = '';
+        await add(
+          b,
+          t.name + ' · ' + String(p.clips.filter((x) => x.track === t.id).length + 1).padStart(2, '0'),
+          t,
+          Math.max(0, audio.from - offset / 1000),
+          true,
+        );
+      } else {
+        message('Ready');
+        if (rewind) {
+          seek(0);
+          if (lane.current) lane.current.scrollLeft = 0;
+        }
+      }
+    } catch (e) {
+      error(e);
+    } finally {
+      setMode('idle');
+    }
+  }
+  function autoMix() {
+    try {
+      const next = balance(p, (c) => {
+        const b = audio.assets.get(c.asset);
+        if (!b) throw Error('Relink ' + c.name + ' first');
+        return b
+          .getChannelData(0)
+          .subarray(Math.round(c.offset * b.sampleRate), Math.round((c.offset + c.length) * b.sampleRate));
+      });
+      change(next);
+      message('Auto Mix · clip gain, faders, compression & backing ducking · Ctrl Z to undo');
+    } catch (e) {
+      error(e);
+    }
+  }
+  function split() {
+    if (!c || cursor <= c.start + 0.01 || cursor >= c.start + c.length - 0.01) return;
+    const n = cursor - c.start,
+      right = { ...c, id: id(), start: cursor, offset: c.offset + n, length: c.length - n, fadeIn: 0.002 };
+    change({
+      ...p,
+      clips: [...p.clips.map((x) => (x === c ? { ...x, length: n, fadeOut: 0.002 } : x)), right],
+    });
+    pick(right.id);
+  }
+  function remove() {
+    if (c) {
+      change({ ...p, clips: p.clips.filter((x) => x !== c) });
+      pick('');
+    }
+  }
+  async function toggleAB() {
+    const next = {
+      ...p,
+      tracks: p.tracks.map((x) => (x === t ? { ...t, mix: { ...m, bypass: !m.bypass } } : x)),
+    };
+    if (running) await audio.stop();
+    change(next);
+    if (running) await play(false, cursor, next);
+  }
+  function locate(x: number) {
+    const step = snap ? seconds / 16 : 0.001;
+    return clamp(Math.round(x / zoom / step) * step, 0, 1199);
+  }
+  function write() {
+    void save(p)
+      .then(() => {
+        setWriting('Saved locally');
+        message('Session saved');
+      })
+      .catch(error);
+  }
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (document.querySelector('dialog[open]') || mode === 'busy') return;
+      if ((e.ctrlKey || e.metaKey) && e.code === 'KeyS') {
+        e.preventDefault();
+        write();
+        return;
+      }
+      const el = e.target as HTMLInputElement;
+      if (el.type !== 'range' && ['SELECT', 'INPUT', 'TEXTAREA'].includes(el.tagName)) return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        running ? void stop() : void play();
+        return;
+      }
+      if (running) return;
+      if (e.ctrlKey || e.metaKey) {
+        if (e.code === 'KeyS') {
+          e.preventDefault();
+          write();
+        }
+        if (e.code === 'KeyZ') {
+          e.preventDefault();
+          undo(e.shiftKey);
+        }
+        if (e.code === 'KeyY') {
+          e.preventDefault();
+          undo(true);
+        }
+      } else if (e.key === 'Delete') remove();
+      else if (e.code === 'KeyS') split();
+      else if (e.code === 'KeyR') void play(true);
+      else if (e.code === 'Home') seek(0);
+    };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  });
+  const pickPreset = (v: Preset) => {
+    if (!validPreset(v)) throw Error('Invalid preset');
+    mix(v);
+    panel(v.legacy ? 'Legacy' : 'Live FX');
+  };
+  const showFiles = () => {
+    dialog.current?.showModal();
+    void refresh().catch(error);
+  };
+  const master = (key: keyof Session['master'], value: number) =>
+    change({ ...p, master: { ...p.master, [key]: value } }, true);
+  const switchMode = async () => {
+    await save(p);
+    produce();
+  };
+  return (
+    <div className="v-studio" style={tint(t.color)}>
+      <header className="v-head">
+        <div className="v-brand">
+          <AudioLines size={31} strokeWidth={2.6} />
+          STUDIO <strong>285</strong>
+        </div>
+        <button className="v-project" disabled={running || locked} onClick={showFiles}>
+          <FolderOpen size={16} />
+          <span>{p.name}</span>
+          <ChevronDown size={12} />
+        </button>
+        <button title="Save session · Ctrl S" onClick={write}>
+          <Save size={16} />
+        </button>
+        <button title="Undo" disabled={!history.current.length || running || locked} onClick={() => undo()}>
+          <Undo2 size={16} />
+        </button>
+        <button
+          title="Redo"
+          disabled={!future.current.length || running || locked}
+          onClick={() => undo(true)}
+        >
+          <Redo2 size={16} />
+        </button>
+        <i />
+        <button disabled={running || locked} onClick={() => void switchMode().catch(error)}>
+          <Layers size={15} />
+          Production
+        </button>
+        <StudioAccountCenter />
+        <button
+          className="v-primary"
+          disabled={running || locked || !p.clips.length}
+          onClick={() =>
+            void run(async () => {
+              download(await audio.export(p), p.name);
+              message('Mix exported · stereo WAV');
+            })
+          }
+        >
+          <Download size={15} />
+          Export WAV
+        </button>
+      </header>
+      <div className="v-transport">
+        <div className="v-row">
+          <button disabled={locked} title="Return to start" onClick={() => void stop(true)}>
+            <SkipBack />
+          </button>
+          <button
+            title="Stop"
+            disabled={mode === 'busy' && !checking}
+            onClick={() => (checking ? check(false) : void stop(true))}
+          >
+            <Square size={17} fill="currentColor" />
+          </button>
+          <button
+            className="v-play"
+            title="Play / pause · Space"
+            disabled={locked}
+            onClick={() => (running ? void stop() : void play())}
+          >
+            {running ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}
+          </button>
+          <button
+            className="v-rec"
+            aria-pressed={mode === 'record'}
+            disabled={mode === 'busy' || mode === 'play'}
+            onClick={() => (running ? void stop() : void play(true))}
+          >
+            <Circle size={16} fill="currentColor" />
+            {mode === 'record' ? 'Stop take' : 'Record'}
+          </button>
+        </div>
+        <div className="v-time">
+          {time(cursor)}
+          <small>
+            {mode === 'record' && audio.position() < audio.from
+              ? 'COUNT IN'
+              : 'BAR ' + String(Math.floor(cursor / seconds) + 1).padStart(3, '0')}
+          </small>
+        </div>
+        <label className="v-bpm">
+          <input
+            disabled={running}
+            type="number"
+            aria-label="BPM"
+            key={p.bpm}
+            defaultValue={p.bpm}
+            min="40"
+            max="240"
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') e.currentTarget.blur();
+            }}
+            onBlur={(e) => {
+              const bpm = clamp(Number(e.target.value) || p.bpm, 40, 240);
+              e.target.value = String(bpm);
+              if (bpm !== p.bpm) change({ ...p, bpm });
+            }}
+          />
+          BPM
+        </label>
+        <button aria-pressed={count} disabled={running} onClick={() => leadIn(!count)}>
+          Count-in
+        </button>
+        <button
+          aria-pressed={checking}
+          title="Check input level for 8 seconds without recording"
+          disabled={running || (locked && !checking)}
+          onClick={() => (checking ? check(false) : void testMic())}
+        >
+          <Mic2 size={14} />
+          {checking ? 'End check' : 'Mic check'}
+        </button>
+        <div className="v-device">
+          <Mic2 size={15} />
+          <select
+            aria-label="Input device"
+            disabled={running || locked}
+            value={input}
+            onChange={(e) => device(e.target.value)}
+          >
+            <option value="">Default microphone</option>
+            {devices
+              .filter((d) => d.deviceId)
+              .map((d, i) => (
+                <option key={d.deviceId} value={d.deviceId}>
+                  {d.label || 'Input ' + (i + 1)}
+                </option>
+              ))}
+          </select>
+          <Meter node={() => audio.input} />
+        </div>
+        <button
+          aria-pressed={monitor}
+          disabled={running}
+          title="Use headphones to prevent feedback"
+          onClick={() => {
+            listen(!monitor);
+            message(
+              monitor
+                ? 'Monitoring off'
+                : 'Live FX while recording · use headphones · Legacy renders on playback',
+            );
+          }}
+        >
+          <Headphones size={16} />
+          {monitor ? 'Monitor on' : 'Monitor'}
+        </button>
+      </div>
+      <div className="v-body">
+        <main>
+          <div className="v-tools">
+            <h3>
+              <AudioWaveform size={16} />
+              Vocal Playlist
+            </h3>
+            <button disabled={running || locked} onClick={() => importer()}>
+              <Import size={14} />
+              Import
+            </button>
+            <input
+              hidden
+              ref={file}
+              type="file"
+              accept="audio/*,.wav,.mp3,.flac,.m4a"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = '';
+                if (f) void run(() => load(f, t, cursor, relink.current));
+              }}
+            />
+            <button disabled={locked || running || !c} title="Split at cursor · S" onClick={split}>
+              <Scissors size={15} />
+            </button>
+            <button disabled={locked || running || !c} title="Remove clip" onClick={remove}>
+              <Trash2 size={14} />
+            </button>
+            <i />
+            <button aria-pressed={snap} onClick={() => grid(!snap)}>
+              Snap 1/16
+            </button>
+            <button title="Zoom out" onClick={() => setZoom(Math.max(4, zoom / 1.5))}>
+              <ZoomOut size={15} />
+            </button>
+            <button title="Zoom in" onClick={() => setZoom(Math.min(600, zoom * 1.5))}>
+              <ZoomIn size={15} />
+            </button>
+          </div>
+          <div className="v-lanes" ref={lane}>
+            <div style={{ width: width + 192, minHeight: '100%', position: 'relative' }}>
+              <div className="v-ruler">
+                <button
+                  disabled={running || locked || p.tracks.length >= 48}
+                  onClick={() => {
+                    const a = track('Vocal ' + (p.tracks.length + 1), p.tracks.length);
+                    change({ ...p, tracks: [...p.tracks, a] });
+                    choose(a);
+                  }}
+                >
+                  <Plus size={14} />
+                  Add track
+                </button>
+                <div
+                  onPointerDown={(e) => {
+                    if (!running) seek(locate(e.clientX - e.currentTarget.getBoundingClientRect().left));
+                  }}
+                >
+                  {Array.from({ length: bars }, (_, i) => (
+                    <span key={i} style={{ width: seconds * zoom }}>
+                      {i % Math.ceil(36 / (seconds * zoom)) === 0 ? i + 1 : ''}
+                    </span>
+                  ))}
+                </div>
+              </div>
+              {p.tracks.map((a, i) => (
+                <div className={'v-track ' + (a === t ? 'focus' : '')} style={tint(a.color)} key={a.id}>
+                  <div
+                    className="v-label"
+                    onClick={() => {
+                      if (!locked) choose(a);
+                    }}
+                  >
+                    <span>{a.bus === 'Music' ? <Music2 size={18} /> : <Mic2 size={18} />}</span>
+                    <div>
+                      <b>{a.name}</b>
+                      <small>{a.mix.style}</small>
+                    </div>
+                    <button aria-pressed={a.mute} onClick={() => update({ mute: !a.mute }, a)}>
+                      M
+                    </button>
+                    <button aria-pressed={a.solo} onClick={() => update({ solo: !a.solo }, a)}>
+                      S
+                    </button>
+                  </div>
+                  <div
+                    className="v-lane"
+                    style={{
+                      backgroundSize: seconds * zoom + 'px 100%, ' + (seconds * zoom) / 4 + 'px 100%',
+                    }}
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      if (locked || running) return;
+                      const f = e.dataTransfer.files[0],
+                        at = locate(e.clientX - e.currentTarget.getBoundingClientRect().left);
+                      if (f) {
+                        relink.current = '';
+                        void run(() => load(f, a, at));
+                      } else {
+                        const [key, x] = e.dataTransfer.getData('text/plain').split('|');
+                        const target = p.clips.find((b) => b.id === key);
+                        if (target && Number.isFinite(+x)) {
+                          change({
+                            ...p,
+                            clips: p.clips.map((b) =>
+                              b === target
+                                ? { ...b, track: a.id, start: locate((at - Number(x)) * zoom) }
+                                : b,
+                            ),
+                          });
+                          select(a.id);
+                          pick(key);
+                        }
+                      }
+                    }}
+                    onPointerDown={(e) => {
+                      if (!running) {
+                        choose(a);
+                        seek(locate(e.clientX - e.currentTarget.getBoundingClientRect().left));
+                      }
+                    }}
+                  >
+                    {!p.clips.some((b) => b.track === a.id) && i === 0 && mode !== 'record' && (
+                      <button
+                        className="v-empty"
+                        disabled={locked || running}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={() => importer(a)}
+                      >
+                        <Upload size={15} />
+                        Drop a vocal or import audio
+                      </button>
+                    )}
+                    {p.clips
+                      .filter((b) => b.track === a.id)
+                      .map((b) => {
+                        const asset = audio.assets.get(b.asset);
+                        return (
+                          <div
+                            key={b.id}
+                            className={'v-clip ' + (b === c ? 'chosen ' : '') + (b.muted ? 'muted' : '')}
+                            draggable={!running}
+                            onDragStart={(e) =>
+                              e.dataTransfer.setData(
+                                'text/plain',
+                                b.id +
+                                  '|' +
+                                  (e.clientX - e.currentTarget.getBoundingClientRect().left) / zoom,
+                              )
+                            }
+                            style={{ left: b.start * zoom, width: Math.max(3, b.length * zoom) }}
+                            onPointerDown={(e) => {
+                              e.stopPropagation();
+                              if (mode !== 'record') {
+                                select(a.id);
+                                pick(b.id);
+                                if (!running)
+                                  seek(
+                                    locate(
+                                      e.clientX - e.currentTarget.parentElement!.getBoundingClientRect().left,
+                                    ),
+                                  );
+                              }
+                            }}
+                            onDoubleClick={() => panel('Clip')}
+                          >
+                            <b>{asset ? b.name : 'Missing · ' + b.name}</b>
+                            {asset && <Wave b={asset} c={b} w={b.length * zoom} color={a.color} />}
+                          </div>
+                        );
+                      })}
+                    {mode === 'record' && a === t && (
+                      <div
+                        className="v-recording"
+                        style={{ left: audio.from * zoom, width: Math.max(1, (cursor - audio.from) * zoom) }}
+                      >
+                        <Recording peaks={audio.wave} zoom={zoom} />
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ))}
+              <div className="v-headline" style={{ left: 192 + cursor * zoom }} />
+            </div>
+          </div>
+          <div className="v-tools">
+            <h3>
+              <SlidersHorizontal size={15} />
+              Mixer
+            </h3>
+            <small>{p.tracks.length} INSERTS</small>
+            <button
+              title="Balance active clips, faders and compression around the lead"
+              disabled={!p.clips.length || locked || running}
+              className="v-auto"
+              onClick={autoMix}
+            >
+              <Sparkles size={14} />
+              Auto Mix
+            </button>
+            <i />
+            <button aria-pressed={tab === 'Routing'} onClick={() => panel('Routing')}>
+              Routing & Master <ChevronRight size={13} />
+            </button>
+          </div>
+          <div className="v-strips">
+            {p.tracks.map((a, i) => (
+              <div
+                className={'v-strip ' + (a === t ? 'focus' : '')}
+                style={tint(a.color)}
+                key={a.id}
+                onClick={() => {
+                  if (mode !== 'record' && a !== t) choose(a);
+                }}
+              >
+                <b>{a.name}</b>
+                <input
+                  aria-label={a.name + ' pan'}
+                  title={'Pan ' + a.pan}
+                  type="range"
+                  min="-100"
+                  max="100"
+                  value={a.pan}
+                  onDoubleClick={() => update({ pan: 0 }, a)}
+                  onChange={(e) => update({ pan: +e.target.value }, a, true)}
+                />
+                <div>
+                  <input
+                    type="range"
+                    aria-label={a.name + ' volume'}
+                    min="-60"
+                    max="10"
+                    step=".5"
+                    value={a.volume}
+                    onDoubleClick={() => update({ volume: 0 }, a)}
+                    onChange={(e) => update({ volume: +e.target.value }, a, true)}
+                  />
+                  <Meter node={() => audio.graph?.strips[i]?.meter} vertical />
+                </div>
+                <output>{a.volume.toFixed(1)} dB</output>
+              </div>
+            ))}
+            <div className="v-strip master" style={tint('#f8cf82')} onClick={() => panel('Routing')}>
+              <b>Master</b>
+              <small>STEREO</small>
+              <div>
+                <input
+                  type="range"
+                  aria-label="Master volume"
+                  min="-60"
+                  max="10"
+                  step=".5"
+                  value={p.master.level}
+                  onChange={(e) => master('level', +e.target.value)}
+                />
+                <Meter node={() => audio.graph?.meter} vertical />
+              </div>
+              <output>{p.master.level.toFixed(1)} dB</output>
+            </div>
+            <div className="v-macros">
+              <h4>
+                <Sparkles size={14} />
+                {t.name}
+              </h4>
+              <div>
+                {(['low', 'high', 'room', 'echo'] as (keyof Live)[]).map((k, i) => (
+                  <Macro
+                    key={k}
+                    label={['Body', 'Air', 'Room', 'Delay'][i]}
+                    param={liveParams[k]}
+                    value={m.live[k]}
+                    set={(n) => mix({ live: { ...m.live, [k]: n } })}
+                  />
+                ))}
+              </div>
+            </div>
+          </div>
+        </main>
+        <aside>
+          <div className="v-sidebar">
+            <div className="v-row">
+              <h3 className="v-grow">
+                <Mic2 size={16} />
+                {t.name}
+              </h3>
+              <button
+                aria-pressed={m.bypass}
+                title="A · dry / B · processed"
+                disabled={locked}
+                onClick={() => void toggleAB()}
+              >
+                {m.bypass ? 'A · Dry' : 'B · Mix'}
+              </button>
+            </div>
+            <div className="v-style">
+              <Sparkles size={16} />
+              <select
+                aria-label="Mix preset"
+                disabled={locked || running}
+                value={m.style}
+                onChange={(e) => {
+                  const key = e.target.value;
+                  if (key.startsWith('@')) pickPreset(saved[Number(key.slice(1))].mix);
+                  else pickPreset(preset(key));
+                }}
+              >
+                {Object.keys(styles).map((key) => (
+                  <option key={key}>{key}</option>
+                ))}
+                {saved.map((a, i) => (
+                  <option key={a.name} value={'@' + i}>
+                    ★ {a.name}
+                  </option>
+                ))}
+              </select>
+              <button onClick={showFiles} disabled={running || locked} title="Save preset">
+                <Save size={15} />
+              </button>
+            </div>
+            <div className="v-row">
+              <button aria-pressed={t.auto} onClick={() => update({ auto: !t.auto })}>
+                Auto level
+              </button>
+              <small>ON NEW TAKES</small>
+              <i />
+              <button disabled={locked || running} onClick={() => pickPreset(preset(m.style))}>
+                Reset
+              </button>
+            </div>
+          </div>
+          <nav>
+            {['Live FX', 'Legacy', 'Clip', 'Routing'].map((a) => (
+              <button key={a} aria-pressed={tab === a} onClick={() => panel(a)}>
+                {a}
+                {a === 'Legacy' && m.legacy ? ' •' : ''}
+              </button>
+            ))}
+          </nav>
+          <div className="v-inspector">
+            {tab === 'Live FX' && <LivePanel t={t} lead={t === p.tracks[0]} apply={mix} />}
+            {tab === 'Legacy' && (
+              <fieldset disabled={running || locked}>
+                <LegacyPanel mix={m} apply={mix} />
+              </fieldset>
+            )}
+            {tab === 'Clip' && (
+              <fieldset disabled={running || locked}>
+                <section>
+                  <h4>Take editor</h4>
+                  <select aria-label="Select take" value={c?.id ?? ''} onChange={(e) => pick(e.target.value)}>
+                    <option value="">Select take</option>
+                    {p.clips
+                      .filter((x) => x.track === t.id)
+                      .map((x) => (
+                        <option key={x.id} value={x.id}>
+                          {x.muted ? 'Muted · ' : ''}
+                          {x.name}
+                        </option>
+                      ))}
+                  </select>
+                  {c && (
+                    <>
+                      <input
+                        aria-label="Clip name"
+                        value={c.name}
+                        onChange={(e) => edit({ name: e.target.value })}
+                      />
+                      <div className="v-row">
+                        <button aria-pressed={c.muted} onClick={() => edit({ muted: !c.muted })}>
+                          Mute
+                        </button>
+                        <button
+                          disabled={c.start + c.length >= 1200}
+                          onClick={() => {
+                            const copy = { ...c, id: id(), start: c.start + c.length };
+                            change({ ...p, clips: [...p.clips, copy] });
+                            pick(copy.id);
+                          }}
+                        >
+                          Duplicate
+                        </button>
+                        <button onClick={() => importer(t, c.asset)}>Relink</button>
+                      </div>
+                      {src && (
+                        <>
+                          <Wave b={src} c={c} w={600} color={t.color} />
+                          <p>
+                            {src.numberOfChannels === 1 ? 'Mono' : 'Stereo'} · {src.sampleRate} Hz ·{' '}
+                            {time(c.length)}
+                          </p>
+                          {(['start', 'offset', 'length', 'fadeIn', 'fadeOut', 'trim'] as const).map(
+                            (key, i) => (
+                              <Range
+                                key={key}
+                                param={[
+                                  ['Start s', 'In s', 'Length s', 'Fade in', 'Fade out', 'Trim dB'][i],
+                                  0,
+                                  key === 'trim' ? -36 : key === 'length' ? 0.01 : 0,
+                                  [
+                                    Math.min(1199, Math.max(end(p) + 30, 60)),
+                                    src.duration - 0.01,
+                                    src.duration - c.offset,
+                                    c.length,
+                                    c.length,
+                                    18,
+                                  ][i],
+                                  key === 'trim' ? 0.1 : 0.001,
+                                ]}
+                                value={c[key]}
+                                set={(n) =>
+                                  edit(
+                                    key === 'offset'
+                                      ? { offset: n, length: Math.min(c.length, src.duration - n) }
+                                      : { [key]: n },
+                                  )
+                                }
+                              />
+                            ),
+                          )}
+                          <div className="v-row">
+                            <button
+                              onClick={() =>
+                                edit({
+                                  trim: measure(
+                                    src
+                                      .getChannelData(0)
+                                      .subarray(
+                                        Math.round(c.offset * src.sampleRate),
+                                        Math.round((c.offset + c.length) * src.sampleRate),
+                                      ),
+                                  ).trim,
+                                })
+                              }
+                            >
+                              Auto level
+                            </button>
+                            <button onClick={() => edit({ offset: 0, length: src.duration, trim: 0 })}>
+                              Restore
+                            </button>
+                            <button onClick={() => download(floatWav(src), c.name + ' dry')}>Dry WAV</button>
+                          </div>
+                        </>
+                      )}
+                    </>
+                  )}
+                </section>
+              </fieldset>
+            )}
+            {tab === 'Routing' && (
+              <>
+                <section>
+                  <h4>Insert · {t.name}</h4>
+                  <input
+                    aria-label="Track name"
+                    value={t.name}
+                    maxLength={24}
+                    onChange={(e) => update({ name: e.target.value }, t, true)}
+                  />
+                  <select
+                    aria-label="Route to"
+                    value={t.bus}
+                    onChange={(e) => update({ bus: e.target.value })}
+                  >
+                    {['Vocals', 'Music', 'Master'].map((k) => (
+                      <option key={k}>{k}</option>
+                    ))}
+                  </select>
+                  <Range
+                    param={['Pan', 0, -100, 100]}
+                    value={t.pan}
+                    set={(n) => update({ pan: n }, t, true)}
+                  />
+                  <Range param={['Rec shift ms', 0, -250, 250]} value={offset} set={latency} />
+                </section>
+                <section>
+                  <button
+                    disabled={running || locked || !p.clips.some((x) => x.track === t.id && !x.muted)}
+                    onClick={() =>
+                      void run(async () => {
+                        const solo = {
+                          ...p,
+                          tracks: p.tracks.map((a) => ({ ...a, solo: a === t, mute: a !== t })),
+                        };
+                        download(await audio.export(solo), p.name + ' - ' + t.name);
+                        message('Solo stem exported · includes FX & master');
+                      })
+                    }
+                  >
+                    <Download size={14} />
+                    Export solo stem
+                  </button>
+                </section>
+                <section>
+                  <h4>Volume automation</h4>
+                  <Range param={['Gain dB', 0, -36, 10, 0.5]} value={autoDb} set={level} />
+                  <button
+                    disabled={running}
+                    onClick={() =>
+                      update({
+                        automation: [
+                          ...t.automation.filter((a) => Math.abs(a.time - cursor) > 0.001),
+                          { time: cursor, db: autoDb },
+                        ].sort((a, b) => a.time - b.time),
+                      })
+                    }
+                  >
+                    + Point at {time(cursor)}
+                  </button>
+                  {t.automation.map((x, i) => (
+                    <button
+                      key={i}
+                      disabled={running}
+                      onClick={() => update({ automation: t.automation.filter((y) => y !== x) })}
+                    >
+                      {time(x.time)} · {x.db} dB <X size={12} />
+                    </button>
+                  ))}
+                </section>
+                <section>
+                  <h4>Buses & FX returns</h4>
+                  {(['vocals', 'music', 'room', 'echo'] as const).map((k) => (
+                    <Range
+                      key={k}
+                      param={[k + ' dB', 0, -60, 10, 0.5]}
+                      value={p.master[k]}
+                      set={(n) => master(k, n)}
+                    />
+                  ))}
+                </section>
+                <section>
+                  <h4>Master · Glue & peak limiter</h4>
+                  {(['threshold', 'ratio', 'ceiling'] as const).map((k, i) => (
+                    <Range
+                      key={k}
+                      param={[k, [-9, 2, -1][i], [-60, 1, -20][i], [0, 20, 0][i], 0.1]}
+                      value={p.master[k]}
+                      set={(n) => master(k, n)}
+                    />
+                  ))}
+                </section>
+              </>
+            )}
+          </div>
+        </aside>
+      </div>
+      <footer>
+        <span role="status">{status}</span>
+        {audio.cancel && <button onClick={() => audio.cancel?.()}>Cancel render</button>}
+        <i />
+        <span>{writing}</span>
+        <span>48 kHz · Stereo</span>
+        <span>Vocal Studio 2</span>
+      </footer>
+      <dialog ref={dialog} className="v-files">
+        <div className="v-row">
+          <h3 className="v-grow">Vocal sessions</h3>
+          <button onClick={() => dialog.current?.close()}>
+            <X size={16} />
+          </button>
+        </div>
+        <section>
+          <input
+            aria-label="Session name"
+            maxLength={64}
+            value={p.name}
+            onChange={(e) => change({ ...p, name: e.target.value }, true)}
+          />
+          <div className="v-row">
+            <button
+              disabled={locked}
+              onClick={() =>
+                void run(async () => {
+                  await save(p);
+                  await open(session());
+                })
+              }
+            >
+              New session
+            </button>
+            <button
+              disabled={locked}
+              onClick={() =>
+                void run(async () => {
+                  await save(p);
+                  await open({ ...p, id: id(), name: p.name.slice(0, 58) + ' copy' });
+                })
+              }
+            >
+              Save copy
+            </button>
+            <button
+              disabled={locked}
+              onClick={() =>
+                void run(async () => {
+                  await save(p);
+                  await refresh();
+                  message('Saved locally');
+                })
+              }
+            >
+              Save
+            </button>
+          </div>
+          <div className="v-row">
+            <button
+              disabled={locked}
+              onClick={() => {
+                try {
+                  download(pack(p, audio.assets), p.name, '.s285');
+                } catch (e) {
+                  error(e);
+                }
+              }}
+            >
+              <Download size={13} />
+              Download session
+            </button>
+            <button disabled={locked} onClick={() => archive.current?.click()}>
+              <FolderOpen size={13} />
+              Open .s285
+            </button>
+            <input
+              hidden
+              ref={archive}
+              type="file"
+              accept=".s285"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = '';
+                if (f)
+                  void run(async () => {
+                    await save(p);
+                    await open(await unpack(f));
+                  });
+              }}
+            />
+          </div>
+          {projects.map((a) => (
+            <button
+              key={a.id}
+              disabled={locked || p.id === a.id}
+              onClick={() =>
+                void run(async () => {
+                  await save(p);
+                  await open(a);
+                })
+              }
+            >
+              {a.name} · {a.clips.length} clips
+            </button>
+          ))}
+        </section>
+        <section>
+          <h4>Mix preset V2 · {t.name}</h4>
+          <input
+            aria-label="Preset name"
+            value={title}
+            maxLength={64}
+            onChange={(e) => name(e.target.value)}
+          />
+          <div className="v-row">
+            <button
+              disabled={locked || !title.trim()}
+              onClick={() =>
+                void run(async () => {
+                  await savePreset(title, m);
+                  await refresh();
+                  message('Preset saved');
+                  dialog.current?.close();
+                })
+              }
+            >
+              Save preset
+            </button>
+            <button
+              disabled={!user || locked}
+              onClick={() =>
+                void run(async () => {
+                  await (await import('../firebase/studioCloud')).saveVocalDocument(user, title, 'preset', m);
+                  message('Preset synced');
+                })
+              }
+            >
+              Save to Firebase
+            </button>
+          </div>
+          {saved.map((a) => (
+            <button
+              key={a.name}
+              onClick={() => {
+                pickPreset(a.mix);
+                dialog.current?.close();
+              }}
+            >
+              ★ {a.name}
+            </button>
+          ))}
+        </section>
+        <section>
+          <h4>Backing track</h4>
+          <button
+            disabled={locked}
+            onClick={() =>
+              void run(async () => {
+                const wav = await dawAudioEngine.exportArrangementWav();
+                await load(
+                  new File([wav], 'Production mix.wav'),
+                  p.tracks.find((a) => a.bus === 'Music') ?? t,
+                  0,
+                );
+                dialog.current?.close();
+              })
+            }
+          >
+            Import Production playlist mix
+          </button>
+          <PrivateSamplePacks
+            onVocal={async (f) => {
+              await load(f);
+              dialog.current?.close();
+            }}
+          />
+        </section>
+        <section>
+          <h4>
+            <Cloud size={14} />
+            Private cloud
+          </h4>
+          {!user ? (
+            <p>Sign in via Account to sync presets. Audio backup requires owner access.</p>
+          ) : (
+            <>
+              <label>
+                <input type="checkbox" checked={rights} onChange={(e) => consent(e.target.checked)} /> I own
+                this audio and want a private R2 backup
+              </label>
+              <div className="v-row">
+                <button
+                  disabled={locked || !rights}
+                  onClick={() =>
+                    void run(async () => {
+                      await backup(p, audio.assets, user);
+                      message('Session backed up');
+                    })
+                  }
+                >
+                  Back up session
+                </button>
+                <button
+                  disabled={locked}
+                  onClick={() =>
+                    void run(async () => {
+                      docs(await (await import('../firebase/studioCloud')).vocalDocuments(user));
+                      message('Cloud refreshed');
+                    })
+                  }
+                >
+                  Load cloud library
+                </button>
+              </div>
+              {cloud.map((a) => (
+                <button
+                  key={a.id}
+                  disabled={locked}
+                  onClick={() =>
+                    void run(async () => {
+                      const data = JSON.parse(a.payload);
+                      if (a.kind === 'preset') {
+                        pickPreset(data);
+                        dialog.current?.close();
+                      } else {
+                        await save(p);
+                        await open(await recall(data, user, await audio.init()));
+                      }
+                    })
+                  }
+                >
+                  {a.kind} · {a.name}
+                </button>
+              ))}
+            </>
+          )}
+        </section>
+        <p>{status}</p>
+      </dialog>
+    </div>
+  );
+}

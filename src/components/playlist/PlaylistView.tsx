@@ -209,6 +209,7 @@ export const PlaylistView: React.FC = () => {
         id: `${clip.id}_s_${Date.now()}`,
         startBar: clip.startBar + half,
         lengthBars: clip.lengthBars - half,
+        audioOffsetBars: clip.audioAssetId ? (clip.audioOffsetBars ?? 0) + half : undefined,
         patternOffsetSteps: clip.patternId ? (clip.patternOffsetSteps ?? 0) + half * 16 : undefined,
       });
     } else if (e.altKey) {

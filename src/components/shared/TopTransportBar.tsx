@@ -47,7 +47,7 @@ const WORKSPACE_TABS: Array<{ id: WorkspaceView; label: string; shortcut: string
   { id: 'mixer', label: 'Mixer', shortcut: 'F9', icon: <Sliders className="w-3.5 h-3.5" /> },
 ];
 
-export const TopTransportBar: React.FC = () => {
+export const TopTransportBar: React.FC<{vocal:()=>void}> = ({vocal}) => {
   const activeView = useDawStore((s) => s.activeView);
   const isPlaying = useDawStore((s) => s.isPlaying);
   const isRecording = useDawStore((s) => s.isRecording);
@@ -64,7 +64,7 @@ export const TopTransportBar: React.FC = () => {
 
   const setActiveView = useDawStore((s) => s.setActiveView);
   const setActiveModal = useDawStore((s) => s.setActiveModal);
-  const toggleRecording = useDawStore((s) => s.toggleRecording);
+
   const toggleLoop = useDawStore((s) => s.toggleLoop);
   const setTransportMode = useDawStore((s) => s.setTransportMode);
   const setBpm = useDawStore((s) => s.setBpm);
@@ -279,7 +279,7 @@ export const TopTransportBar: React.FC = () => {
           <div className="min-w-0 flex-1 flex flex-col justify-between h-full">
             <div className="flex items-baseline justify-between gap-1">
               <span className="text-[15px] font-bold tracking-wide text-slate-100 leading-none whitespace-nowrap">
-                {DAW_BRAND.name}
+                <button type="button" className="text-teal-300 cursor-pointer" onClick={vocal}>← Vocal Studio</button>
               </span>
               <span className="text-[8px] font-mono-tabular text-cyan-400/90 whitespace-nowrap">
                 {lyriaConfigured || sunoConnected ? 'AI LINK LIVE' : 'LOCAL AUDIO'}
@@ -348,8 +348,8 @@ export const TopTransportBar: React.FC = () => {
               </button>
               <button
                 type="button"
-                aria-label="Toggle record arm"
-                onClick={toggleRecording}
+                aria-label="Open vocal recorder"
+                onClick={vocal}
                 className={`daw-bevel-btn w-7 h-7 rounded flex items-center justify-center cursor-pointer ${
                   isRecording
                     ? 'border-red-500 shadow-[0_0_12px_rgba(239,68,68,0.65)] text-red-400'

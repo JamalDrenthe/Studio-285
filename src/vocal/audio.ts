@@ -1,0 +1,409 @@
+import { gain, clamp, stages, type Clip, type Session, type Track } from './model';
+import { encodeStereoWav } from '../audio/wavExport';
+
+const moduleURL = '/worklets/vocal.js?v=2';
+export type Library = Map<string, AudioBuffer>;
+export const end = (p: Session) => Math.max(0, ...p.clips.map((c) => c.start + c.length));
+export const channelData = (b: AudioBuffer) =>
+  Array.from({ length: b.numberOfChannels }, (_, i) => b.getChannelData(i));
+export function buffer(channels: Float32Array[], sampleRate: number) {
+  const b = new AudioBuffer({ length: channels[0].length, numberOfChannels: channels.length, sampleRate });
+  channels.forEach((v, i) => b.getChannelData(i).set(v));
+  return b;
+}
+export function audioSlice(b: AudioBuffer, c: Clip) {
+  const a = Math.round(c.offset * b.sampleRate);
+  return channelData(b).map((x) => {
+    const y = x.slice(a, a + Math.round(c.length * b.sampleRate));
+    const volume = gain(c.trim);
+    for (let i = 0; i < y.length; i++)
+      y[i] *=
+        volume *
+        Math.min(
+          1,
+          i / Math.max(1, c.fadeIn * b.sampleRate),
+          (y.length - 1 - i) / Math.max(1, c.fadeOut * b.sampleRate),
+        );
+    return y;
+  });
+}
+const worklet = (ctx: BaseAudioContext, name: string, inputs = 1) =>
+  new AudioWorkletNode(ctx, name, { numberOfInputs: inputs, outputChannelCount: [2] });
+function mixGraph(ctx: BaseAudioContext, p: Session, at: number, from: number) {
+  const master = ctx.createGain(),
+    glue = worklet(ctx, 'studio-compressor'),
+    limit = worklet(ctx, 'vocal-limit'),
+    meter = ctx.createAnalyser();
+  glue.parameters.get('attack')!.value = 0.015;
+  glue.parameters.get('release')!.value = 0.15;
+  master.connect(glue).connect(limit).connect(meter).connect(ctx.destination);
+  const buses = { Vocals: ctx.createGain(), Music: ctx.createGain(), Master: master };
+  buses.Vocals.connect(master);
+  buses.Music.connect(master);
+  const room = ctx.createConvolver(),
+    echo = ctx.createDelay(2),
+    feedback = ctx.createGain(),
+    verbOut = ctx.createGain(),
+    echoOut = ctx.createGain();
+  const ir = ctx.createBuffer(2, Math.floor(ctx.sampleRate * 1.6), ctx.sampleRate);
+  let seed = 285;
+  for (const x of channelData(ir))
+    for (let i = 0; i < x.length; i++) {
+      seed = (seed * 16807) % 2147483647;
+      x[i] = (seed / 1073741824 - 1) * (1 - i / x.length) ** 3;
+    }
+  room.buffer = ir;
+  room.connect(verbOut).connect(master);
+  echo.connect(feedback).connect(echo);
+  feedback.gain.value = 0.29;
+  echo.connect(echoOut).connect(master);
+  const key = ctx.createGain();
+  const strips = p.tracks.map((t, i) => {
+    const clean = worklet(ctx, 'vocal-clean'),
+      input = ctx.createGain(),
+      hp = ctx.createBiquadFilter(),
+      low = ctx.createBiquadFilter(),
+      mid = ctx.createBiquadFilter(),
+      high = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.Q.value = -3;
+    low.type = 'lowshelf';
+    low.frequency.value = 180;
+    mid.type = 'peaking';
+    high.type = 'highshelf';
+    high.frequency.value = 8500;
+    const comp = worklet(ctx, 'studio-compressor'),
+      pan = ctx.createStereoPanner(),
+      gate = ctx.createGain(),
+      fader = ctx.createGain(),
+      automation = ctx.createGain(),
+      meter = ctx.createAnalyser();
+    const duck = worklet(ctx, 'vocal-duck', 2),
+      verb = ctx.createGain(),
+      delay = ctx.createGain();
+    const lfo = ctx.createOscillator(),
+      depth = ctx.createGain();
+    lfo.connect(depth).connect(pan.pan);
+    lfo.start(at);
+    input
+      .connect(clean)
+      .connect(hp)
+      .connect(low)
+      .connect(mid)
+      .connect(high)
+      .connect(comp)
+      .connect(pan)
+      .connect(gate);
+    if (i === 0) gate.connect(key);
+    else key.connect(duck, 0, 1);
+    gate.connect(duck).connect(automation).connect(fader).connect(meter);
+    verb.connect(room);
+    delay.connect(echo);
+    let routing = '',
+      send = '';
+    function sync(t: Track, solo: boolean) {
+      const m = t.mix,
+        v = m.live,
+        on = !m.bypass;
+      clean.parameters.get('gate')!.value = on ? v.gate : 0;
+      clean.parameters.get('deEss')!.value = on ? v.deEss : 0;
+      const eq = on && m.eq;
+      hp.frequency.value = eq ? v.hp : 0;
+      low.gain.value = eq ? v.low : 0;
+      mid.frequency.value = v.freq;
+      mid.Q.value = v.q;
+      mid.gain.value = eq ? v.mid : 0;
+      high.gain.value = eq ? v.high : 0;
+      comp.parameters.get('threshold')!.value = v.threshold;
+      comp.parameters.get('ratio')!.value = on && m.comp ? v.ratio : 1;
+      comp.parameters.get('attack')!.value = v.attack / 1000;
+      comp.parameters.get('release')!.value = v.release / 1000;
+      pan.pan.value = t.pan / 100;
+      depth.gain.value = on ? v.depth / 100 : 0;
+      lfo.frequency.value = v.rate;
+      gate.gain.value = t.mute || (solo && !t.solo) ? 0 : 1;
+      fader.gain.value = gain(t.volume);
+      duck.parameters.get('amount')!.value = on ? v.duck : 0;
+      verb.gain.value = on && m.sends ? v.room / 100 : 0;
+      delay.gain.value = on && m.sends ? v.echo / 100 : 0;
+      if (routing !== t.bus) {
+        meter.disconnect();
+        meter.connect(buses[t.bus as keyof typeof buses]);
+        routing = t.bus;
+      }
+      const position = m.pre ? 'pre' : 'post';
+      if (send !== position) {
+        if (send) {
+          const prev = send === 'pre' ? automation : fader;
+          prev.disconnect(verb);
+          prev.disconnect(delay);
+        }
+        const src = m.pre ? automation : fader;
+        src.connect(verb);
+        src.connect(delay);
+        send = position;
+      }
+    }
+    const points = [...t.automation].sort((a, b) => a.time - b.time);
+    let last = { time: 0, db: 0 };
+    for (const point of points) {
+      if (point.time <= from) {
+        last = point;
+        continue;
+      }
+      const pos = clamp((from - last.time) / (point.time - last.time), 0, 1);
+      automation.gain.setValueAtTime(
+        gain(last.db) * (1 - pos) + gain(point.db) * pos,
+        at + Math.max(0, last.time - from),
+      );
+      automation.gain.linearRampToValueAtTime(gain(point.db), at + point.time - from);
+      last = point;
+    }
+    if (last.time <= from) automation.gain.setValueAtTime(gain(last.db), at);
+    return { input, meter, sync, comp, lfo, clean, duck };
+  });
+  function sync(p: Session) {
+    const m = p.master;
+    master.gain.value = gain(m.level);
+    glue.parameters.get('threshold')!.value = m.threshold;
+    glue.parameters.get('ratio')!.value = m.ratio;
+    limit.parameters.get('ceiling')!.value = gain(m.ceiling);
+    buses.Vocals.gain.value = gain(m.vocals);
+    buses.Music.gain.value = gain(m.music);
+    verbOut.gain.value = gain(m.room);
+    echoOut.gain.value = gain(m.echo);
+    echo.delayTime.value = 45 / p.bpm;
+    const solo = p.tracks.some((t) => t.solo);
+    strips.forEach((s, i) => s.sync(p.tracks[i], solo));
+  }
+  sync(p);
+  return {
+    strips,
+    sync,
+    meter,
+    close() {
+      meter.disconnect();
+      feedback.disconnect();
+      for (const s of strips) s.lfo.stop();
+      for (const node of [glue, limit, ...strips.flatMap((s) => [s.comp, s.clean, s.duck])]) {
+        node.port.postMessage('dispose');
+        node.disconnect();
+      }
+    },
+  };
+}
+export class VocalAudio {
+  assets: Library = new Map();
+  ctx?: AudioContext;
+  ready?: Promise<void>;
+  graph?: ReturnType<typeof mixGraph>;
+  sources: AudioBufferSourceNode[] = [];
+  mic?: MediaStreamAudioSourceNode;
+  input?: AnalyserNode;
+  capture?: AudioWorkletNode;
+  cancel?: () => void;
+  cache = new Map<string, { key: string; b: AudioBuffer }>();
+  at = 0;
+  from = 0;
+  until = 0;
+  progress = (text: string) => {};
+  async init() {
+    if (!this.ctx) {
+      if (!globalThis.AudioContext || !globalThis.AudioWorkletNode)
+        throw Error('Web Audio is unavailable. Use a current browser via HTTPS or localhost.');
+      this.ctx = new AudioContext({ latencyHint: 'interactive', sampleRate: 48000 });
+      this.ready = this.ctx.audioWorklet.addModule(moduleURL);
+    }
+    await this.ctx.resume();
+    await this.ready;
+    return this.ctx;
+  }
+  async prepare(p: Session, from: number) {
+    const buffers = new Map<string, AudioBuffer>();
+    for (const id of this.cache.keys()) if (!p.clips.some((c) => c.id === id)) this.cache.delete(id);
+    for (const c of p.clips) {
+      if (c.muted || c.start + c.length + 3 < from) continue;
+      const t = p.tracks.find((t) => t.id === c.track)!;
+      const src = this.assets.get(c.asset);
+      if (!src) throw Error('Missing audio · ' + c.name + ' — relink in Clip');
+      const slots = t.mix.legacy && !t.mix.bypass ? t.mix.slots : null;
+      const key = JSON.stringify([c.asset, c.offset, c.length, c.trim, c.fadeIn, c.fadeOut, slots]);
+      let entry = this.cache.get(c.id);
+      if (!entry || entry.key !== key) {
+        const channels = audioSlice(src, c);
+        const result = slots
+          ? await new Promise<Float32Array[]>((resolve, reject) => {
+              const worker = new Worker(new URL('./render.worker.ts', import.meta.url), { type: 'module' });
+              const close = () => {
+                worker.terminate();
+                this.cancel = undefined;
+              };
+              this.cancel = () => {
+                close();
+                reject(Error('Render cancelled'));
+              };
+              worker.onerror = (e) => {
+                close();
+                reject(Error(e.message));
+              };
+              worker.onmessage = ({ data }) => {
+                if (data.index !== undefined) {
+                  this.progress(c.name + ' · ' + stages[data.index].name);
+                  return;
+                }
+                close();
+                if (data.error) reject(Error(data.error));
+                else resolve(data.result);
+              };
+              worker.postMessage(
+                { channels, slots, rate: src.sampleRate },
+                channels.map((x) => x.buffer),
+              );
+            })
+          : channels;
+        entry = { key, b: buffer(result, src.sampleRate) };
+        if (!t.mix.bypass) this.cache.set(c.id, entry);
+      }
+      buffers.set(c.id, entry.b);
+    }
+    return buffers;
+  }
+  schedule(ctx: BaseAudioContext, p: Session, buffers: Library, at: number, from: number) {
+    const graph = mixGraph(ctx, p, at, from);
+    const sources: AudioBufferSourceNode[] = [];
+    for (const c of p.clips) {
+      const b = buffers.get(c.id);
+      if (!b || c.start + b.duration <= from) continue;
+      const src = ctx.createBufferSource();
+      src.buffer = b;
+      src.connect(graph.strips[p.tracks.findIndex((t) => t.id === c.track)].input);
+      src.start(at + Math.max(0, c.start - from), Math.max(0, from - c.start));
+      sources.push(src);
+    }
+    return { graph, sources };
+  }
+  duration(p: Session, b: Library) {
+    const tail = Math.max(2, (45 / p.bpm) * 7);
+    return Math.max(0, ...p.clips.map((c) => c.start + (b.get(c.id)?.duration ?? 0))) + tail;
+  }
+  async export(p: Session) {
+    const buffers = await this.prepare(p, 0);
+    if (!buffers.size) throw Error('No active clips');
+    const duration = this.duration(p, buffers);
+    if (duration > 1200) throw Error('Mix exceeds 20 minutes');
+    const ctx = new OfflineAudioContext(2, Math.ceil(duration * 48000), 48000);
+    await ctx.audioWorklet.addModule(moduleURL);
+    this.schedule(ctx, p, buffers, 0, 0);
+    this.progress('Mixdown · 48 kHz');
+    return encodeStereoWav(await ctx.startRendering());
+  }
+  async openInput(device: string) {
+    const ctx = await this.init();
+    if (!navigator.mediaDevices?.getUserMedia) throw Error('Use HTTPS or localhost to access a microphone');
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        deviceId: device ? { exact: device } : undefined,
+        channelCount: 1,
+        echoCancellation: false,
+        autoGainControl: false,
+        noiseSuppression: false,
+      },
+    });
+    try {
+      this.mic = ctx.createMediaStreamSource(stream);
+    } catch (e) {
+      stream.getTracks().forEach((t) => t.stop());
+      throw e;
+    }
+    this.input = ctx.createAnalyser();
+    this.mic.connect(this.input);
+  }
+  async play(
+    p: Session,
+    from: number,
+    record?: { track: Track; monitor: boolean; device: string; leadIn: number },
+  ) {
+    const ctx = await this.init();
+    const playback = record
+      ? { ...p, clips: p.clips.filter((c) => c.track !== record.track.id || c.start + c.length <= from) }
+      : p;
+    const buffers = await this.prepare(playback, from);
+    if (record) {
+      await this.openInput(record.device);
+      this.capture = new AudioWorkletNode(ctx, 'vocal-capture', {
+        channelCount: 1,
+        channelCountMode: 'explicit',
+      });
+      this.input!.connect(this.capture).connect(ctx.destination);
+    }
+    this.from = from;
+    this.at = ctx.currentTime + 0.12 + (record?.leadIn ?? 0);
+    this.until = this.duration(p, buffers);
+    const { graph, sources } = this.schedule(ctx, p, buffers, this.at, from);
+    this.sources = sources;
+    this.graph = graph;
+    if (record) {
+      if (record.monitor)
+        this.mic!.connect(graph.strips[p.tracks.findIndex((t) => t.id === record.track.id)].input);
+      if (record.leadIn) {
+        for (let i = 0; i < 4; i++) {
+          const click = ctx.createOscillator(),
+            env = ctx.createGain(),
+            time = this.at - (record.leadIn * (4 - i)) / 4;
+          click.frequency.value = i ? 880 : 1320;
+          env.gain.setValueAtTime(0.12, time);
+          env.gain.exponentialRampToValueAtTime(0.0001, time + 0.045);
+          click.connect(env).connect(graph.meter);
+          click.start(time);
+          click.stop(time + 0.05);
+        }
+      }
+      this.wave = [];
+      const chunks: Float32Array[] = [];
+      this.recorded = new Promise((resolve) => {
+        this.capture!.port.onmessage = ({ data }) => {
+          if (data === 'done') {
+            const x = new Float32Array(chunks.reduce((n, c) => n + c.length, 0));
+            let a = 0;
+            for (const c of chunks) {
+              x.set(c, a);
+              a += c.length;
+            }
+            resolve(x.length ? buffer([x], ctx.sampleRate) : null);
+          } else {
+            chunks.push(data);
+            let peak = 0;
+            for (const sample of data) peak = Math.max(peak, Math.abs(sample));
+            this.wave.push(peak);
+          }
+        };
+      });
+      this.capture!.port.postMessage(Math.round(this.at * ctx.sampleRate));
+    }
+  }
+  wave: number[] = [];
+  recorded?: Promise<AudioBuffer | null>;
+  position() {
+    return this.ctx ? this.ctx.currentTime - this.at + this.from : 0;
+  }
+  async stop() {
+    this.graph?.close();
+    this.graph = undefined;
+    this.sources.forEach((s) => s.stop());
+    this.sources = [];
+    const capture = this.capture;
+    this.mic?.mediaStream.getTracks().forEach((t) => t.stop());
+    this.mic?.disconnect();
+    this.mic = undefined;
+    this.input = undefined;
+    if (capture) {
+      capture.port.postMessage('stop');
+      this.capture = undefined;
+      const result = await this.recorded;
+      capture.disconnect();
+      capture.port.close();
+      this.recorded = undefined;
+      return result;
+    }
+  }
+}
