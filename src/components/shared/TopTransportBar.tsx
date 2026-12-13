@@ -17,6 +17,8 @@ import {
   Square,
   Waypoints,
 } from 'lucide-react';
+import { StudioRecordings } from './StudioRecordings';
+import { PrivateSamplePacks } from './PrivateSamplePacks';
 import { StudioAccountCenter } from './StudioAccountCenter';
 import { dawAudioEngine } from '../../audio/DawAudioEngine';
 import { DAW_BRAND } from '../../config/brand';
@@ -356,6 +358,8 @@ export const TopTransportBar: React.FC = () => {
               >
                 <Radio className="w-3.5 h-3.5" />
               </button>
+              <StudioRecordings />
+              <PrivateSamplePacks />
             </div>
             <div className="flex items-center gap-1">
               <button

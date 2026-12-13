@@ -1,1 +1,1 @@
-{"version":1,"include":["/api/studio/admin"],"exclude":[]}
+{"version":1,"include":["/api/studio/admin","/api/studio/audio","/api/studio/audio/*","/api/studio/samples"],"exclude":[]}
