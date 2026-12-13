@@ -17,7 +17,6 @@ import {
 } from 'lucide-react';
 import { dawAudioEngine } from '../../audio/DawAudioEngine';
 import { useDawStore } from '../../store/useDawStore';
-import { RotaryKnob } from '../shared/RotaryKnob';
 import { MixerInspector } from './MixerInspector';
 
 function StripIcon({ icon, color }: { icon: string; color: string }) {
@@ -55,7 +54,6 @@ export const MixerView: React.FC = () => {
   const masterVolumeDb = useDawStore((s) => s.masterVolumeDb);
   const masterMuted = useDawStore((s) => s.masterMuted);
   const masterSolo = useDawStore((s) => s.masterSolo);
-  const masterLoudnessTarget = useDawStore((s) => s.masterLoudnessTarget);
   const mixerCompact = useDawStore((s) => s.mixerCompact);
   const mixerShowInspector = useDawStore((s) => s.mixerShowInspector);
 
@@ -67,17 +65,15 @@ export const MixerView: React.FC = () => {
   const setMasterVolumeDb = useDawStore((s) => s.setMasterVolumeDb);
   const toggleMasterMute = useDawStore((s) => s.toggleMasterMute);
   const toggleMasterSolo = useDawStore((s) => s.toggleMasterSolo);
-  const setMasterLoudnessTarget = useDawStore((s) => s.setMasterLoudnessTarget);
   const setMixerCompact = useDawStore((s) => s.setMixerCompact);
   const toggleMixerInspector = useDawStore((s) => s.toggleMixerInspector);
   const applyAiAutoMix = useDawStore((s) => s.applyAiAutoMix);
   const setActiveModal = useDawStore((s) => s.setActiveModal);
 
   const [masterMode, setMasterMode] = useState<'effects' | 'masters'>('effects');
-  const [meterSnapshot, setMeterSnapshot] = useState<{ l: number; r: number; ch: number[] }>({
-    l: 0.45,
-    r: 0.42,
-    ch: Array(21).fill(0.35),
+  const [meterSnapshot, setMeterSnapshot] = useState({
+    l: 0, r: 0, clip: false, mode: 'Analyser',
+    ch: Array<number>(21).fill(0),
   });
 
   const waterfallRef = useRef<HTMLCanvasElement | null>(null);
@@ -90,32 +86,18 @@ export const MixerView: React.FC = () => {
 
   // Live meters + 3D Spectral Waterfall + Stereo Scope
   useEffect(() => {
-    const history: number[][] = Array.from({ length: 14 }, () => Array(24).fill(0.12));
-    let phase = 0;
+    const history: number[][] = Array.from({ length: 14 }, () => Array(24).fill(0));
 
     const timer = window.setInterval(() => {
-      phase += 0.14;
-      const playing = useDawStore.getState().isPlaying;
-      const chLevels = Array(21).fill(0);
-      for (let i = 1; i <= 20; i++) {
-        const live = dawAudioEngine.channelLevels[i] || 0;
-        const subtleIdle = 0.08 + Math.abs(Math.sin(phase * 0.4 + i * 0.7)) * 0.12;
-        chLevels[i] = playing ? Math.max(live, 0.08) : subtleIdle;
-      }
-
       setMeterSnapshot({
-        l: playing ? Math.min(1, dawAudioEngine.masterLevelL) : 0.18 + Math.abs(Math.sin(phase * 0.5)) * 0.08,
-        r: playing ? Math.min(1, dawAudioEngine.masterLevelR) : 0.16 + Math.abs(Math.cos(phase * 0.5)) * 0.08,
-        ch: chLevels,
+        l: dawAudioEngine.masterLevelL,
+        r: dawAudioEngine.masterLevelR,
+        clip: dawAudioEngine.masterClipping,
+        mode: dawAudioEngine.meterMode,
+        ch: Array.from(dawAudioEngine.channelLevels),
       });
 
-      // Push live FFT slice into 3D Waterfall history
-      const slice: number[] = [];
-      for (let b = 0; b < 24; b++) {
-        const fftVal = (dawAudioEngine.masterSpectrum[b * 2] || 0) / 255;
-        const synthWave = (Math.sin(b * 0.45 + phase) * 0.5 + 0.5) * Math.exp(-Math.abs(b - 10) / 9);
-        slice.push(playing ? Math.max(fftVal, synthWave * 0.28) : synthWave * 0.42);
-      }
+      const slice = Array.from({ length: 24 }, (_, i) => dawAudioEngine.masterSpectrum[i * 2] / 255);
       history.pop();
       history.unshift(slice);
 
@@ -170,11 +152,11 @@ export const MixerView: React.FC = () => {
           ctx.stroke();
 
           ctx.beginPath();
-          for (let i = 0; i < 36; i++) {
-            const t = (i / 36) * Math.PI * 2;
-            const spread = playing ? 0.5 + dawAudioEngine.masterLevelL * 0.5 : 0.45;
-            const x = cx + Math.sin(t * 2 + phase) * (w * 0.32 * spread);
-            const y = cy + Math.cos(t * 3 - phase) * (h * 0.34 * spread);
+          for (let i = 0; i < dawAudioEngine.masterWaveform.length; i++) {
+            const l = dawAudioEngine.masterWaveform[i];
+            const r = dawAudioEngine.masterWaveformR[i];
+            const x = cx + Math.max(-1, Math.min(1, (r - l) / Math.SQRT2)) * (w * 0.45);
+            const y = cy - Math.max(-1, Math.min(1, (l + r) / Math.SQRT2)) * (h * 0.45);
             if (i === 0) ctx.moveTo(x, y);
             else ctx.lineTo(x, y);
           }
@@ -281,18 +263,18 @@ export const MixerView: React.FC = () => {
               MASTER
             </div>
 
-            {/* 3D LUFS + True Peak / Stereo */}
+            {/* Stereo sample peaks and scope */}
             <div className="flex items-stretch gap-1.5 h-[118px]">
-              {/* Dual LUFS Meter */}
+              {/* Dual sample peak meter */}
               <div className="w-11 daw-recessed rounded p-1 flex flex-col items-center justify-between">
-                <span className="text-[7.5px] text-slate-400">3D LUFS</span>
+                <span className="text-[7.5px] text-slate-400">PEAK</span>
                 <div className="flex-1 w-full flex items-end justify-center gap-1 py-0.5">
                   {[meterSnapshot.l, meterSnapshot.r].map((val, idx) => (
                     <div key={idx} className="w-2.5 h-full bg-[#070a10] rounded-xs overflow-hidden flex items-end">
                       <div
                         className="w-full rounded-t-xs transition-all duration-75"
                         style={{
-                          height: `${Math.max(8, Math.round(val * 100))}%`,
+                          height: `${Math.round(Math.min(1, val) * 100)}%`,
                           background: 'linear-gradient(180deg, #ff6b2b 0%, #f5b027 35%, #52ff5a 70%, #18d8f0 100%)',
                         }}
                       />
@@ -301,18 +283,20 @@ export const MixerView: React.FC = () => {
                 </div>
               </div>
 
-              {/* True Peak Knob & Stereo Scope */}
+              {/* Sample peak readout (not LUFS or oversampled true peak). */}
               <div className="flex-1 flex flex-col items-center justify-between">
                 <div className="flex flex-col items-center">
-                  <span className="text-[7.5px] text-slate-400">True Peak</span>
-                  <RotaryKnob
-                    value={masterLoudnessTarget / 8}
-                    onChange={(v) => setMasterLoudnessTarget(Number((v * 8).toFixed(1)))}
-                    size={36}
-                    color="#18d8f0"
-                    ariaLabel="Master loudness target"
-                  />
-                  <span className="text-[7px] font-mono-tabular text-cyan-300">LOUDNESS</span>
+                  <span className="text-[7.5px] text-slate-400">dBFS</span>
+                  <span
+                    data-testid="master-sample-peak"
+                    data-meter-mode={meterSnapshot.mode}
+                    className={`text-[8px] font-mono-tabular ${meterSnapshot.clip ? 'text-red-300' : 'text-cyan-300'}`}
+                  >
+                    {Math.max(meterSnapshot.l, meterSnapshot.r) > 0.00001
+                      ? (20 * Math.log10(Math.max(meterSnapshot.l, meterSnapshot.r))).toFixed(1)
+                      : '−∞'}
+                    {meterSnapshot.clip ? ' CLIP' : ''}
+                  </span>
                 </div>
                 <div className="w-full flex flex-col items-center">
                   <span className="text-[7.5px] text-slate-400">Stereo</span>
@@ -365,7 +349,7 @@ export const MixerView: React.FC = () => {
                 <div
                   className="w-full transition-all duration-75"
                   style={{
-                    height: `${Math.max(10, Math.round(meterSnapshot.l * 100))}%`,
+                    height: `${Math.round(Math.min(1, meterSnapshot.l) * 100)}%`,
                     background: 'linear-gradient(180deg, #ff6b2b 0%, #52ff5a 60%, #18d8f0 100%)',
                   }}
                 />
@@ -519,16 +503,6 @@ export const MixerView: React.FC = () => {
                             height: `${Math.round(lvl * 100)}%`,
                             backgroundColor: ch.color,
                             boxShadow: `0 0 6px ${ch.color}`,
-                          }}
-                        />
-                      </div>
-                      <div className="w-2 h-full bg-[#0d1320] rounded-xs overflow-hidden flex items-end">
-                        <div
-                          className="w-full transition-all duration-75"
-                          style={{
-                            height: `${Math.round(lvl * 92)}%`,
-                            backgroundColor: ch.color,
-                            opacity: 0.85,
                           }}
                         />
                       </div>
