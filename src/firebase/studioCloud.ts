@@ -41,3 +41,28 @@ export async function removeMixPreset(id: string) {
   if (!/^[a-zA-Z0-9]{20}$/.test(id)) throw new Error('Invalid preset.');
   await deleteDoc(doc(presets(uid()),id));
 }
+
+export type StudioAccount = Pick<import('firebase/auth').User, 'uid' | 'email' | 'displayName' | 'emailVerified'>;
+export type StudioAdmin = { role: 'owner'; project: string; identityProvider: 'Google'; checkedAt: string };
+export const watchStudioAccount = (cb: (user: StudioAccount | null) => void) => onAuthStateChanged(auth, cb);
+
+export async function checkStudioAdmin(expectedUid: string, signal?: AbortSignal): Promise<StudioAdmin | null> {
+  const account = auth.currentUser;
+  if (!account || account.uid !== expectedUid) return null;
+  const token = await account.getIdToken();
+  if (auth.currentUser?.uid !== expectedUid || signal?.aborted) return null;
+  const response = await fetch('/api/studio/admin', {
+    headers: { Authorization: 'Bearer ' + token, Accept: 'application/json' },
+    cache: 'no-store', signal,
+  });
+  if (response.status === 403) return null;
+  if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) {
+    throw new Error('Studio admin verification is not available.');
+  }
+  const admin = await response.json() as Partial<StudioAdmin>;
+  if (admin.role !== 'owner' || admin.project !== 'jd-studio-285' ||
+      admin.identityProvider !== 'Google' || typeof admin.checkedAt !== 'string') {
+    throw new Error('Studio admin verification is not available.');
+  }
+  return auth.currentUser?.uid === expectedUid && !signal?.aborted ? admin as StudioAdmin : null;
+}
