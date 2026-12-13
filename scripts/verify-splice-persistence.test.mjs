@@ -87,7 +87,7 @@ test('private sample library keeps exact bytes and pack filters across reload, i
     assert.equal(Object.hasOwn(peek.metadata, 'file'), false);
     assert.deepEqual(Buffer.from(peek.data), wav);
     await page.getByRole('button', { name: 'Close', exact: true }).click();
-    assert.equal(await audio.count(), 0);
+    await audio.waitFor({ state: 'detached' });
     assert.deepEqual(network.filter(x => !x.startsWith('GET blob:')), []);
     await page.reload();
     await page.getByRole('button', { name: 'Splice library' }).click();
@@ -101,6 +101,10 @@ test('private sample library keeps exact bytes and pack filters across reload, i
     await isolated.getByRole('button', { name: 'Splice library' }).click();
     await isolated.getByText('0 of 0 samples').waitFor();
     await other.close();
+    await page.getByRole('button', { name: new RegExp(item.replace('#', '\\#')) }).click();
+    await page.getByRole('button', { name: 'Add to Channel Rack', exact: true }).click();
+    await page.getByRole('button', { name: 'kick_loop_120bpm_F#_minor step 1', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Splice library' }).click();
     await page.getByRole('button', { name: 'Clear local library' }).click();
     await page.getByRole('button', { name: 'Remove local copies' }).click();
     await page.getByText('Library removed from this browser.', { exact: false }).waitFor();

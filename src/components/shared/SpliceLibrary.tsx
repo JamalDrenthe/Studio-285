@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { dawAudioEngine } from '../../audio/DawAudioEngine';
+import { useDawStore } from '../../store/useDawStore';
 import { indexSpliceSamples, type SpliceSampleEntry } from '../../utils/spliceSamples';
 import { clearLocalSpliceSamples, getLocalSpliceAudio, importLocalSpliceSamples, listLocalSpliceSamples } from '../../utils/spliceLocalLibrary';
 
@@ -91,6 +93,37 @@ export function SpliceLibrary() {
     }
   }
 
+  async function addPreviewToRack() {
+    if (!selected || !preview || operation.current) return;
+    const project = useDawStore.getState();
+    if (project.stepRows.filter(row => row.category === 'audio').length >= 16) {
+      setNotice('The rack can hold up to 16 imported samples.');
+      return;
+    }
+    const originalProjectId = project.activeProjectId;
+    const version = previewVersion.current;
+    operation.current = true;
+    setBusy(true);
+    try {
+      const file = new File([preview], selected.name, { type: preview.type });
+      const assetId = await dawAudioEngine.importRackSample(file);
+      const current = useDawStore.getState();
+      if (current.activeProjectId !== originalProjectId || version !== previewVersion.current) {
+        setNotice('Project or sample changed. Select the sample again to add it.');
+        return;
+      }
+      const name = selected.name.replace(/\.[^.]+$/, '').slice(0, 40) || 'Sample';
+      if (!current.addRackSample(assetId, name)) {
+        setNotice('The rack can hold up to 16 imported samples.');
+        return;
+      }
+      current.setActiveView('channelRack');
+      dialog.current?.close();
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Could not add this sample to the rack.');
+    } finally { operation.current = false; setBusy(false); }
+  }
+
   async function clear() {
     await runStorage(async () => {
       await clearLocalSpliceSamples();
@@ -140,6 +173,7 @@ export function SpliceLibrary() {
         <p className="break-all">{selected.name}</p>
         <audio key={url} controls preload="metadata" src={url} aria-label="Sample preview" className="w-full"
           onError={() => setNotice('This browser cannot play this file format as a preview.')} />
+        <button type="button" className={button} disabled={busy} onClick={() => void addPreviewToRack()}>Add to Channel Rack</button>
       </div>}
       <ul className="max-h-[36dvh] divide-y divide-white/10 overflow-auto">
         {filtered.slice(page * PAGE, (page + 1) * PAGE).map(x => <li key={x.path}>
