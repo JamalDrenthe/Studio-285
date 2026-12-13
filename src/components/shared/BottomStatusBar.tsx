@@ -2,6 +2,7 @@ import React from 'react';
 import { Radio } from 'lucide-react';
 import { SamplePitchTool } from './SamplePitchTool';
 import { CloudPresets } from './CloudPresets';
+import { SpliceLibrary } from './SpliceLibrary';
 import { DAW_BRAND } from '../../config/brand';
 import { useDawStore } from '../../store/useDawStore';
 
@@ -31,6 +32,7 @@ export const BottomStatusBar: React.FC = () => {
       <div className="flex items-center gap-3 shrink-0">
         <SamplePitchTool />
         <CloudPresets />
+        <SpliceLibrary />
         <button
           type="button"
           onClick={() => setActiveModal('mcpInspector')}
