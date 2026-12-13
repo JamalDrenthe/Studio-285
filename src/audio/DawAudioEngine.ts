@@ -20,7 +20,7 @@ interface ChannelNodes {
   reverbSend: GainNode;
   delaySend: GainNode;
   analyser: AnalyserNode;
-  dataArray: Uint8Array<ArrayBuffer>;
+  dataArray: Float32Array<ArrayBuffer>;
 }
 
 class DawAudioEngine {
@@ -49,9 +49,17 @@ class DawAudioEngine {
   private noiseBuffer: AudioBuffer | null = null;
 
   public channelLevels = new Float32Array(21);
+  private peakTap: AudioWorkletNode | null = null;
+  private readingAt = -Infinity;
+  private readonly timeL = new Float32Array(256);
+  private readonly timeR = new Float32Array(256);
+  private readonly fftData = new Uint8Array(128);
+  public meterMode: 'AudioWorklet' | 'Analyser' = 'Analyser';
+  public masterClipping = false;
   public masterLevelL = 0;
   public masterLevelR = 0;
   public masterWaveform = new Float32Array(128);
+  public masterWaveformR = new Float32Array(128);
   public masterSpectrum = new Uint8Array(64);
   public channelGainReduction = new Float32Array(21);
 
@@ -102,6 +110,7 @@ class DawAudioEngine {
     splitter.connect(this.masterAnalyserL, 0);
     splitter.connect(this.masterAnalyserR, 1);
     this.masterFftAnalyser.connect(ctx.destination);
+    void this.attachPeakTap(ctx, this.masterLimiter);
 
     this.reverbConvolver = ctx.createConvolver();
     this.reverbConvolver.buffer = createImpulseResponse(ctx, 2.4, 2.8);
@@ -131,6 +140,37 @@ class DawAudioEngine {
     });
 
     return ctx;
+  }
+
+  private async attachPeakTap(ctx: AudioContext, master: AudioNode): Promise<void> {
+    if (!ctx.audioWorklet || typeof AudioWorkletNode === 'undefined') return;
+    try {
+      await ctx.audioWorklet.addModule(import.meta.env.BASE_URL + 'worklets/studio-peak-meter.js');
+      const tap = new AudioWorkletNode(ctx, 'studio-peak-meter', {
+        channelCount: 2, channelCountMode: 'explicit', outputChannelCount: [1],
+      });
+      this.peakTap = tap;
+      tap.port.onmessage = ({ data: [left, right] }: MessageEvent<[number, number]>) => {
+        if (ctx.state !== 'running') return;
+        this.readingAt = performance.now();
+        this.meterMode = 'AudioWorklet';
+        this.masterLevelL = left;
+        this.masterLevelR = right;
+        this.masterClipping = left >= 1 || right >= 1;
+      };
+      tap.onprocessorerror = () => {
+        master.disconnect(tap);
+        tap.disconnect();
+        tap.port.close();
+        this.peakTap = null;
+        this.meterMode = 'Analyser';
+        this.readingAt = -Infinity;
+      };
+      master.connect(tap);
+      tap.connect(ctx.destination);
+    } catch {
+      // The untouched audible graph and analyser fallback stay available.
+    }
   }
 
   private createChannelNodes(ctx: AudioContext, ch: MixerChannel): ChannelNodes {
@@ -209,7 +249,7 @@ class DawAudioEngine {
       reverbSend,
       delaySend,
       analyser,
-      dataArray: new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount)),
+      dataArray: new Float32Array(analyser.fftSize),
     };
   }
 
@@ -478,51 +518,44 @@ class DawAudioEngine {
   }
 
   public sampleMeters(): void {
-    const isPlaying = useDawStore.getState().isPlaying;
-    if (!this.ctx) {
-      this.masterLevelL *= 0.85;
-      this.masterLevelR *= 0.85;
-      for (let i = 1; i <= 20; i++) {
-        this.channelLevels[i] *= 0.85;
-        this.channelGainReduction[i] *= 0.85;
-      }
+    if (!this.ctx || this.ctx.state !== 'running') {
+      this.masterLevelL = this.masterLevelR = 0;
+      this.masterClipping = false;
+      this.channelLevels.fill(0);
+      this.channelGainReduction.fill(0);
+      this.masterSpectrum.fill(0);
+      this.masterWaveform.fill(0);
+      this.masterWaveformR.fill(0);
       return;
     }
 
-    const bufL = new Uint8Array(this.masterAnalyserL!.fftSize);
-    const bufR = new Uint8Array(this.masterAnalyserR!.fftSize);
-    this.masterAnalyserL!.getByteTimeDomainData(bufL);
-    this.masterAnalyserR!.getByteTimeDomainData(bufR);
-
-    let peakL = 0;
-    let peakR = 0;
-    for (let i = 0; i < bufL.length; i++) {
-      const vl = Math.abs((bufL[i] - 128) / 128);
-      const vr = Math.abs((bufR[i] - 128) / 128);
-      if (vl > peakL) peakL = vl;
-      if (vr > peakR) peakR = vr;
-      if (i < this.masterWaveform.length) this.masterWaveform[i] = (bufL[i] - 128) / 128;
+    this.masterAnalyserL!.getFloatTimeDomainData(this.timeL);
+    this.masterAnalyserR!.getFloatTimeDomainData(this.timeR);
+    this.masterWaveform.set(this.timeL.subarray(0, this.masterWaveform.length));
+    this.masterWaveformR.set(this.timeR.subarray(0, this.masterWaveformR.length));
+    if (!this.peakTap || performance.now() - this.readingAt > 250) {
+      let left = 0, right = 0;
+      for (let i = 0; i < this.timeL.length; i++) {
+        left = Math.max(left, Math.abs(this.timeL[i]));
+        right = Math.max(right, Math.abs(this.timeR[i]));
+      }
+      this.meterMode = 'Analyser';
+      this.masterLevelL = left;
+      this.masterLevelR = right;
+      this.masterClipping = left >= 1 || right >= 1;
     }
-    this.masterLevelL = Math.max(peakL * 1.4, this.masterLevelL * 0.86);
-    this.masterLevelR = Math.max(peakR * 1.4, this.masterLevelR * 0.86);
 
-    const fft = new Uint8Array(this.masterFftAnalyser!.frequencyBinCount);
-    this.masterFftAnalyser!.getByteFrequencyData(fft);
-    for (let i = 0; i < this.masterSpectrum.length && i < fft.length; i++) {
-      this.masterSpectrum[i] = fft[i];
-    }
+    this.masterFftAnalyser!.getByteFrequencyData(this.fftData);
+    this.masterSpectrum.set(this.fftData.subarray(0, this.masterSpectrum.length));
 
     this.channels.forEach((nodes, id) => {
-      nodes.analyser.getByteTimeDomainData(nodes.dataArray);
+      nodes.analyser.getFloatTimeDomainData(nodes.dataArray);
       let peak = 0;
       for (let i = 0; i < nodes.dataArray.length; i++) {
-        const v = Math.abs((nodes.dataArray[i] - 128) / 128);
+        const v = Math.abs(nodes.dataArray[i]);
         if (v > peak) peak = v;
       }
-      this.channelLevels[id] = Math.min(
-        1,
-        isPlaying ? Math.max(peak * 1.65, this.channelLevels[id] * 0.85) : peak * 1.5
-      );
+      this.channelLevels[id] = peak;
       this.channelGainReduction[id] = Math.abs(nodes.compressor.reduction ?? 0);
     });
   }
