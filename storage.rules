@@ -1,0 +1,24 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function own(uid) {
+      return request.auth != null && request.auth.uid == uid
+        && request.auth.token.firebase.sign_in_provider == 'google.com';
+    }
+
+    match /studioUsers/{uid}/recordings/{prefix=**} {
+      allow list: if own(uid);
+    }
+
+    match /studioUsers/{uid}/recordings/{id} {
+      allow get, delete: if own(uid);
+      allow create: if own(uid) && resource == null
+        && id.matches('^[0-9]{13}-[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}[.](webm|m4a|ogg)$')
+        && request.resource.size > 0
+        && request.resource.size <= 16 * 1024 * 1024
+        && request.resource.contentType.matches('^audio/(webm|mp4|ogg)$')
+        && request.resource.contentDisposition == 'attachment'
+        && request.resource.metadata.keys().hasOnly([]);
+    }
+  }
+}

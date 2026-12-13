@@ -17,6 +17,7 @@ import {
   Square,
   Waypoints,
 } from 'lucide-react';
+import { StudioRecordings } from './StudioRecordings';
 import { dawAudioEngine } from '../../audio/DawAudioEngine';
 import { DAW_BRAND } from '../../config/brand';
 import { useDawStore } from '../../store/useDawStore';
@@ -47,7 +48,6 @@ const WORKSPACE_TABS: Array<{ id: WorkspaceView; label: string; shortcut: string
 export const TopTransportBar: React.FC = () => {
   const activeView = useDawStore((s) => s.activeView);
   const isPlaying = useDawStore((s) => s.isPlaying);
-  const isRecording = useDawStore((s) => s.isRecording);
   const loopEnabled = useDawStore((s) => s.loopEnabled);
   const transportMode = useDawStore((s) => s.transportMode);
   const bpm = useDawStore((s) => s.bpm);
@@ -61,7 +61,6 @@ export const TopTransportBar: React.FC = () => {
 
   const setActiveView = useDawStore((s) => s.setActiveView);
   const setActiveModal = useDawStore((s) => s.setActiveModal);
-  const toggleRecording = useDawStore((s) => s.toggleRecording);
   const toggleLoop = useDawStore((s) => s.toggleLoop);
   const setTransportMode = useDawStore((s) => s.setTransportMode);
   const setBpm = useDawStore((s) => s.setBpm);
@@ -343,18 +342,7 @@ export const TopTransportBar: React.FC = () => {
               >
                 <Square className="w-3 h-3 fill-current" />
               </button>
-              <button
-                type="button"
-                aria-label="Toggle record arm"
-                onClick={toggleRecording}
-                className={`daw-bevel-btn w-7 h-7 rounded flex items-center justify-center cursor-pointer ${
-                  isRecording
-                    ? 'border-red-500 shadow-[0_0_12px_rgba(239,68,68,0.65)] text-red-400'
-                    : 'text-red-400/80'
-                }`}
-              >
-                <Radio className="w-3.5 h-3.5" />
-              </button>
+              <StudioRecordings />
             </div>
             <div className="flex items-center gap-1">
               <button
