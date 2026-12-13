@@ -1,6 +1,7 @@
 import React from 'react';
 import { Radio } from 'lucide-react';
 import { SamplePitchTool } from './SamplePitchTool';
+import { SpliceLibrary } from './SpliceLibrary';
 import { CloudPresets } from './CloudPresets';
 import { DAW_BRAND } from '../../config/brand';
 import { useDawStore } from '../../store/useDawStore';
@@ -29,6 +30,7 @@ export const BottomStatusBar: React.FC = () => {
         <span>3D Spatial Soundfield</span>
       </div>
       <div className="flex items-center gap-3 shrink-0">
+        <SpliceLibrary />
         <SamplePitchTool />
         <CloudPresets />
         <button
