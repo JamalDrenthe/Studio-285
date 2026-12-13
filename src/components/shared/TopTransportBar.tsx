@@ -17,6 +17,7 @@ import {
   Square,
   Waypoints,
 } from 'lucide-react';
+import { StudioAccountCenter } from './StudioAccountCenter';
 import { dawAudioEngine } from '../../audio/DawAudioEngine';
 import { DAW_BRAND } from '../../config/brand';
 import { useDawStore } from '../../store/useDawStore';
@@ -314,7 +315,7 @@ export const TopTransportBar: React.FC = () => {
                 </span>
               )}
             </button>
-            <div className="text-[8px] text-slate-400 truncate leading-tight">{DAW_BRAND.engineTag}</div>
+            <div className="flex items-center justify-between gap-1"><span className="truncate text-[8px] text-slate-400">{DAW_BRAND.engineTag}</span><StudioAccountCenter /></div>
           </div>
         </div>
 
