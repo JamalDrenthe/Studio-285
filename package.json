@@ -11,7 +11,7 @@
     "clean": "rm -rf dist server.js",
     "test": "node --import tsx --test --test-concurrency=1 scripts/*.test.mjs scripts/*.test.ts src/utils/*.test.ts scripts/verify-sample-pitch.mjs",
     "studio": "node scripts/studio-local.mjs",
-    "lint": "tsc --noEmit"
+    "lint": "node node_modules/typescript/bin/tsc --noEmit"
   },
   "dependencies": {
     "@google/genai": "^3.9.0",
