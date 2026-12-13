@@ -1,3 +1,4 @@
+import { Spectrum } from './Spectrum';
 import { memo, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { ArrowUp, ArrowDown, Power, RotateCcw, ChevronDown } from 'lucide-react';
 import {
@@ -30,7 +31,7 @@ export function Range({ param, value, set }: { param: Param; value: number; set:
         step={step}
         value={value}
         aria-label={label}
-        onDoubleClick={() => set(def)}
+        onDoubleClick={() => set(clamp(def, min, max))}
         onChange={(e) => set(+e.target.value)}
       />
       <output>{+value.toFixed(2)}</output>
@@ -112,7 +113,9 @@ export function LivePanel({
   t,
   apply,
   lead,
+  meter,
 }: {
+  meter?: AnalyserNode;
   t: Track;
   apply: (patch: Partial<Preset>) => void;
   lead: boolean;
@@ -130,53 +133,11 @@ export function LivePanel({
       {name}
     </button>
   );
-  const path = Array.from({ length: 201 }, (_, i) => {
-    const hz = 20 * 1000 ** (i / 200);
-    const bell = (f: number, q: number) => Math.exp(-((Math.log2(hz / f) * q) ** 2));
-    const y = m.eq
-      ? v.low / (1 + (hz / 180) ** 3) +
-        v.mid * bell(v.freq, v.q) +
-        v.high / (1 + (8500 / hz) ** 3) -
-        10 * Math.log10(1 + (v.hp / hz) ** 4)
-      : 0;
-    return (i ? 'L' : 'M') + i * 1.5 + ' ' + (45 - y * 2.35);
-  }).join(' ');
   return (
     <>
       <section>
         {power('eq', 'Parametric EQ')}
-        <div className="v-curve" title="EQ shape · approximate">
-          <svg viewBox="0 0 300 90">
-            <defs>
-              <linearGradient id="eq" x1="0" x2="0" y1="0" y2="1">
-                <stop stopColor="var(--ink)" stopOpacity=".32" />
-                <stop offset="1" stopColor="var(--ink)" stopOpacity=".01" />
-              </linearGradient>
-            </defs>
-            <path d={path + ' V90 H0 Z'} fill="url(#eq)" />
-            <path d={path} fill="none" stroke="var(--ink)" strokeWidth="2" />
-            {[180, v.freq, 8500].map((f, i) => {
-              const x = Math.round((Math.log10(f / 20) * 200) / 3);
-              return (
-                <circle
-                  key={i}
-                  cx={x * 1.5}
-                  cy={+path.split(/[ML]/)[x + 1].split(' ')[1]}
-                  r="4"
-                  fill="var(--ink)"
-                  stroke="#101320"
-                />
-              );
-            })}
-          </svg>
-          <div>
-            <span>20</span>
-            <span>100</span>
-            <span>1k</span>
-            <span>10k</span>
-            <span>20k</span>
-          </div>
-        </div>
+        <Spectrum mix={m} apply={apply} meter={meter} />
         {sliders(['hp', 'low', 'mid', 'freq', 'q', 'high'])}
       </section>
       <section>
@@ -224,9 +185,7 @@ export function LegacyPanel({ mix, apply }: { mix: Preset; apply: (patch: Partia
             <RotateCcw size={12} /> Reset
           </button>
         </div>
-        <p>
-          Rendered before live FX. SpitClear is reconstructed. Limiter timing and boost use factory defaults.
-        </p>
+        <p>Rendered before live FX. SpitClear is reconstructed. Limiter timing and boost are provisional.</p>
       </section>
       {mix.slots.map((slot, i) => {
         const s = stages[slot.index],

@@ -242,9 +242,9 @@ export function punch(clips: Clip[], take: Clip) {
     const end = c.start + c.length;
     if (c.muted || c.track !== take.track || c.start >= stop || end <= take.start) return [c];
     const parts: Clip[] = [{ ...c, muted: true }];
-    if (take.start - c.start > 0.01)
+    if (take.start - c.start >= 0.001)
       parts.push({ ...c, id: id(), length: take.start - c.start, fadeOut: 0.004 });
-    if (end - stop > 0.01)
+    if (end - stop >= 0.001)
       parts.push({
         ...c,
         id: id(),

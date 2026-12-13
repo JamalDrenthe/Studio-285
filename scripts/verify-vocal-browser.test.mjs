@@ -47,6 +47,15 @@ test('Vocal session · ' + target, { timeout: 90000 }, async () => {
         ? r.continue()
         : r.abort(),
     );
+    if (target === 'chromium')
+      await page.addInitScript(() => {
+        const start = AudioBufferSourceNode.prototype.start;
+        window.liveStarts = 0;
+        AudioBufferSourceNode.prototype.start = function (...args) {
+          if (this.context instanceof AudioContext) window.liveStarts++;
+          return start.apply(this, args);
+        };
+      });
     await page.goto(origin);
     const btn = (name) => page.getByRole('button', { name, exact: true });
     const status = () => page.locator('footer [role=status]').innerText();
@@ -73,6 +82,32 @@ test('Vocal session · ' + target, { timeout: 90000 }, async () => {
     assert.equal(await clips.count(), 2);
     await btn('Undo').click();
     await btn('Return to start').click();
+    if (target === 'chromium') {
+      const curve = page.locator('.v-curve path[stroke="var(--ink)"]');
+      const initial = await curve.getAttribute('d');
+      const mid = page.locator('[data-band=mid]');
+      await mid.scrollIntoViewIfNeeded();
+      const bounds = await mid.boundingBox();
+      await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(bounds.x - 12, bounds.y - 6, { steps: 3 });
+      await page.mouse.up();
+      assert.ok(+(await page.getByLabel('Mid Hz', { exact: true }).inputValue()) < 3200);
+      assert.ok(+(await page.getByLabel('Presence dB', { exact: true }).inputValue()) > 2);
+      assert.notEqual(await curve.getAttribute('d'), initial);
+      await page.locator('.v-play').click();
+      await page.waitForFunction(
+        () => {
+          const d = document.querySelector('.v-curve path[opacity]')?.getAttribute('d');
+          return d && /L[0-9]+ [0-9]{1,2} L/.test(d);
+        },
+        undefined,
+        { timeout: 6000 },
+      );
+      await btn('Stop').click();
+      await btn('Undo').click();
+      assert.equal(await curve.getAttribute('d'), initial);
+    }
     await page.getByLabel('Mix preset').selectOption('JD Legacy Vocal');
     assert.equal(await page.locator('.v-slot').count(), 10);
     await page.locator('.v-slot').last().locator('.v-grow').click();
@@ -107,6 +142,39 @@ test('Vocal session · ' + target, { timeout: 90000 }, async () => {
     console.log({ wet: peak(wet), dry: peak(dry), wetTail: peak(wet, 99000), dryTail: peak(dry, 99000) });
     assert.ok(peak(wet) > 500 && peak(dry) > 500 && peak(wet) !== peak(dry));
     assert.ok(peak(wet, 99000) > 0 && peak(dry, 99000) === 0);
+    if (target === 'chromium') {
+      const edit = page.locator('[title="Waveform editor"]');
+      await edit.click();
+      const area = await page.locator('.v-scope').boundingBox();
+      await page.mouse.move(area.x + area.width / 4, area.y + 24);
+      await page.mouse.down();
+      await page.mouse.move(area.x + area.width * 0.75, area.y + 24);
+      await page.mouse.up();
+      await btn('Zoom selection').click();
+      await btn('Audition dry').click();
+      await page.locator('.v-editor [role=status]').filter({ hasText: 'A · Dry' }).waitFor();
+      await btn('Audition mix').click();
+      await page.locator('.v-editor [role=status]').filter({ hasText: 'B · Mix' }).waitFor();
+      await btn('Stop preview').click();
+      await btn('Silence').click();
+      assert.equal(await clips.count(), 3);
+      assert.equal(await page.locator('.v-clip.muted').count(), 1);
+      const muted = await download(btn('Export WAV'));
+      const samples = (b, a, end) => b.subarray(44 + a * 4, 44 + end * 4);
+      assert.equal(
+        samples(muted, 30000, 64000).some((n) => n !== 0),
+        false,
+      );
+      assert.deepEqual(samples(muted, 1500, 18000), samples(dry, 1500, 18000));
+      assert.ok(samples(muted, 78000, 94000).some((n) => n !== 0));
+      await edit.click();
+      await btn('Use this take').click();
+      assert.ok(samples(await download(btn('Export WAV')), 32000, 60000).some((n) => n !== 0));
+      await btn('Undo').click();
+      await btn('Undo').click();
+      assert.deepEqual(await download(btn('Export WAV')), dry);
+      await btn('Live FX').click();
+    }
     await page.locator('.v-label').first().getByText('M', { exact: true }).click();
     assert.equal(peak(await download(btn('Export WAV'))), 0);
     if (target === 'chromium') {
@@ -117,8 +185,17 @@ test('Vocal session · ' + target, { timeout: 90000 }, async () => {
         .getByText(/Mic check.*Peak/)
         .waitFor();
       await btn('End check').click();
+      await btn('Return to start').click();
       await btn('Record').click();
       await btn('Stop take').waitFor();
+      const starts = await page.evaluate(() => window.liveStarts);
+      assert.ok(starts > 0);
+      await page.getByLabel('Mix preset').selectOption('Rap Focus');
+      await btn('B · Mix').click();
+      await btn('A · Dry').click();
+      await page.getByLabel('Mix preset').selectOption('Wide Doubles');
+      assert.equal(await page.evaluate(() => window.liveStarts), starts);
+      assert.ok(await btn('Stop take').isVisible());
       await page.waitForFunction(() => document.querySelector('.v-time').innerText.startsWith('00:01'));
       await btn('Stop take').click();
       await clips.nth(1).waitFor();
@@ -169,7 +246,9 @@ test('Vocal session · ' + target, { timeout: 90000 }, async () => {
         };
       });
       await page.locator('.v-tools input[type=file]').setInputFiles({
-        name: 'Retry.wav', mimeType: 'audio/wav', buffer: tone(),
+        name: 'Retry.wav',
+        mimeType: 'audio/wav',
+        buffer: tone(),
       });
       await page.locator('footer [role=alert]').filter({ hasText: 'Save failed' }).waitFor();
       await clips.nth(2).waitFor();
@@ -179,7 +258,9 @@ test('Vocal session · ' + target, { timeout: 90000 }, async () => {
       await btn('Download session').waitFor();
       const [copy] = await Promise.all([page.waitForEvent('download'), btn('Download session').click()]);
       assert.ok((await readFile(await copy.path())).length > contents.length + 350000);
-      await page.evaluate(() => { window.allowAudioWrite = true; });
+      await page.evaluate(() => {
+        window.allowAudioWrite = true;
+      });
       await page.locator('dialog').getByRole('button', { name: 'Save', exact: true }).click();
       await page.locator('dialog [role=alert]').waitFor({ state: 'hidden' });
       await page.reload();

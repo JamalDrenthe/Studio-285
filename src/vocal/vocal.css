@@ -887,3 +887,133 @@
 .v-studio .v-files input[hidden] {
   display: none;
 }
+
+.v-editor {
+  margin: auto;
+  background: #171c27;
+  color: #e0e6f4;
+  border: 1px solid #384152;
+  border-radius: 12px;
+  padding: clamp(12px, 2vw, 24px);
+  width: min(94vw, 940px);
+  max-height: 94dvh;
+  overflow: auto;
+  box-shadow: 0 18px 64px #01030999;
+}
+.v-editor::backdrop {
+  background: #030710c7;
+  backdrop-filter: blur(5px);
+}
+.v-editor > .v-row > svg,
+.v-editor output {
+  color: var(--ink);
+}
+.v-edit-times,
+.v-edit-bar,
+.v-edit-bar label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+.v-edit-bar {
+  margin: 12px 0;
+}
+.v-edit-times {
+  margin: 4px 0;
+  justify-content: space-between;
+  gap: 0;
+}
+.v-edit-bar button {
+  background: #242d3d;
+  border-color: #394050;
+}
+.v-edit-bar small,
+.v-edit-bar output {
+  margin-left: auto;
+}
+.v-edit-bar input[type='number'] {
+  width: 100px;
+  font:
+    12px Consolas,
+    monospace;
+}
+.v-edit-actions {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.v-edit-actions .v-primary {
+  background: var(--ink);
+  color: #0a1620;
+}
+.v-edit-actions label {
+  margin-left: auto;
+}
+.v-edit-actions input[type='number'] {
+  width: 68px;
+}
+.v-scope {
+  position: relative;
+  height: clamp(105px, 30vh, 310px);
+  overflow: hidden;
+  touch-action: none;
+  cursor: crosshair;
+  border-radius: 6px;
+  background:
+    repeating-linear-gradient(90deg, #ffffff0f 0 1px, transparent 1px 6.25%),
+    repeating-linear-gradient(0deg, #ffffff09 0 1px, transparent 1px 12.5%), #080e17;
+}
+.v-scope * {
+  pointer-events: none;
+}
+.v-scope canvas {
+  width: 100%;
+  height: 100%;
+}
+.v-selection,
+.v-edit-head {
+  position: absolute;
+  inset-block: 0;
+  border-inline: 1px solid var(--ink);
+  background: color-mix(in srgb, var(--ink) 14%, transparent);
+}
+.v-edit-head {
+  border-color: white;
+  box-shadow: 0 0 5px white;
+}
+@media (max-width: 580px) {
+  .v-edit-times small:nth-child(even) {
+    display: none;
+  }
+  .v-edit-actions label {
+    margin-left: 0;
+  }
+}
+
+.v-curve svg {
+  width: 100%;
+}
+.v-curve [data-band] {
+  touch-action: none;
+  cursor: ns-resize;
+}
+.v-curve [data-band='mid'] {
+  cursor: move;
+}
+.v-curve [data-band]:hover circle:last-child {
+  stroke: white;
+}
+.v-curve div {
+  position: relative;
+  height: 12px;
+}
+.v-curve span {
+  position: absolute;
+  transform: translateX(-50%);
+}
+.v-curve span:first-child {
+  transform: none;
+}
+.v-curve span:last-child {
+  transform: translateX(-100%);
+}

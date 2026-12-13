@@ -1,3 +1,4 @@
+import { equalizer } from './equalizer';
 import { gain, clamp, stages, type Clip, type Session, type Track } from './model';
 import { encodeStereoWav } from '../audio/wavExport';
 
@@ -21,8 +22,8 @@ export function audioSlice(b: AudioBuffer, c: Clip) {
         volume *
         Math.min(
           1,
-          i / Math.max(1, c.fadeIn * b.sampleRate),
-          (y.length - 1 - i) / Math.max(1, c.fadeOut * b.sampleRate),
+          c.fadeIn ? i / Math.max(1, c.fadeIn * b.sampleRate) : 1,
+          c.fadeOut ? (y.length - 1 - i) / Math.max(1, c.fadeOut * b.sampleRate) : 1,
         );
     return y;
   });
@@ -61,17 +62,7 @@ function mixGraph(ctx: BaseAudioContext, p: Session, at: number, from: number) {
   const strips = p.tracks.map((t, i) => {
     const clean = worklet(ctx, 'vocal-clean'),
       input = ctx.createGain(),
-      hp = ctx.createBiquadFilter(),
-      low = ctx.createBiquadFilter(),
-      mid = ctx.createBiquadFilter(),
-      high = ctx.createBiquadFilter();
-    hp.type = 'highpass';
-    hp.Q.value = -3;
-    low.type = 'lowshelf';
-    low.frequency.value = 180;
-    mid.type = 'peaking';
-    high.type = 'highshelf';
-    high.frequency.value = 8500;
+      eq = equalizer(ctx);
     const comp = worklet(ctx, 'studio-compressor'),
       pan = ctx.createStereoPanner(),
       gate = ctx.createGain(),
@@ -85,15 +76,8 @@ function mixGraph(ctx: BaseAudioContext, p: Session, at: number, from: number) {
       depth = ctx.createGain();
     lfo.connect(depth).connect(pan.pan);
     lfo.start(at);
-    input
-      .connect(clean)
-      .connect(hp)
-      .connect(low)
-      .connect(mid)
-      .connect(high)
-      .connect(comp)
-      .connect(pan)
-      .connect(gate);
+    input.connect(clean).connect(eq.input);
+    eq.output.connect(comp).connect(pan).connect(gate);
     if (i === 0) gate.connect(key);
     else key.connect(duck, 0, 1);
     gate.connect(duck).connect(automation).connect(fader).connect(meter);
@@ -107,13 +91,7 @@ function mixGraph(ctx: BaseAudioContext, p: Session, at: number, from: number) {
         on = !m.bypass;
       clean.parameters.get('gate')!.value = on ? v.gate : 0;
       clean.parameters.get('deEss')!.value = on ? v.deEss : 0;
-      const eq = on && m.eq;
-      hp.frequency.value = eq ? v.hp : 0;
-      low.gain.value = eq ? v.low : 0;
-      mid.frequency.value = v.freq;
-      mid.Q.value = v.q;
-      mid.gain.value = eq ? v.mid : 0;
-      high.gain.value = eq ? v.high : 0;
+      eq.sync(m);
       comp.parameters.get('threshold')!.value = v.threshold;
       comp.parameters.get('ratio')!.value = on && m.comp ? v.ratio : 1;
       comp.parameters.get('attack')!.value = v.attack / 1000;

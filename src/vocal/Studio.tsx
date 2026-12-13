@@ -68,6 +68,8 @@ import { StudioAccountCenter } from '../components/shared/StudioAccountCenter';
 import { PrivateSamplePacks } from '../components/shared/PrivateSamplePacks';
 import { dawAudioEngine } from '../audio/DawAudioEngine';
 import { Recording, LegacyPanel, LivePanel, Macro, Meter, Range, time, tint, Wave } from './Controls';
+import { WaveEditor } from './WaveEditor';
+import { editRegion } from './regions';
 import './vocal.css';
 
 function download(blob: Blob, name: string, extension = '.wav') {
@@ -91,6 +93,7 @@ export default function Studio({ produce }: { produce: () => void }) {
     [zoom, setZoom] = useState(48),
     [input, device] = useState(''),
     [devices, inputs] = useState<MediaDeviceInfo[]>([]);
+  const [editing, showEditor] = useState(false);
   const [checking, check] = useState(false);
   const [monitor, listen] = useState(false),
     [count, leadIn] = useState(false),
@@ -136,6 +139,16 @@ export default function Studio({ produce }: { produce: () => void }) {
     const next = a.current.pop();
     if (next) {
       b.current.push(p);
+      if (!next.clips.some((x) => x.track === t.id && x.id === cid)) {
+        const track = next.tracks.find((a) => a.id === t.id) ?? next.tracks[0];
+        const candidates = next.clips.filter((x) => x.track === track.id);
+        const focus =
+          candidates.find((x) => !x.muted && x.start <= cursor && x.start + x.length > cursor) ??
+          candidates.find((x) => !x.muted) ??
+          candidates[0];
+        select(track.id);
+        pick(focus?.id ?? '');
+      }
       current.current = next;
       set(next);
       last.current = 0;
@@ -184,7 +197,7 @@ export default function Studio({ produce }: { produce: () => void }) {
     current.current = next;
     set(next);
     select(next.tracks[0].id);
-    pick(next.clips[0]?.id ?? '');
+    pick(next.clips.find((a) => a.track === next.tracks[0].id && !a.muted)?.id ?? '');
     seek(0);
     message(next.clips.some((a) => !lib.has(a.asset)) ? 'Missing audio · select a clip to relink' : 'Ready');
     dialog.current?.close();
@@ -471,9 +484,13 @@ export default function Studio({ produce }: { produce: () => void }) {
       ...p,
       tracks: p.tracks.map((x) => (x === t ? { ...t, mix: { ...m, bypass: !m.bypass } } : x)),
     };
-    if (running) await audio.stop();
-    change(next);
-    if (running) await play(false, cursor, next);
+    if (running && m.legacy) {
+      // The offline rack changes the source itself. Live inserts are switched on the existing graph.
+      if (mode === 'record') return;
+      await audio.stop();
+      change(next);
+      await play(false, cursor, next);
+    } else change(next);
   }
   function locate(x: number) {
     const step = snap ? seconds / 16 : 0.001;
@@ -502,6 +519,7 @@ export default function Studio({ produce }: { produce: () => void }) {
       }
       const el = e.target as HTMLInputElement;
       if (el.type !== 'range' && ['SELECT', 'INPUT', 'TEXTAREA'].includes(el.tagName)) return;
+      if (e.repeat && ['Space', 'KeyR'].includes(e.code)) return;
       if (e.code === 'Space') {
         e.preventDefault();
         running ? void stop() : void play();
@@ -717,6 +735,13 @@ export default function Studio({ produce }: { produce: () => void }) {
                 if (f) void run(() => load(f, t, cursor, relink.current));
               }}
             />
+            <button
+              disabled={locked || running || !src}
+              title="Waveform editor"
+              onClick={() => showEditor(true)}
+            >
+              <AudioWaveform size={15} /> Edit
+            </button>
             <button disabled={locked || running || !c} title="Split at cursor · S" onClick={split}>
               <Scissors size={15} />
             </button>
@@ -860,7 +885,10 @@ export default function Studio({ produce }: { produce: () => void }) {
                                   );
                               }
                             }}
-                            onDoubleClick={() => panel('Clip')}
+                            onDoubleClick={() => {
+                              panel('Clip');
+                              if (asset && !running && !locked) showEditor(true);
+                            }}
                           >
                             <b>{asset ? b.name : 'Missing · ' + b.name}</b>
                             {asset && <Wave b={asset} c={b} w={b.length * zoom} color={a.color} />}
@@ -984,7 +1012,7 @@ export default function Studio({ produce }: { produce: () => void }) {
               <button
                 aria-pressed={m.bypass}
                 title="A · dry / B · processed"
-                disabled={locked}
+                disabled={mode === 'busy' || (mode === 'record' && m.legacy)}
                 onClick={() => void toggleAB()}
               >
                 {m.bypass ? 'A · Dry' : 'B · Mix'}
@@ -994,7 +1022,7 @@ export default function Studio({ produce }: { produce: () => void }) {
               <Sparkles size={16} />
               <select
                 aria-label="Mix preset"
-                disabled={locked || running}
+                disabled={mode === 'busy' || (running && m.legacy)}
                 value={m.style}
                 onChange={(e) => {
                   const key = e.target.value;
@@ -1003,10 +1031,12 @@ export default function Studio({ produce }: { produce: () => void }) {
                 }}
               >
                 {Object.keys(styles).map((key) => (
-                  <option key={key}>{key}</option>
+                  <option key={key} disabled={running && key === 'JD Legacy Vocal'}>
+                    {key}
+                  </option>
                 ))}
                 {saved.map((a, i) => (
-                  <option key={a.name} value={'@' + i}>
+                  <option key={a.name} value={'@' + i} disabled={running && a.mix.legacy}>
                     ★ {a.name}
                   </option>
                 ))}
@@ -1035,7 +1065,14 @@ export default function Studio({ produce }: { produce: () => void }) {
             ))}
           </nav>
           <div className="v-inspector">
-            {tab === 'Live FX' && <LivePanel t={t} lead={t === p.tracks[0]} apply={mix} />}
+            {tab === 'Live FX' && (
+              <LivePanel
+                t={t}
+                lead={t === p.tracks[0]}
+                apply={mix}
+                meter={audio.graph?.strips[p.tracks.indexOf(t)]?.meter}
+              />
+            )}
             {tab === 'Legacy' && (
               <fieldset disabled={running || locked}>
                 <LegacyPanel mix={m} apply={mix} />
@@ -1081,6 +1118,10 @@ export default function Studio({ produce }: { produce: () => void }) {
                       </div>
                       {src && (
                         <>
+                          <button onClick={() => showEditor(true)}>
+                            <AudioWaveform size={14} />
+                            Edit waveform
+                          </button>
                           <Wave b={src} c={c} w={600} color={t.color} />
                           <p>
                             {src.numberOfChannels === 1 ? 'Mono' : 'Stereo'} · {src.sampleRate} Hz ·{' '}
@@ -1092,11 +1133,11 @@ export default function Studio({ produce }: { produce: () => void }) {
                                 key={key}
                                 param={[
                                   ['Start s', 'In s', 'Length s', 'Fade in', 'Fade out', 'Trim dB'][i],
-                                  0,
-                                  key === 'trim' ? -36 : key === 'length' ? 0.01 : 0,
+                                  key === 'length' ? src.duration - c.offset : 0,
+                                  key === 'trim' ? -36 : key === 'length' ? 0.001 : 0,
                                   [
                                     Math.min(1199, Math.max(end(p) + 30, 60)),
-                                    src.duration - 0.01,
+                                    src.duration - 0.001,
                                     src.duration - c.offset,
                                     c.length,
                                     c.length,
@@ -1249,6 +1290,25 @@ export default function Studio({ produce }: { produce: () => void }) {
         <span>48 kHz · Stereo</span>
         <span>Vocal Studio 2</span>
       </footer>
+      {editing && c && src && (
+        <WaveEditor
+          clip={c}
+          p={p}
+          track={t}
+          audio={audio}
+          source={src}
+          onClose={() => showEditor(false)}
+          apply={(span, action, gain) => {
+            const { clips, part } = editRegion(p, c, span, action, gain);
+            change({ ...p, clips });
+            pick(part.id);
+            seek(part.start);
+            panel('Clip');
+            showEditor(false);
+            message('Selection · ' + time(part.length) + ' · ' + action + ' · Ctrl Z to undo');
+          }}
+        />
+      )}
       <dialog ref={dialog} className="v-files">
         <div className="v-row">
           <h3 className="v-grow">Vocal sessions</h3>

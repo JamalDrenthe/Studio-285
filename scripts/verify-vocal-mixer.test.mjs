@@ -87,6 +87,18 @@ test(
         lead.mix.eq = true;
         lead.mix.live.hp = 300;
         const hp = await render();
+        const { equalizer } = await import('/src/vocal/equalizer.ts');
+        const curve = equalizer(new OfflineAudioContext(1, 128, 48000));
+        curve.sync(lead.mix);
+        const hpDb = curve.response(new Float32Array([200]))[0];
+        lead.mix.live.hp = 60;
+        lead.mix.live.mid = 4;
+        lead.mix.live.freq = 200;
+        lead.mix.live.low = -2;
+        lead.mix.live.high = 3;
+        const bell = await render();
+        curve.sync(lead.mix);
+        const bellDb = curve.response(new Float32Array([200]))[0];
         lead.mix.eq = false;
         lead.mix.live.threshold = -30;
         lead.mix.live.ratio = 6;
@@ -116,6 +128,9 @@ test(
           gate,
           lfo,
           hp,
+          hpDb,
+          bell,
+          bellDb,
           comp,
           automation,
           bus,
@@ -129,6 +144,9 @@ test(
       const { normal, duck, ess, gate, lfo, hp, comp, automation, bus, direct, limit, post, pre, returned } =
         measurements;
       console.log(measurements);
+      const { hpDb, bell, bellDb } = measurements;
+      assert.ok(Math.abs(20 * Math.log10(hp.l / normal.l) - hpDb) < 0.1);
+      assert.ok(Math.abs(20 * Math.log10(bell.l / normal.l) - bellDb) < 0.1);
       assert.ok(normal.r > 1000 && normal.l > 1000);
       assert.ok(duck.r < normal.r * 0.45 && Math.abs(duck.l - normal.l) < 1);
       assert.ok(ess.r < normal.r * 0.94 && gate.r < normal.r * 0.5);
