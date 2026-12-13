@@ -1,5 +1,6 @@
 import React from 'react';
 import { Radio } from 'lucide-react';
+import { SamplePitchTool } from './SamplePitchTool';
 import { DAW_BRAND } from '../../config/brand';
 import { useDawStore } from '../../store/useDawStore';
 
@@ -27,6 +28,7 @@ export const BottomStatusBar: React.FC = () => {
         <span>3D Spatial Soundfield</span>
       </div>
       <div className="flex items-center gap-3 shrink-0">
+        <SamplePitchTool />
         <button
           type="button"
           onClick={() => setActiveModal('mcpInspector')}
