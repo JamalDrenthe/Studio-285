@@ -37,7 +37,7 @@ const handle=createStudioAudioHandler(async()=>jwks.publicKey);
 test('Pages includes collection and object routes with no owner/UID parameters',async()=>{
  assert.equal(onRequest,objectEntry);
  const routes=JSON.parse(await (await import('node:fs/promises')).readFile(new URL('../public/_routes.json',import.meta.url)));
- assert.deepEqual(routes.include,['/api/studio/admin','/api/studio/audio','/api/studio/audio/*']);
+ assert.deepEqual(routes.include,['/api/studio/admin','/api/studio/audio','/api/studio/audio/*','/api/studio/samples']);
  assert.equal((await onRequest({request:request(null),env:env()})).status,401);
 });
 test('anonymous and unapproved Google identities never access the bucket',async()=>{

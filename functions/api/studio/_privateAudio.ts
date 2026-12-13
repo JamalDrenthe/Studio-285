@@ -51,32 +51,37 @@ function audioSignature(body:Uint8Array, type:Format) {
   return body.length>=44 && text(0,4)==='RIFF' && text(8,12)==='WAVE';
 }
 
+export async function verifiedStudioOwner(request:Request,jwks:JWTVerifyGetKey=keys,admits=(email:string|undefined)=>email==='info@jamaldrenthe.com'):Promise<string|Response> {
+  const bearer=/^Bearer ([A-Za-z0-9._-]{1,8192})$/.exec(request.headers.get('Authorization') ?? '');
+  if (!bearer) return reply(401,{error:'sign-in-required'});
+  try {
+    const {payload}=await jwtVerify(bearer[1],jwks,{issuer:'https://securetoken.google.com/'+project,audience:project,
+      algorithms:['RS256'],requiredClaims:['iss','aud','sub','exp','iat','auth_time']});
+    const now=Math.floor(Date.now()/1000);
+    if (payload.aud!==project || !payload.sub || payload.sub.length>128 ||
+        typeof payload.iat!=='number'||payload.iat>now||
+        typeof payload.auth_time!=='number'||payload.auth_time<=0||payload.auth_time>payload.iat) return reply(401,{error:'invalid-session'});
+    const provider=(payload.firebase as {sign_in_provider?:unknown}|undefined)?.sign_in_provider;
+    if (provider!=='google.com'||payload.email_verified!==true||!admits(typeof payload.email==='string'?payload.email:undefined)) {
+      return reply(403,{error:'private-pilot'});
+    }
+    return payload.sub;
+  } catch (error) {
+    const code=error && typeof error==='object' && 'code' in error ? error.code : null;
+    if (code==='ERR_JWKS_TIMEOUT'||code==='ERR_JOSE_GENERIC'||error instanceof TypeError) return reply(503,{error:'verification-unavailable'});
+    return reply(401,{error:'invalid-session'});
+  }
+}
+
 export function createStudioAudioHandler(jwks:JWTVerifyGetKey=keys, admits=(email:string|undefined)=>email==='info@jamaldrenthe.com') {
   return async (request:Request,env:AudioEnv):Promise<Response> => {
     const url=new URL(request.url);
     const id=url.pathname===prefix ? '' : url.pathname.startsWith(prefix+'/') ? url.pathname.slice(prefix.length+1) : '/';
     if (id && !objectId.test(id)) return reply(404,{error:'not-found'});
     if (id ? !['GET','DELETE'].includes(request.method) : !['GET','POST'].includes(request.method)) return reply(405,{error:'method-not-allowed'});
-    const bearer=/^Bearer ([A-Za-z0-9._-]{1,8192})$/.exec(request.headers.get('Authorization') ?? '');
-    if (!bearer) return reply(401,{error:'sign-in-required'});
-    let uid:string;
-    try {
-      const {payload}=await jwtVerify(bearer[1],jwks,{issuer:'https://securetoken.google.com/'+project,audience:project,
-        algorithms:['RS256'],requiredClaims:['iss','aud','sub','exp','iat','auth_time']});
-      const now=Math.floor(Date.now()/1000);
-      if (payload.aud!==project || !payload.sub || payload.sub.length>128 ||
-          typeof payload.iat!=='number'||payload.iat>now||
-          typeof payload.auth_time!=='number'||payload.auth_time<=0||payload.auth_time>payload.iat) return reply(401,{error:'invalid-session'});
-      const provider=(payload.firebase as {sign_in_provider?:unknown}|undefined)?.sign_in_provider;
-      if (provider!=='google.com'||payload.email_verified!==true||!admits(typeof payload.email==='string'?payload.email:undefined)) {
-        return reply(403,{error:'private-pilot'});
-      }
-      uid=payload.sub;
-    } catch (error) {
-      const code=error && typeof error==='object' && 'code' in error ? error.code : null;
-      if (code==='ERR_JWKS_TIMEOUT'||code==='ERR_JOSE_GENERIC'||error instanceof TypeError) return reply(503,{error:'verification-unavailable'});
-      return reply(401,{error:'invalid-session'});
-    }
+    const session=await verifiedStudioOwner(request,jwks,admits);
+    if(typeof session!=='string') return session;
+    const uid=session;
 
     const bucket=env.STUDIO_AUDIO;
     if (env.STUDIO_AUDIO_ENABLED!=='true'||!bucket) return reply(503,{error:'cloud-disabled'});
