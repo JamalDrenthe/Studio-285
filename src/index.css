@@ -92,3 +92,85 @@ body,
     transition-duration: 0.01ms !important;
   }
 }
+
+.jd-brand-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  background: transparent;
+}
+
+.jd-brand-mark img {
+  width: auto;
+  height: 24px;
+  max-width: none;
+  object-fit: contain;
+}
+
+.jd-brand-mark .jd-brand-mark-on-light,
+[data-brand-surface="light"] .jd-brand-mark .jd-brand-mark-on-dark {
+  display: none;
+}
+
+[data-brand-surface="light"] .jd-brand-mark .jd-brand-mark-on-light {
+  display: block;
+}
+
+/* Calm Quail by MuhammadHasann (Uiverse). Adapted for the Channel Rack. */
+.jd-playlist-send {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  min-height: 32px;
+  padding: 0.25rem 0.65rem;
+  background: linear-gradient(160deg, #1d4b44, #14332f);
+  border: 1px solid #70dbbd88;
+  border-radius: 0.6rem;
+  color: #e2fff7;
+  font-weight: 650;
+  white-space: nowrap;
+  box-shadow: inset 0 1px 0 #c6ffef30, 0 2px 6px #0004;
+  cursor: pointer;
+  transition: background-color 160ms ease, transform 160ms ease;
+}
+
+.jd-playlist-send::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border: 1px solid #7af9d0;
+  border-radius: inherit;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.jd-playlist-send:focus-visible {
+  outline: 2px solid #acffe7;
+  outline-offset: 3px;
+}
+
+.jd-playlist-send:active {
+  transform: scale(0.97);
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .jd-playlist-send:hover::after {
+    animation: jd-send-radar 500ms ease-out;
+  }
+}
+
+@keyframes jd-send-radar {
+  from { opacity: 0.7; transform: scale(1); }
+  to { opacity: 0; transform: scale(1.13, 1.24); }
+}
+
+@media (pointer: coarse) {
+  .jd-playlist-send { min-height: 44px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .jd-playlist-send { transition: none; }
+  .jd-playlist-send:active { transform: none; }
+}

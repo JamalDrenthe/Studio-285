@@ -11,7 +11,6 @@ import {
   Mic,
   Piano,
   Sliders,
-  Sparkles,
   Wind,
   Zap,
 } from 'lucide-react';
@@ -239,7 +238,6 @@ export const MixerView: React.FC = () => {
               }}
               className="px-2.5 py-1 rounded bg-gradient-to-r from-cyan-500/25 to-violet-500/25 border border-cyan-400/60 text-[10px] font-bold text-cyan-200 flex items-center gap-1.5 hover:brightness-110 cursor-pointer"
             >
-              <Sparkles className="w-3 h-3" />
               AI MIX CO PILOT
             </button>
             <span className="px-2 py-1 rounded bg-[#0c111b] border border-white/10 text-[10px] text-slate-300">

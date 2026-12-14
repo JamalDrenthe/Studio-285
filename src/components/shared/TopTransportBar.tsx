@@ -1,3 +1,4 @@
+import { JdBrandMark } from './JdBrandMark';
 import React, { useEffect, useRef } from 'react';
 import {
   Activity,
@@ -13,7 +14,6 @@ import {
   Radio,
   Repeat,
   Sliders,
-  Sparkles,
   Square,
   Waypoints,
 } from 'lucide-react';
@@ -253,28 +253,7 @@ export const TopTransportBar: React.FC<{vocal:()=>void}> = ({vocal}) => {
       <div className="flex items-stretch gap-1.5 h-[72px]">
         {/* Left Brand Block */}
         <div className="daw-panel rounded-lg px-2 py-1.5 flex items-center gap-2 w-[324px] shrink-0">
-          <div className="shrink-0 relative flex items-center justify-center w-9 h-11">
-            <svg viewBox="0 0 40 48" className="w-9 h-11">
-              <defs>
-                <linearGradient id="flFruit" x1="0" y1="0" x2="1" y2="1">
-                  <stop offset="0%" stopColor="#ff6b2b" />
-                  <stop offset="45%" stopColor="#f5b027" />
-                  <stop offset="78%" stopColor="#f038a8" />
-                  <stop offset="100%" stopColor="#9b51ff" />
-                </linearGradient>
-                <linearGradient id="flLeaf" x1="0" y1="0" x2="1" y2="1">
-                  <stop offset="0%" stopColor="#52ff5a" />
-                  <stop offset="100%" stopColor="#18d8f0" />
-                </linearGradient>
-              </defs>
-              <path d="M18 4 C22 2 28 5 29 9 C24 10 20 8 18 4 Z" fill="url(#flLeaf)" />
-              <path
-                d="M19 10 C11 11 7 19 8 29 C9 38 14 45 20 45 C27 45 33 36 33 25 C33 15 27 10 19 10 Z"
-                fill="url(#flFruit)"
-              />
-              <ellipse cx="16" cy="21" rx="3.2" ry="7" fill="rgba(255,255,255,0.28)" transform="rotate(-14 16 21)" />
-            </svg>
-          </div>
+          <JdBrandMark />
           <div className="min-w-0 flex-1 flex flex-col justify-between h-full">
             <div className="flex items-baseline justify-between gap-1">
               <span className="text-[15px] font-bold tracking-wide text-slate-100 leading-none whitespace-nowrap">
@@ -454,7 +433,6 @@ export const TopTransportBar: React.FC<{vocal:()=>void}> = ({vocal}) => {
               />
             </div>
             <div className="text-[8px] font-semibold text-emerald-400 tracking-tight flex items-center gap-0.5 leading-none whitespace-nowrap">
-              <Sparkles className="w-2.5 h-2.5 shrink-0" />
               AI CO PILOT: ACTIVE
             </div>
           </button>

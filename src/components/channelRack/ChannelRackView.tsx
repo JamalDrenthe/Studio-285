@@ -9,7 +9,6 @@ import {
   Piano,
   Plus,
   Send,
-  Sparkles,
   Volume2,
   VolumeX,
   Zap,
@@ -201,7 +200,6 @@ export const ChannelRackView: React.FC = () => {
                   : 'bg-[#0c111b] text-slate-400 border-white/10'
               }`}
             >
-              <Sparkles className="w-3 h-3" />
               AI Groove
             </button>
           </div>
@@ -247,7 +245,7 @@ export const ChannelRackView: React.FC = () => {
             <button type="submit" className="flex items-center gap-1 rounded border border-cyan-400/40 px-2 py-1 text-cyan-200 hover:bg-cyan-500/20">
               <Plus className="h-3 w-3" /> Save pattern
             </button>
-            <button type="button" className="flex items-center gap-1 rounded border border-emerald-400/40 bg-emerald-400/10 px-2 py-1 text-emerald-100 hover:bg-emerald-400/25"
+            <button type="button" className="jd-playlist-send"
               aria-label="Send to Playlist" title="Place the current rack pattern at the playhead or the next free slot"
               onClick={() => {
                 const state = useDawStore.getState();

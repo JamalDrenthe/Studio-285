@@ -10,7 +10,6 @@ import {
   Plus,
   Radio,
   RefreshCw,
-  Sparkles,
   Terminal,
   Waypoints,
   X,
@@ -230,7 +229,7 @@ export const AiCommandModal: React.FC = () => {
             ) : activeModal === 'spatial3d' ? (
               <Globe className="w-4 h-4 text-violet-400" />
             ) : (
-              <Sparkles className="w-4 h-4 text-cyan-400" />
+              null
             )}
             <h2 className="text-xs font-bold tracking-wider uppercase text-slate-100">
               {activeModal === 'timeWarp'
@@ -483,7 +482,6 @@ export const AiCommandModal: React.FC = () => {
                       onClick={() => void handleGenerateLyria()}
                       className="px-4 py-2 rounded-md bg-gradient-to-r from-cyan-500 to-violet-600 text-xs font-bold text-white hover:brightness-110 disabled:opacity-50 cursor-pointer flex items-center gap-1.5"
                     >
-                      <Sparkles className="w-3.5 h-3.5" />
                       {aiJob.status === 'running' ? 'Generating...' : 'Generate via Lyria 3'}
                     </button>
                   </div>

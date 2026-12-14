@@ -7,7 +7,6 @@ import {
   Pencil,
   Piano,
   Scissors,
-  Sparkles,
   Unlock,
   VolumeX,
 } from 'lucide-react';
@@ -442,7 +441,6 @@ export const PianoRollView: React.FC = () => {
           {/* Right Sidebar: AI MELODY CO PILOT v50 */}
           <aside className="w-[244px] shrink-0 bg-[#101624] border-l border-white/10 p-2.5 flex flex-col gap-2.5 overflow-y-auto">
             <div className="flex items-center gap-1.5 text-[11px] font-bold tracking-wider text-slate-100 border-b border-white/10 pb-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
               <span>AI MELODY CO PILOT v50</span>
             </div>
 

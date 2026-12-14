@@ -16,7 +16,6 @@ import {
   Plus,
   Scissors,
   Sliders,
-  Sparkles,
   Volume2,
   VolumeX,
   Wind,
@@ -358,7 +357,7 @@ export const PlaylistView: React.FC = () => {
                       : cat === 'Automation'
                         ? Sliders
                         : cat === 'AI Generative Stems'
-                          ? Sparkles
+                          ? Cpu
                           : cat === 'Spliced' ? Disc3 : Globe;
                 return (
                   <button
