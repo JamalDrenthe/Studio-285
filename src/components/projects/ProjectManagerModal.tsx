@@ -277,7 +277,7 @@ export const ProjectManagerModal: React.FC = () => {
                 } catch (error) {
                   setFeedback({kind:'error',text:error instanceof Error ? error.message : 'Could not open private starter.'});
                 } finally { setLoadingStarter(false); }
-              }}>{loadingStarter ? 'Privésporen laden…' : 'Open Low Light 92 Editable'}</button>
+              }}>{loadingStarter ? 'Privésporen laden…' : 'Open Low Light 92'}</button>
             <span className="text-[10px] font-mono-tabular text-slate-400">
               {savedProjects.length} saved in this browser
             </span>

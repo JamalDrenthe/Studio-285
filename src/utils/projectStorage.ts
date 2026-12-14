@@ -201,6 +201,7 @@ export function saveProjectToLibrary(
     snapshot: DawProjectSnapshot;
     saveAsNew?: boolean;
     nowIso?: string;
+    archiveIntoProjectIds?: string[];
   },
   storage?: StorageLike
 ): SaveProjectResult {
@@ -257,6 +258,15 @@ export function saveProjectToLibrary(
       snapshot: cloned,
     };
     nextProjects = [record, ...library.projects];
+  }
+
+  const archiveIds = new Set(options.archiveIntoProjectIds ?? []);
+  archiveIds.delete(record.id);
+  if (archiveIds.size) {
+    const sources = library.projects.filter(p => archiveIds.has(p.id));
+    record = {...record,sourceArchives:[...(record.sourceArchives ?? []),
+      ...sources.map(p => ({id:p.id,name:p.name,snapshot:cloneSnapshot(p.snapshot)}))]};
+    nextProjects = nextProjects.filter(p => !archiveIds.has(p.id)).map(p => p.id === record.id ? record : p);
   }
 
   const nextLibrary: ProjectLibraryState = {

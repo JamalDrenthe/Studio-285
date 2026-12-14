@@ -9,6 +9,7 @@ import type {
   EqBand,
   McpLogEntry,
   MixerChannel,
+  LowLightSource,
   PianoRollNote,
   PlaylistClip,
   PlaylistTrack,
@@ -103,6 +104,7 @@ interface DawState {
   stepPatterns: StepPattern[];
   samplePlaybackWarning: string | null;
   legacyRackInSong: boolean;
+  lowLightSource?: LowLightSource;
   selectedStepRowId: string;
   stepFilterCategory: 'all' | 'drums' | 'synths' | 'audio';
   aiGrooveAssistant: boolean;
@@ -263,6 +265,7 @@ export const useDawStore = create<DawState>((set, get) => ({
   stepPatterns: [],
   samplePlaybackWarning: null,
   legacyRackInSong: false,
+  lowLightSource: undefined,
   selectedStepRowId: 'row_kick',
   stepFilterCategory: 'all',
   aiGrooveAssistant: true,
@@ -750,6 +753,7 @@ export const useDawStore = create<DawState>((set, get) => ({
         stepRows: snap.stepRows,
         stepPatterns: snap.stepPatterns ?? [],
         legacyRackInSong: snap.legacyRackInSong ?? true,
+        lowLightSource: snap.lowLightSource,
         selectedStepRowId: snap.selectedStepRowId,
         pianoRollNotes: snap.pianoRollNotes,
         pianoRollScaleLock: snap.pianoRollScaleLock,
@@ -792,6 +796,7 @@ export const useDawStore = create<DawState>((set, get) => ({
       stepRows: s.stepRows,
       stepPatterns: s.stepPatterns,
       legacyRackInSong: s.legacyRackInSong,
+      lowLightSource: s.lowLightSource,
       selectedStepRowId: s.selectedStepRowId,
       pianoRollNotes: s.pianoRollNotes,
       pianoRollScaleLock: s.pianoRollScaleLock,
@@ -867,6 +872,7 @@ export const useDawStore = create<DawState>((set, get) => ({
       stepRows: snap.stepRows,
       stepPatterns: snap.stepPatterns ?? [],
       legacyRackInSong: snap.legacyRackInSong ?? true,
+      lowLightSource: snap.lowLightSource,
       selectedStepRowId: snap.selectedStepRowId,
       pianoRollNotes: snap.pianoRollNotes,
       pianoRollScaleLock: snap.pianoRollScaleLock,
@@ -975,6 +981,7 @@ export const useDawStore = create<DawState>((set, get) => ({
       stepRows: blank.stepRows,
       stepPatterns: blank.stepPatterns ?? [],
       legacyRackInSong: blank.legacyRackInSong ?? true,
+      lowLightSource: blank.lowLightSource,
       selectedStepRowId: blank.selectedStepRowId,
       pianoRollNotes: blank.pianoRollNotes,
       pianoRollScaleLock: blank.pianoRollScaleLock,
@@ -1019,6 +1026,7 @@ export const useDawStore = create<DawState>((set, get) => ({
       stepRows: demo.stepRows,
       stepPatterns: demo.stepPatterns ?? [],
       legacyRackInSong: demo.legacyRackInSong ?? true,
+      lowLightSource: demo.lowLightSource,
       selectedStepRowId: demo.selectedStepRowId,
       pianoRollNotes: demo.pianoRollNotes,
       pianoRollScaleLock: demo.pianoRollScaleLock,

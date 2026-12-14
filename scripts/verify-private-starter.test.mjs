@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { createServer } from 'vite';
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 
-test('private starter loads four editable tracks, leaves guest demo and saved work intact', {timeout: 100000}, async () => {
+test('private starter loads four editable tracks, leaves guest demo and saved work intact', {timeout: 120000}, async () => {
   const server = await createServer({server:{host:'127.0.0.1',port:0,hmr:false},plugins:[{
     name:'private-starter-test-fixture',
     enforce:'pre',
@@ -60,29 +60,58 @@ test('private starter loads four editable tracks, leaves guest demo and saved wo
     assert.equal(await owner.locator('.v-clip').count(),4);
     assert.equal(await owner.getByRole('spinbutton',{name:'BPM'}).inputValue(),'92');
     await owner.getByRole('button',{name:'Production',exact:true}).click();
-    await owner.getByText('Percussion',{exact:true}).first().waitFor({timeout:15000});
-    const result=await owner.evaluate(async()=>{
+    await owner.getByRole('group',{name:'Low Light weergave'}).waitFor({timeout:15000});
+    assert.equal(await owner.locator('[data-playlist-clip^="low-light-original"]').count(),4);
+    assert.equal(await owner.locator('[data-playlist-clip^="low-light-native-drums"]').count(),8);
+    assert.equal(await owner.locator('[data-playlist-clip^="low-light-native-keys"]').count(),4);
+    const audio = async () => owner.evaluate(async()=>{
       const {useDawStore}=await import('/src/store/useDawStore.ts');
+      const {dawAudioEngine,lowLightClipInSource}=await import('/src/audio/DawAudioEngine.ts');
       const s=useDawStore.getState();
-      const {dawAudioEngine}=await import('/src/audio/DawAudioEngine.ts');
+      const names=s.playlistClips.filter(c=>lowLightClipInSource(c,s.lowLightSource)).map(c=>c.name);
       const wav=await dawAudioEngine.exportArrangementWav();
       const samples=new Int16Array(await wav.slice(44).arrayBuffer());
       let peak=0; for(const sample of samples) peak=Math.max(peak,Math.abs(sample));
-      s.createNewBlankProject('Keep my arrangement');
-      return { peak, names:s.playlistClips.map(c=>c.name), bpm:s.bpm, waveform:s.playlistClips.every(c=>c.waveformPeaks.some(n=>n>0)) };
+      return { names, peak, bpm:s.bpm, waveform:s.playlistClips.filter(c=>c.lowLightOriginal).every(c=>c.waveformPeaks.some(n=>n>0)) };
     });
-    assert.ok(result.peak > 100 && result.peak < 32767);
-    assert.deepEqual(result.names,['Drums','Keys','Sub Bass','Percussion']);
-    assert.equal(result.bpm,92);
-    assert.equal(result.waveform,true);
+    const editable = await audio();
+    assert.equal(editable.bpm,92);
+    assert.equal(editable.waveform,true);
+    assert.equal(editable.names.length,12);
+    assert.ok(editable.peak>100 && editable.peak<32767);
+    await owner.getByRole('button',{name:'Originele stems',exact:true}).click();
+    const original = await audio();
+    assert.deepEqual(original.names,['Original · Drums','Original · Keys','Original · Sub Bass','Original · Percussion']);
+    assert.ok(original.peak>100 && original.peak<32767);
+    await owner.getByRole('button',{name:'Bewerkbare versie',exact:true}).click();
+    // Simulate an existing saved copy from the preceding deployment, with a custom note adjustment.
+    const legacyId=await owner.evaluate(async()=>{
+      const {useDawStore}=await import('/src/store/useDawStore.ts');
+      const s=useDawStore.getState();
+      const stems=s.playlistClips.filter(c=>c.lowLightOriginal);
+      useDawStore.setState({
+        playlistClips:stems.map((c,i)=>({...c,id:'low-light-private-'+i,lowLightOriginal:undefined,startBar:i===0?2:1})),
+        lowLightSource:undefined,pianoRollNotes:[],stepPatterns:[],
+      });
+      const oldId=s.saveCurrentProject('Low Light 92',true).project.id;
+      useDawStore.setState({
+        playlistClips:s.playlistClips.filter(c=>!c.lowLightOriginal),stepPatterns:s.stepPatterns,
+        playlistTracks:s.playlistTracks.filter(t=>!t.name.startsWith('Original ·')),
+        lowLightSource:undefined,
+        pianoRollNotes:s.pianoRollNotes.map((n,i)=>i===0?{...n,velocity:.41}:n),
+      });
+      return {id:s.saveCurrentProject('Low Light 92 Editable',true).project.id,oldId};
+    });
     await owner.goto(origin+'/?production');
-    await owner.getByRole('button',{name:/Open Project Manager.*Keep my arrangement/}).waitFor();
+    await owner.getByRole('button',{name:/Open Project Manager.*Low Light 92\.flp/}).waitFor({timeout:15000});
+    await owner.getByRole('group',{name:'Low Light weergave'}).waitFor({timeout:15000});
+    const migrated=await owner.evaluate(async()=>{
+      const {useDawStore}=await import('/src/store/useDawStore.ts');
+      const s=useDawStore.getState();
+      return {id:s.activeProjectId,velocity:s.pianoRollNotes[0].velocity,count:s.savedProjects.length,originalBar:s.playlistClips.find(c=>c.id==='low-light-original-0').startBar,archive:s.savedProjects[0].sourceArchives[0].id};
+    });
+    assert.deepEqual(migrated,{id:legacyId.id,velocity:.41,count:1,originalBar:2,archive:legacyId.oldId});
     assert.equal(requests,8);
-    await owner.getByRole('button',{name:/Open Project Manager.*Keep my arrangement/}).click();
-    await owner.getByRole('button',{name:'Open Low Light 92 Editable',exact:true}).click();
-    await owner.getByRole('button',{name:/Open Project Manager.*Low Light 92 Editable/}).waitFor();
-    assert.equal(await owner.locator('[data-playlist-clip^="low-light-native-drums"]').count(),8);
-    assert.equal(await owner.locator('[data-playlist-clip^="low-light-native-keys"]').count(),4);
     const cutoff=owner.getByRole('slider',{name:'Filter Cutoff point 2',exact:true});
     const oldCutoff=Number(await cutoff.getAttribute('aria-valuenow'));
     await cutoff.focus();
@@ -119,11 +148,11 @@ test('private starter loads four editable tracks, leaves guest demo and saved wo
       useDawStore.setState({pianoRollNotes:notes,playlistTracks:s.playlistTracks});
       s.saveCurrentProject(s.activeProjectName,false);
       return { bar:clip.startBar, linked:s.stepPatterns.some(p=>p.id===clip.patternId), peak, delta,
-        oldSaved:s.savedProjects.some(p=>p.name==='Keep my arrangement')};
+        oldSaved:s.savedProjects.some(p=>p.name==='Low Light 92') && !s.savedProjects.some(p=>p.name==='Low Light 92 Editable')};
     });
     assert.ok(native.linked && native.bar>=17 && native.peak>100 && native.peak<32767 && native.delta>10000 && native.oldSaved);
     await owner.reload();
-    await owner.getByRole('button',{name:/Open Project Manager.*Low Light 92 Editable/}).waitFor();
+    await owner.getByRole('button',{name:/Open Project Manager.*Low Light 92\.flp/}).waitFor();
     await owner.getByText('iPhone Pocket',{exact:true}).waitFor();
     const guest=await browser.newPage();
     await guest.route('**/api/studio/audio/**', route=>{assert.fail('Guest requested private audio: '+route.request().url());});

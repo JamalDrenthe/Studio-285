@@ -25,7 +25,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { PrivateSamplePacks, type SplicedDropTarget } from '../shared/PrivateSamplePacks';
-import { dawAudioEngine } from '../../audio/DawAudioEngine';
+import { dawAudioEngine, lowLightClipInSource } from '../../audio/DawAudioEngine';
 import { PICKER_ITEMS, SECTION_MARKERS } from '../../data/demoProject';
 import { STARTER_ASSET_ID, STARTER_MARKERS, STARTER_TITLE } from '../../data/starterBeat';
 import { useDawStore } from '../../store/useDawStore';
@@ -68,6 +68,7 @@ function TrackIcon({ icon, color }: { icon: string; color: string }) {
 export const PlaylistView: React.FC = () => {
   const tracks = useDawStore((s) => s.playlistTracks);
   const clips = useDawStore((s) => s.playlistClips);
+  const lowLightSource = useDawStore(s => s.lowLightSource);
   const revealId = useDawStore(s => s.playlistRevealClipId);
   useEffect(() => {
     if (!revealId) return;
@@ -75,7 +76,7 @@ export const PlaylistView: React.FC = () => {
       ?.scrollIntoView({block:'nearest',inline:'center'});
     useDawStore.setState({playlistRevealClipId:null});
   }, [revealId]);
-  const hasStarter = clips.some((clip) => clip.audioAssetId === STARTER_ASSET_ID || clip.id.startsWith('low-light-private-') || clip.id.startsWith('low-light-native-'));
+  const hasStarter = clips.some((clip) => clip.audioAssetId === STARTER_ASSET_ID || clip.id.startsWith('low-light-private-') || clip.id.startsWith('low-light-native-') || clip.lowLightOriginal);
   const currentBar = useDawStore((s) => s.currentBar);
   const loopEnabled = useDawStore((s) => s.loopEnabled);
   const loopStartBar = useDawStore((s) => s.loopStartBar);
@@ -312,7 +313,7 @@ export const PlaylistView: React.FC = () => {
         <div className="h-7 px-3 bg-[#151d2e] border-b border-white/10 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2 text-[11px] font-semibold text-slate-200">
             <Layers className="w-3.5 h-3.5 text-cyan-400" />
-            <span>Playlist • Arrangement 1 • Quantum Multiverse Arrangement</span>
+            <span>{lowLightSource ? 'Playlist • Low Light 92' : 'Playlist • Arrangement 1 • Quantum Multiverse Arrangement'}</span>
           </div>
           <div className="flex items-center gap-1.5 text-[10px] font-mono-tabular text-slate-400">
             <button type="button" onClick={handleExport} disabled={exporting}
@@ -326,6 +327,14 @@ export const PlaylistView: React.FC = () => {
           </div>
         </div>
 
+        {lowLightSource && (
+          <div className="shrink-0 flex flex-wrap items-center gap-1.5 border-b border-white/10 bg-[#151d2e] px-2 py-1.5 text-xs" role="group" aria-label="Low Light weergave">
+            <button type="button" aria-pressed={lowLightSource === 'editable'} onClick={() => dawAudioEngine.switchLowLightSource('editable')}
+              className={'min-h-8 rounded px-2 ' + (lowLightSource === 'editable' ? 'bg-teal-300/25 text-teal-100' : 'text-slate-300')}>Bewerkbare versie</button>
+            <button type="button" aria-pressed={lowLightSource === 'original'} onClick={() => dawAudioEngine.switchLowLightSource('original')}
+              className={'min-h-8 rounded px-2 ' + (lowLightSource === 'original' ? 'bg-teal-300/25 text-teal-100' : 'text-slate-300')}>Originele stems</button>
+          </div>
+        )}
         {exportMessage && <p role="status" className="shrink-0 px-3 py-1 text-[10px] text-slate-200">{exportMessage}</p>}
 
         {/* Main Split: Picker Panel + Arrangement Canvas */}
@@ -641,7 +650,7 @@ export const PlaylistView: React.FC = () => {
                                 boxShadow: clip.muted ? 'none' : `inset 0 0 12px ${clip.color}30`,
                               }}
                               className={`absolute rounded-[4px] border overflow-hidden cursor-grab active:cursor-grabbing select-none ${
-                                clip.muted ? 'opacity-40 grayscale' : ''
+                                (clip.muted || !lowLightClipInSource(clip,lowLightSource)) ? 'opacity-40 grayscale' : ''
                               }`}
                             >
                               <div

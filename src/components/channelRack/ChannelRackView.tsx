@@ -252,7 +252,10 @@ export const ChannelRackView: React.FC = () => {
               onClick={() => {
                 const state = useDawStore.getState();
                 const result = sendRackToPlaylist(patternName);
-                if (!result.error && state.isPlaying) dawAudioEngine.stop();
+                if (!result.error) {
+                  if (state.isPlaying) dawAudioEngine.stop();
+                  if (state.lowLightSource === 'original') dawAudioEngine.switchLowLightSource('editable');
+                }
                 setPatternMessage(result.error ?? 'Placed at bar ' + result.bar + '.');
               }}>
               <Send className="h-3 w-3" /> Naar Playlist

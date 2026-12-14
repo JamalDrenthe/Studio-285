@@ -1,14 +1,23 @@
 import { dawAudioEngine } from '../audio/DawAudioEngine';
-import { STARTER_BARS, STARTER_BPM } from '../data/starterBeat';
+import { STARTER_BARS, STARTER_BPM, STARTER_TITLE } from '../data/starterBeat';
 import { studioAudioToken, watchStudioAccount } from '../firebase/studioCloud';
 import { useDawStore } from '../store/useDawStore';
-import type { DawProjectSnapshot, PianoRollNote, PlaylistTrack, StepPattern, StepSequencerRow } from '../types/daw';
+import type { DawProjectSnapshot, PianoRollNote, PlaylistClip, PlaylistTrack, StepPattern, StepSequencerRow } from '../types/daw';
 import { createDemoArrangementSnapshot, saveProjectToLibrary } from '../utils/projectStorage';
 import { copyStepRows } from '../utils/stepPatterns';
 import { canLoadPrivateStarter, getPrivateStarter } from './privateStarter';
 import { floatWav } from './storage';
 
-export const EDITABLE_LOW_LIGHT = 'Low Light 92 Editable';
+export const EDITABLE_LOW_LIGHT = STARTER_TITLE;
+export const isOldOriginal = (name: string, snapshot: Pick<DawProjectSnapshot,'playlistClips'|'pianoRollNotes'|'stepPatterns'>) =>
+  name === STARTER_TITLE && snapshot.playlistClips.length === 4 &&
+  [0,1,2,3].every(i => snapshot.playlistClips.some(c => c.id === 'low-light-private-' + i && c.type === 'audio')) &&
+  !snapshot.pianoRollNotes.length && !snapshot.stepPatterns?.length;
+
+export const isOldEditable = (name: string, snapshot: Pick<DawProjectSnapshot,'playlistClips'|'stepPatterns'>) =>
+  (name === 'Low Light 92 Editable' || name === STARTER_TITLE) &&
+  (snapshot.playlistClips.some(c => c.id.startsWith('low-light-native-')) ||
+   Boolean(snapshot.stepPatterns?.some(p => p.id.startsWith('low-light-rack-v2-'))));
 
 const kit = [
   { id: 'kick', name: 'Kick', color: '#ff9467', insert: 2, stem: 0, step: 0, seconds: .22, volume: .76 },
@@ -109,14 +118,10 @@ async function currentOwner() {
   });
 }
 
-export async function openEditableLowLight() {
-  const uid = await currentOwner();
-  const before = useDawStore.getState();
-  const existing = before.savedProjects.find(p => p.name === EDITABLE_LOW_LIGHT);
-  if (existing) { dawAudioEngine.stop(); before.loadSavedProject(existing.id); return; }
+export async function prepareCombinedLowLight(uid: string, native?: DawProjectSnapshot, stems?: DawProjectSnapshot): Promise<DawProjectSnapshot> {
   const starter = await getPrivateStarter(uid);
   if (!starter) throw Error('The private Low Light 92 session could not be found.');
-  const ids = await Promise.all(kit.map(async item => {
+  const ids = native ? [] : await Promise.all(kit.map(async item => {
     const asset = starter.project.clips[item.stem].asset;
     const source = starter.library.get(asset)!;
     const first = Math.round(item.step * pulse * source.sampleRate);
@@ -132,18 +137,75 @@ export async function openEditableLowLight() {
       () => new File([floatWav(wave)],item.id+'.wav',{type:'audio/wav'}),wave);
     return result.id;
   }));
+  const base = native ?? editableLowLightSnapshot(ids);
+  if (base.lowLightSource) return base;
+  const occupiedInserts = new Set([5,7,9, ...base.playlistClips.flatMap(clip =>
+    base.playlistTracks.filter(track => track.id === clip.trackId).map(track => track.mixerInsert)),
+    ...[...base.stepRows,...(base.stepPatterns ?? []).flatMap(p=>p.rows)].filter(row=>row.steps.some(Boolean)).map(row=>row.mixerInsert)]);
+  const insertIds = [15,16,17,18,19,20,14,13,12,11,10,8,6,4,3,2,1].filter(id => !occupiedInserts.has(id)).slice(0,4);
+  if (insertIds.length !== 4) throw Error('There are not four unused mixer inserts for the original stems.');
+  const trackStart = Math.max(...base.playlistTracks.map(t => t.id), 0) + 1;
+  const colorNames = ['Drums','Keys','Sub Bass','Percussion'];
+  const original: {clip: PlaylistClip; track: PlaylistTrack; source: typeof starter.project.tracks[number]}[] = [];
+  for (const [i, source] of starter.project.clips.entries()) {
+    const wave = starter.library.get(source.asset)!;
+    const track = starter.project.tracks[i];
+    const sample = await dawAudioEngine.registerPrivateStarterSample(source.asset, () =>
+      new File([floatWav(wave)],source.name,{type:'audio/wav'}),wave);
+    const old = stems?.playlistClips.find(c => c.id === 'low-light-private-' + i);
+    const oldTrack = stems?.playlistTracks.find(t => t.id === old?.trackId);
+    original.push({ clip: {id:'low-light-original-'+i,type:'audio' as const,lowLightOriginal:true,
+      trackId:trackStart+i,startBar:old?.startBar ?? 1,lengthBars:old?.lengthBars ?? STARTER_BARS,
+      audioOffsetBars:old?.audioOffsetBars,muted:old?.muted,audioAssetId:sample.id,waveformPeaks:sample.peaks,
+      color:track.color,name:'Original · '+colorNames[i]},
+      track: {id:trackStart+i,numberLabel:trackStart+i,name:'Original · '+colorNames[i],color:track.color,
+        category:'fx' as const,mixerInsert:insertIds[i],muted:oldTrack?.muted ?? false,solo:oldTrack?.solo ?? false,icon:'music'},
+      source:track });
+  }
   await studioAudioToken(uid);
+  const preferred = new Set([1,7,13,14]);
+  return {...base,lowLightSource:'editable',playlistClips:[...base.playlistClips,...original.map(a=>a.clip)],
+    playlistTracks:[...base.playlistTracks.filter(t=>preferred.has(t.id)),...original.map(a=>a.track),
+      ...base.playlistTracks.filter(t=>!preferred.has(t.id))],
+    mixerChannels:base.mixerChannels.map(ch => {
+      const row = original.find(a=>a.track.mixerInsert===ch.id);
+      if (!row) return ch;
+      const old = stems?.playlistClips.find(c=>c.id === 'low-light-private-' + original.indexOf(row));
+      const prevTrack = stems?.playlistTracks.find(t=>t.id===old?.trackId);
+      const oldMixer = stems?.mixerChannels.find(c=>c.id===prevTrack?.mixerInsert);
+      if (oldMixer) return {...oldMixer,id:ch.id,name:row.track.name,color:row.track.color};
+      return {...ch,name:row.track.name,color:row.track.color,pan:row.source.pan/100,volumeDb:row.source.volume,
+        activeBadges:[],muted:false,solo:false,routedToMaster:true,reverbWet:0,delayWet:0,
+        fxSlots:ch.fxSlots.map(slot=>({...slot,enabled:false}))};
+    })};
+}
+
+export async function openEditableLowLight() {
+  const uid = await currentOwner();
+  const before = useDawStore.getState();
+  const current = before.savedProjects.find(p => p.name === STARTER_TITLE && p.snapshot.lowLightSource);
+  if (current) { dawAudioEngine.stop(); before.loadSavedProject(current.id); return; }
+  // Prefer the existing editable copy, retaining every note, rack edit and automation point.
+  const legacy = before.savedProjects.find(p => isOldEditable(p.name,p.snapshot));
+  const stems = before.savedProjects.find(p => isOldOriginal(p.name,p.snapshot));
+  const snapshot = await prepareCombinedLowLight(uid,legacy?.snapshot,stems?.snapshot);
   const now = useDawStore.getState();
-  const starterHydrated = before.playlistClips.length === 1 && before.playlistClips[0].id === 'low-light-92-starter' &&
-    now.playlistClips.length === 4 && now.playlistClips.every(clip => clip.id.startsWith('low-light-private-'));
+  const existing = now.savedProjects.find(p => p.name === STARTER_TITLE && p.snapshot.lowLightSource);
+  if (existing) { dawAudioEngine.stop(); now.loadSavedProject(existing.id); return; }
+  const starterHydrated = before.playlistClips.length === 1 && before.playlistClips[0].id === 'low-light-92-starter' && Boolean(now.lowLightSource);
   if (now.activeProjectId !== before.activeProjectId || now.activeModal !== before.activeModal ||
-    (now.playlistClips !== before.playlistClips && !starterHydrated))
-    throw Error('Your arrangement changed while loading. Open the editable starter again.');
+      (now.playlistClips !== before.playlistClips && !starterHydrated))
+    throw Error('Your arrangement changed while loading. Open Low Light 92 again.');
+  saveCombinedLowLight(snapshot,legacy?.id ?? stems?.id,legacy && stems ? stems.id : undefined);
+  useDawStore.getState().setActiveView('playlist');
+}
+
+export function saveCombinedLowLight(snapshot: DawProjectSnapshot, legacyId?: string, archiveId?: string) {
+  const now = useDawStore.getState();
   const result = saveProjectToLibrary({activeProjectId:now.activeProjectId,projects:now.savedProjects},
-    {name:EDITABLE_LOW_LIGHT,snapshot:editableLowLightSnapshot(ids),saveAsNew:true});
+    { id:legacyId ?? null, name:STARTER_TITLE,snapshot,saveAsNew:!legacyId,archiveIntoProjectIds:archiveId?[archiveId]:undefined });
   if (!result.ok || !result.project) throw Error(result.error ?? 'Could not save this arrangement.');
   dawAudioEngine.stop();
   useDawStore.setState({savedProjects:result.library.projects});
   useDawStore.getState().loadSavedProject(result.project.id);
-  useDawStore.getState().setActiveView('playlist');
 }

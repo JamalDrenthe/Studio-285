@@ -1,6 +1,7 @@
 export type WorkspaceView = 'playlist' | 'mixer' | 'channelRack' | 'pianoRoll';
 
 export type TransportMode = 'song' | 'pat';
+export type LowLightSource = 'editable' | 'original';
 
 export type TrackCategory = 'drums' | 'perc' | 'bass' | 'synth' | 'lead' | 'vocal' | 'guitar' | 'fx' | 'auto' | 'ai';
 
@@ -20,6 +21,7 @@ export interface PlaylistClip {
   type: 'pattern' | 'audio' | 'automation';
   patternId?: string;
   pianoRoll?: boolean;
+  lowLightOriginal?: boolean;
   patternOffsetSteps?: number;
   audioOffsetBars?: number;
   audioAssetId?: string;
@@ -225,6 +227,7 @@ export interface DawProjectSnapshot {
   stepRows: StepSequencerRow[];
   stepPatterns?: StepPattern[];
   legacyRackInSong?: boolean;
+  lowLightSource?: LowLightSource;
   selectedStepRowId: string;
   pianoRollNotes: PianoRollNote[];
   pianoRollScaleLock: boolean;
@@ -246,4 +249,5 @@ export interface SavedProjectRecord {
   clipCount: number;
   noteCount: number;
   snapshot: DawProjectSnapshot;
+  sourceArchives?: {id:string; name:string; snapshot:DawProjectSnapshot}[];
 }

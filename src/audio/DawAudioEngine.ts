@@ -1,6 +1,6 @@
 import { STARTER_ASSET_ID, STARTER_AUDIO_URL } from '../data/starterBeat';
 import { useDawStore } from '../store/useDawStore';
-import type { MixerChannel } from '../types/daw';
+import type { LowLightSource, MixerChannel, PlaylistClip } from '../types/daw';
 import type { StepSequencerRow } from '../types/daw';
 import { MAX_RACK_SAMPLE_BYTES, MAX_RACK_SAMPLE_SECONDS, readRackSample, writeRackSample } from './localRackSamples';
 
@@ -18,6 +18,12 @@ import {
 } from './synthVoices';
 
 type DawState = ReturnType<typeof useDawStore.getState>;
+
+export function lowLightClipInSource(clip: PlaylistClip, source?: LowLightSource) {
+  if (clip.lowLightOriginal) return source === 'original';
+  if (source === 'original' && clip.type === 'pattern') return false;
+  return true;
+}
 
 interface ChannelNodes {
   input: GainNode;
@@ -335,13 +341,14 @@ class DawAudioEngine {
     this.lastPlayedClipTriggers.clear();
     this.resumeActiveClips = true;
     useDawStore.setState({ isPlaying: true, samplePlaybackWarning: null });
-    const usedPatternIds = new Set(state.playlistClips.map((clip) => clip.patternId));
+    const playingClips = state.playlistClips.filter(clip => lowLightClipInSource(clip,state.lowLightSource));
+    const usedPatternIds = new Set(playingClips.map((clip) => clip.patternId));
     const rows = state.transportMode === 'pat' ? state.stepRows : [
       ...(state.legacyRackInSong ? state.stepRows : []),
       ...state.stepPatterns.filter((pattern) => usedPatternIds.has(pattern.id)).flatMap((pattern) => pattern.rows),
     ];
     const assets = [...new Set(rows.flatMap((row) => row.audioAssetId ? [row.audioAssetId] : []))];
-    if(state.transportMode==='song')for(const c of state.playlistClips){
+    if(state.transportMode==='song')for(const c of playingClips){
       if(c.audioAssetId&&!this.decodedAssets.has(c.audioAssetId)&&!assets.includes(c.audioAssetId))assets.push(c.audioAssetId)
     }
     void (async () => {
@@ -380,6 +387,22 @@ class DawAudioEngine {
     });
     this.activeBufferSources.clear();
     useDawStore.getState().setIsPlaying(false);
+  }
+
+  public switchLowLightSource(source: LowLightSource): void {
+    const s = useDawStore.getState();
+    if (!s.lowLightSource || s.lowLightSource === source) return;
+    this.stop();
+    // Discard the old mix graph so synth sustain or the old reverb tail cannot leak into the other mix.
+    const ctx = this.ctx as AudioContext | null;
+    this.ctx = null;
+    this.channels.clear();
+    this.peakTap?.disconnect();
+    this.peakTap = null;
+    this.readingAt = -Infinity;
+    if (ctx && ctx.state !== 'closed') void ctx.close().catch(() => {});
+    useDawStore.setState({ lowLightSource:source, transportMode:'song', samplePlaybackWarning:null });
+    if (s.isPlaying) this.start();
   }
 
   public togglePlay(): void {
@@ -466,7 +489,7 @@ class DawAudioEngine {
 
     const kickTrackActive = !state.playlistTracks[0]?.muted;
     const percTrackActive = !state.playlistTracks[1]?.muted;
-    if (state.transportMode === 'pat' || state.legacyRackInSong) state.stepRows.forEach((row) => {
+    if (state.transportMode === 'pat' || (state.legacyRackInSong && state.lowLightSource !== 'original')) state.stepRows.forEach((row) => {
       if (row.muted) return;
       if (state.transportMode === 'song' && row.category === 'drums' && !kickTrackActive && !percTrackActive) {
         return;
@@ -479,7 +502,7 @@ class DawAudioEngine {
       }
     });
 
-    if (state.transportMode === 'song') {
+    if (state.transportMode === 'song' && state.lowLightSource !== 'original') {
       for (const { row, step } of getPatternHits(globalStep, state.playlistClips, state.playlistTracks, state.stepPatterns)) {
         const channel = this.channels.get(row.mixerInsert) ?? this.channels.get(1);
         if (channel) this.playRackRow(row, channel.input, t, row.velocities[step] ?? 0.8, row.pitches[step] ?? 0);
@@ -501,7 +524,7 @@ class DawAudioEngine {
           pianoSteps.push((relative + (clip.patternOffsetSteps ?? 0)) % 64);
       }
     }
-    if (pianoSteps.length) state.pianoRollNotes.forEach((note) => {
+    if (pianoSteps.length && (state.transportMode === 'pat' || state.lowLightSource !== 'original')) state.pianoRollNotes.forEach((note) => {
         if (note.muted || !pianoSteps.includes(Math.round(note.startStep))) return;
         const ch = this.channels.get(note.voice === 'sub' ? 5 : note.chordLabel || note.voice === 'keys' ? 7 : 9) ?? this.channels.get(9);
         if (!ch || !this.ctx) return;
@@ -513,7 +536,7 @@ class DawAudioEngine {
 
     if (state.transportMode === 'song') {
       state.playlistClips.forEach((clip) => {
-        if (clip.muted || !clip.audioAssetId) return;
+        if (clip.muted || !clip.audioAssetId || !lowLightClipInSource(clip,state.lowLightSource)) return;
         const clipStartSixteenth = Math.round((clip.startBar - 1) * 16);
         const trigKey = `${clip.id}_${Math.floor(barPos)}`;
         const elapsed = globalStep - clipStartSixteenth;
@@ -545,6 +568,11 @@ class DawAudioEngine {
 
   private applyAutomationAtBar(bar: number, time: number, state: DawState): void {
     if (!this.ctx) return;
+    if (state.lowLightSource === 'original' && state.transportMode === 'song') {
+      this.masterFilter?.frequency.setTargetAtTime(19000,time,.02);
+      this.reverbReturn?.gain.setTargetAtTime(.42,time,.02);
+      return;
+    }
     const tracks = state.playlistTracks;
     const cutoffTrack = tracks.find((tr) => tr.automationTarget === 'cutoff');
     if (cutoffTrack && !cutoffTrack.muted && cutoffTrack.automationPoints && this.masterFilter) {
@@ -572,7 +600,7 @@ class DawAudioEngine {
   public async exportArrangementWav(): Promise<Blob> {
     const state: DawState = { ...useDawStore.getState(), transportMode: 'song', loopEnabled: false };
     const clips = state.playlistClips.filter((clip) =>
-      !clip.muted && state.playlistTracks.some((track) => track.id === clip.trackId && !track.muted));
+      !clip.muted && lowLightClipInSource(clip,state.lowLightSource) && state.playlistTracks.some((track) => track.id === clip.trackId && !track.muted));
     const stepsPerBar = 16;
     const stepSeconds = 60 / state.bpm / 4;
     if (!Number.isFinite(stepSeconds) || stepSeconds <= 0) throw new Error('Choose a valid tempo.');
