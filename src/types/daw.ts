@@ -1,7 +1,7 @@
 export type WorkspaceView = 'playlist' | 'mixer' | 'channelRack' | 'pianoRoll';
 
 export type TransportMode = 'song' | 'pat';
-export type LowLightSource = 'editable' | 'original';
+export type LowLightSource = 'editable' | 'original' | 'both';
 
 export type TrackCategory = 'drums' | 'perc' | 'bass' | 'synth' | 'lead' | 'vocal' | 'guitar' | 'fx' | 'auto' | 'ai';
 

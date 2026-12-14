@@ -20,9 +20,15 @@ import {
 type DawState = ReturnType<typeof useDawStore.getState>;
 
 export function lowLightClipInSource(clip: PlaylistClip, source?: LowLightSource) {
-  if (clip.lowLightOriginal) return source === 'original';
+  if (clip.lowLightOriginal) return source === 'original' || source === 'both';
   if (source === 'original' && clip.type === 'pattern') return false;
   return true;
+}
+
+// Leave room for coherent peaks when the two versions play in parallel.
+function playbackMasterGain(state: DawState) {
+  const overlapTrimDb = state.lowLightSource === 'both' && state.transportMode === 'song' ? 6 : 0;
+  return state.masterMuted ? 0 : dbToGain(state.masterVolumeDb - overlapTrimDb);
 }
 
 interface ChannelNodes {
@@ -112,7 +118,7 @@ class DawAudioEngine {
     this.masterFilter.Q.value = 1.2;
 
     this.masterGain = ctx.createGain();
-    this.masterGain.gain.value = state.masterMuted ? 0 : dbToGain(state.masterVolumeDb);
+    this.masterGain.gain.value = playbackMasterGain(state);
 
     this.masterLimiter = ctx.createDynamicsCompressor();
     this.masterLimiter.threshold.value = -2.0;
@@ -285,7 +291,7 @@ class DawAudioEngine {
     };
 
     if (this.masterGain) {
-      apply(this.masterGain.gain, state.masterMuted ? 0 : dbToGain(state.masterVolumeDb), now, 0.015);
+      apply(this.masterGain.gain, playbackMasterGain(state), now, 0.015);
     }
     if (this.delayNode) {
       apply(this.delayNode.delayTime, (60 / state.bpm) * 0.75, now, 0.03);

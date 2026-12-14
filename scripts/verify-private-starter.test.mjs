@@ -83,6 +83,42 @@ test('private starter loads four editable tracks, leaves guest demo and saved wo
     const original = await audio();
     assert.deepEqual(original.names,['Original · Drums','Original · Keys','Original · Sub Bass','Original · Percussion']);
     assert.ok(original.peak>100 && original.peak<32767);
+    await owner.getByRole('button',{name:'Beide',exact:true}).click();
+    assert.equal(await owner.getByRole('button',{name:'Beide',exact:true}).getAttribute('aria-pressed'),'true');
+    const both = await owner.evaluate(async()=>{
+      const {useDawStore}=await import('/src/store/useDawStore.ts');
+      const {dawAudioEngine,lowLightClipInSource}=await import('/src/audio/DawAudioEngine.ts');
+      const s=useDawStore.getState();
+      const names=s.playlistClips.filter(c=>lowLightClipInSource(c,s.lowLightSource)).map(c=>c.name);
+      const random=Math.random;
+      const render=async()=>{
+        // Use the same reverb impulse for each render, so differences come from the actual layers.
+        let seed=52;
+        Math.random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;};
+        const wav=await dawAudioEngine.exportArrangementWav();
+        return new Int16Array(await wav.slice(44,44+44100*4).arrayBuffer());
+      };
+      try {
+        const mixed=await render();
+        useDawStore.setState({playlistClips:s.playlistClips.map(c=>c.lowLightOriginal ? {...c,muted:true} : c)});
+        const withoutStems=await render();
+        useDawStore.setState({playlistClips:s.playlistClips.map(c=>c.type==='pattern' ? {...c,muted:true} : c)});
+        const withoutPatterns=await render();
+        let deltaStems=0,deltaPatterns=0,peak=0;
+        for(let i=0;i<mixed.length;i++){
+          deltaStems+=Math.abs(mixed[i]-withoutStems[i]);
+          deltaPatterns+=Math.abs(mixed[i]-withoutPatterns[i]);
+          peak=Math.max(peak,Math.abs(mixed[i]));
+        }
+        return {names,deltaStems,deltaPatterns,peak,masterVolumeDb:s.masterVolumeDb};
+      } finally {
+        Math.random=random;
+        useDawStore.setState({playlistClips:s.playlistClips});
+      }
+    });
+    assert.equal(both.names.length,16);
+    assert.ok(both.deltaStems>10000 && both.deltaPatterns>10000 && both.peak>100 && both.peak<32767);
+    assert.equal(both.masterVolumeDb,-3);
     await owner.getByRole('button',{name:'Bewerkbare versie',exact:true}).click();
     // Simulate an existing saved copy from the preceding deployment, with a custom note adjustment.
     const legacyId=await owner.evaluate(async()=>{
