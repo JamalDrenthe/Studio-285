@@ -68,11 +68,20 @@ test('Vocal session · ' + target, { timeout: 90000 }, async () => {
       return b;
     };
     await page.locator('footer').getByText('Ready', { exact: true }).waitFor();
+    await page.evaluate(() => {
+      if (!globalThis.AudioContext) return;
+      const resume = AudioContext.prototype.resume;
+      window.deferVocalResume = true;
+      AudioContext.prototype.resume = function () {
+        return window.deferVocalResume ? new Promise(() => {}) : resume.call(this);
+      };
+    });
     await page
       .locator('.v-tools input[type=file]')
       .setInputFiles({ name: 'Voice.wav', mimeType: 'audio/wav', buffer: tone() });
     await clips.first().waitFor();
     assert.equal(await clips.count(), 1);
+    await page.evaluate(() => { window.deferVocalResume = false; });
     await clips.first().click({ position: { x: 45, y: 10 } });
     await page.locator('[title="Split at cursor · S"]').click();
     assert.equal(await clips.count(), 2);

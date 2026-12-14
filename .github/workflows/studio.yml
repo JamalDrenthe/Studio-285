@@ -19,6 +19,7 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run lint && bun run build
       - name: Install browser test dependencies
+        id: browser_setup
         run: |
           npm install --prefix "$RUNNER_TEMP/tools" playwright-core@1.66.0
           node "$RUNNER_TEMP/tools/node_modules/playwright-core/cli.js" install --with-deps chromium firefox webkit
@@ -26,8 +27,11 @@ jobs:
       - name: Verify rendering and production flow
         run: npm test
       - name: Firefox
+        if: ${{ !cancelled() && steps.browser_setup.outcome == 'success' }}
         run: BROWSER=firefox node --test --test-concurrency=1 scripts/verify-vocal-browser.test.mjs scripts/verify-vocal-eq-response.test.mjs
       - name: WebKit
+        if: ${{ !cancelled() && steps.browser_setup.outcome == 'success' }}
         run: BROWSER=webkit node --test --test-concurrency=1 scripts/verify-vocal-browser.test.mjs scripts/verify-vocal-eq-response.test.mjs
       - name: Private presets and synthetic audio backup
+        if: ${{ !cancelled() && steps.browser_setup.outcome == 'success' }}
         run: npx --yes firebase-tools emulators:exec --project demo-studio285 --only firestore "node scripts/verify-cloud-presets-rules.mjs && node scripts/verify-vocal-cloud.mjs"

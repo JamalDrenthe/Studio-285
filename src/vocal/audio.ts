@@ -12,6 +12,13 @@ export function buffer(channels: Float32Array[], sampleRate: number) {
   channels.forEach((v, i) => b.getChannelData(i).set(v));
   return b;
 }
+// Import does not play audio or need a gesture. A realtime AudioContext can
+// remain suspended while a file picker closes, notably in Firefox.
+export async function decodeVocalFile(file: File) {
+  if (!globalThis.OfflineAudioContext)
+    throw Error('Audio decoding is unavailable. Use a current browser via HTTPS or localhost.');
+  return new OfflineAudioContext(1, 1, 48000).decodeAudioData(await file.arrayBuffer());
+}
 export function audioSlice(b: AudioBuffer, c: Clip) {
   const a = Math.round(c.offset * b.sampleRate);
   return channelData(b).map((x) => {

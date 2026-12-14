@@ -49,7 +49,7 @@ import {
   type Preset,
   type Live,
 } from './model';
-import { VocalAudio, end } from './audio';
+import { VocalAudio, decodeVocalFile, end } from './audio';
 import {
   pack,
   unpack,
@@ -356,8 +356,7 @@ export default function Studio({ produce }: { produce: () => void }) {
   }
   async function load(f: File, target = t, start = cursor, key = '') {
     relink.current = key;
-    const ctx = await audio.init();
-    await add(await ctx.decodeAudioData(await f.arrayBuffer()), f.name, target, start);
+    await add(await decodeVocalFile(f), f.name, target, start);
   }
   function importer(target = t, key = '') {
     relink.current = key;
