@@ -117,7 +117,7 @@ export const ProjectManagerModal: React.FC = () => {
     dawAudioEngine.stop();
     resetToDemoProject();
     dawAudioEngine.syncMixerState();
-    setFeedback({ kind: 'success', text: 'Restored factory Neural Synthesis 285 demo arrangement.' });
+    setFeedback({ kind: 'success', text: 'Restored the Low Light 92 starter arrangement.' });
   };
 
   const handleCommitRename = (id: string) => {

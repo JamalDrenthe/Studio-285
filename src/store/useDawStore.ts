@@ -1,12 +1,6 @@
 import { create } from 'zustand';
 import { DAW_BRAND } from '../config/brand';
-import {
-  INITIAL_MIXER_CHANNELS,
-  INITIAL_PIANO_ROLL_NOTES,
-  INITIAL_PLAYLIST_CLIPS,
-  INITIAL_PLAYLIST_TRACKS,
-  INITIAL_STEP_ROWS,
-} from '../data/demoProject';
+import { STARTER_TITLE } from '../data/starterBeat';
 import type {
   AiAsset,
   AiJob,
@@ -228,6 +222,8 @@ interface DawState {
   clearProjectStorageError: () => void;
 }
 
+const starter = createDemoArrangementSnapshot();
+
 export const useDawStore = create<DawState>((set, get) => ({
   activeView: 'playlist',
   activeModal: null,
@@ -235,12 +231,12 @@ export const useDawStore = create<DawState>((set, get) => ({
   isRecording: false,
   loopEnabled: true,
   transportMode: 'song',
-  bpm: DAW_BRAND.defaultBpm,
+  bpm: starter.bpm,
   swing: 52,
-  currentBar: 41.0,
-  currentStep: 12,
-  loopStartBar: 41,
-  loopEndBar: 61,
+  currentBar: starter.loopStartBar,
+  currentStep: 0,
+  loopStartBar: starter.loopStartBar,
+  loopEndBar: starter.loopEndBar,
   quantumQuantizeActive: true,
   timeWarpRatio: 1.0,
 
@@ -251,25 +247,25 @@ export const useDawStore = create<DawState>((set, get) => ({
   mixerCompact: false,
   mixerShowInspector: true,
   selectedMixerChannelId: 10,
-  mixerChannels: INITIAL_MIXER_CHANNELS,
+  mixerChannels: starter.mixerChannels,
 
-  playlistTracks: INITIAL_PLAYLIST_TRACKS,
-  playlistClips: INITIAL_PLAYLIST_CLIPS,
+  playlistTracks: starter.playlistTracks,
+  playlistClips: starter.playlistClips,
   playlistTool: 'draw',
   playlistZoom: 1,
   selectedPickerCategory: 'Patterns',
 
-  stepRows: INITIAL_STEP_ROWS,
+  stepRows: starter.stepRows,
   stepPatterns: [],
   samplePlaybackWarning: null,
-  legacyRackInSong: true,
+  legacyRackInSong: false,
   selectedStepRowId: 'row_kick',
   stepFilterCategory: 'all',
   aiGrooveAssistant: true,
   stepGraphOpen: true,
   mutationSeed: 1,
 
-  pianoRollNotes: INITIAL_PIANO_ROLL_NOTES,
+  pianoRollNotes: starter.pianoRollNotes,
   pianoRollTool: 'draw',
   pianoRollColor: '#18d8f0',
   pianoRollScaleLock: true,
@@ -320,7 +316,7 @@ export const useDawStore = create<DawState>((set, get) => ({
   },
 
   activeProjectId: null,
-  activeProjectName: DAW_BRAND.projectFile.replace(/\.flp$/i, ''),
+  activeProjectName: STARTER_TITLE,
   savedProjects: [],
   lastSavedAt: null,
   projectStorageError: null,
@@ -960,12 +956,12 @@ export const useDawStore = create<DawState>((set, get) => ({
     setActiveProjectInLibrary({ activeProjectId: s.activeProjectId, projects: s.savedProjects }, null);
     set({
       activeProjectId: null,
-      activeProjectName: DAW_BRAND.projectFile.replace(/\.flp$/i, ''),
+      activeProjectName: STARTER_TITLE,
       lastSavedAt: null,
       projectStorageError: null,
       isPlaying: false,
-      currentBar: 41.0,
-      currentStep: 12,
+      currentBar: demo.loopStartBar,
+      currentStep: 0,
       bpm: demo.bpm,
       swing: demo.swing,
       loopEnabled: demo.loopEnabled,

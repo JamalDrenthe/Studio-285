@@ -1,11 +1,10 @@
 import { DAW_BRAND } from '../config/brand';
 import {
   INITIAL_MIXER_CHANNELS,
-  INITIAL_PIANO_ROLL_NOTES,
-  INITIAL_PLAYLIST_CLIPS,
   INITIAL_PLAYLIST_TRACKS,
   INITIAL_STEP_ROWS,
 } from '../data/demoProject';
+import { STARTER_BARS, STARTER_BPM, STARTER_CLIP, starterMixer, starterTracks } from '../data/starterBeat';
 import type { DawProjectSnapshot, SavedProjectRecord } from '../types/daw';
 
 export const PROJECT_STORAGE_KEY = 'flstudio50.saved_projects.v1';
@@ -69,11 +68,11 @@ export function formatProjectFilename(name: string): string {
 export function createDemoArrangementSnapshot(): DawProjectSnapshot {
   return cloneSnapshot<DawProjectSnapshot>({
     version: 1,
-    bpm: DAW_BRAND.defaultBpm,
+    bpm: STARTER_BPM,
     swing: 52,
     loopEnabled: true,
-    loopStartBar: 41,
-    loopEndBar: 61,
+    loopStartBar: 1,
+    loopEndBar: STARTER_BARS + 1,
     transportMode: 'song',
     quantumQuantizeActive: true,
     timeWarpRatio: 1.0,
@@ -81,12 +80,13 @@ export function createDemoArrangementSnapshot(): DawProjectSnapshot {
     masterMuted: false,
     masterSolo: false,
     masterLoudnessTarget: 6.2,
-    mixerChannels: INITIAL_MIXER_CHANNELS,
-    playlistTracks: INITIAL_PLAYLIST_TRACKS,
-    playlistClips: INITIAL_PLAYLIST_CLIPS,
+    mixerChannels: starterMixer(INITIAL_MIXER_CHANNELS),
+    playlistTracks: starterTracks(INITIAL_PLAYLIST_TRACKS),
+    playlistClips: [STARTER_CLIP],
+    legacyRackInSong: false,
     stepRows: INITIAL_STEP_ROWS,
     selectedStepRowId: 'row_kick',
-    pianoRollNotes: INITIAL_PIANO_ROLL_NOTES,
+    pianoRollNotes: [],
     pianoRollScaleLock: true,
     pianoRollSnap: '1/4 step',
     harmonizer3rd: 0.42,
@@ -103,6 +103,8 @@ export function createBlankArrangementSnapshot(): DawProjectSnapshot {
   return {
     ...demo,
     bpm: 128,
+    mixerChannels: cloneSnapshot(INITIAL_MIXER_CHANNELS),
+    playlistTracks: cloneSnapshot(INITIAL_PLAYLIST_TRACKS),
     swing: 50,
     loopStartBar: 1,
     loopEndBar: 17,

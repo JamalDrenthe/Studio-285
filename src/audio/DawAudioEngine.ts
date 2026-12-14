@@ -1,3 +1,4 @@
+import { STARTER_ASSET_ID, STARTER_AUDIO_URL } from '../data/starterBeat';
 import { useDawStore } from '../store/useDawStore';
 import type { MixerChannel } from '../types/daw';
 import type { StepSequencerRow } from '../types/daw';
@@ -57,6 +58,7 @@ class DawAudioEngine {
   private schedulerTimer: number | null = null;
   private nextStepTime = 0;
   private currentSixteenth = 0;
+  private resumeActiveClips = false;
   private lastPlayedClipTriggers = new Set<string>();
   private noiseBuffer: AudioBuffer | null = null;
 
@@ -331,6 +333,7 @@ class DawAudioEngine {
     const session = ++this.playbackSession;
     this.currentSixteenth = state.transportMode === 'pat' ? 0 : Math.max(0, Math.floor((state.currentBar - 1) * 16));
     this.lastPlayedClipTriggers.clear();
+    this.resumeActiveClips = true;
     useDawStore.setState({ isPlaying: true, samplePlaybackWarning: null });
     const usedPatternIds = new Set(state.playlistClips.map((clip) => clip.patternId));
     const rows = state.transportMode === 'pat' ? state.stepRows : [
@@ -348,11 +351,14 @@ class DawAudioEngine {
       let missing = 0;
       for (const id of assets) {
         if (session !== this.playbackSession) return;
-        if (!(await this.prepareRackSample(id))) missing++;
+        const ready = id === STARTER_ASSET_ID
+          ? await this.loadAudioAsset(id, STARTER_AUDIO_URL)
+          : await this.prepareRackSample(id);
+        if (!ready) missing++;
       }
       if (session !== this.playbackSession || !useDawStore.getState().isPlaying) return;
       if (missing > 0) useDawStore.setState({
-        samplePlaybackWarning: `${missing} rack sample(s) could not be loaded from this browser. Those channels will be silent.`,
+        samplePlaybackWarning: `${missing} audio file(s) could not be loaded. Those clips or channels will be silent.`,
       });
       this.nextStepTime = ctx.currentTime + 0.04;
       this.schedulerTimer = window.setInterval(() => this.schedulerTick(), 22);
@@ -417,7 +423,8 @@ class DawAudioEngine {
 
     const sixteenthSec = 60 / state.bpm / 4;
     while (this.nextStepTime < this.ctx.currentTime + 0.11) {
-      this.scheduleStep(this.currentSixteenth, this.nextStepTime, sixteenthSec, state, true);
+      this.scheduleStep(this.currentSixteenth, this.nextStepTime, sixteenthSec, state, true, this.resumeActiveClips);
+      this.resumeActiveClips = false;
       this.nextStepTime += sixteenthSec;
       this.currentSixteenth++;
 
@@ -428,6 +435,7 @@ class DawAudioEngine {
         const loopStartSixteenth = (state.loopStartBar - 1) * 16;
         if (this.currentSixteenth >= loopEndSixteenth) {
           this.currentSixteenth = loopStartSixteenth;
+          this.resumeActiveClips = true;
           this.lastPlayedClipTriggers.clear();
         }
       } else if (this.currentSixteenth >= 89 * 16) {
@@ -437,7 +445,7 @@ class DawAudioEngine {
     }
   }
 
-  private scheduleStep(globalStep: number, rawTime: number, sixteenthSec: number, state: DawState, realtime: boolean): void {
+  private scheduleStep(globalStep: number, rawTime: number, sixteenthSec: number, state: DawState, realtime: boolean, resumeActiveClips = false): void {
     if (!this.ctx) return;
     const stepIn32 = ((globalStep % 32) + 32) % 32;
     const stepIn64 = ((globalStep % 64) + 64) % 64;
@@ -504,7 +512,9 @@ class DawAudioEngine {
         if (clip.muted || !clip.audioAssetId) return;
         const clipStartSixteenth = Math.round((clip.startBar - 1) * 16);
         const trigKey = `${clip.id}_${Math.floor(barPos)}`;
-        if (globalStep === clipStartSixteenth && !this.lastPlayedClipTriggers.has(trigKey)) {
+        const elapsed = globalStep - clipStartSixteenth;
+        if ((elapsed === 0 || (resumeActiveClips && elapsed > 0 && elapsed < 16 * clip.lengthBars))
+          && !this.lastPlayedClipTriggers.has(trigKey)) {
           this.lastPlayedClipTriggers.add(trigKey);
           const buf = this.decodedAssets.get(clip.audioAssetId)??this.rackDecoded.get(clip.audioAssetId);
           if (buf && this.ctx) {
@@ -512,10 +522,13 @@ class DawAudioEngine {
             if (track && !track.muted && (track.solo || !state.playlistTracks.some(t=>t.solo))) {
               const ch = this.channels.get(track.mixerInsert) ?? this.channels.get(18);
               if (ch) {
+                const offset = ((clip.audioOffsetBars ?? 0) * 16 + elapsed) * sixteenthSec;
+                const remaining = Math.min(buf.duration - offset, (clip.lengthBars * 16 - elapsed) * sixteenthSec);
+                if (remaining <= 0) return;
                 const src = this.ctx.createBufferSource();
                 src.buffer = buf;
                 src.connect(ch.input);
-                src.start(t,(clip.audioOffsetBars??0)*16*sixteenthSec,Math.min(buf.duration,clip.lengthBars*16*sixteenthSec));
+                src.start(t, offset, remaining);
                 this.activeBufferSources.add(src);
                 src.onended = () => this.activeBufferSources.delete(src);
               }
@@ -592,6 +605,11 @@ class DawAudioEngine {
     for (const clip of clips) {
       if (!clip.audioAssetId) continue;
       let buffer = this.decodedAssets.get(clip.audioAssetId)??this.rackDecoded.get(clip.audioAssetId);
+      if (!buffer && clip.audioAssetId === STARTER_ASSET_ID) {
+        const response = await fetch(STARTER_AUDIO_URL);
+        if (!response.ok) throw new Error('The Studio starter beat could not be loaded.');
+        buffer = await decoder.decodeAudioData(await response.arrayBuffer());
+      }
       if(!buffer){
         const local=await readRackSample(clip.audioAssetId);
         if(local)buffer=await decoder.decodeAudioData(await local.arrayBuffer());

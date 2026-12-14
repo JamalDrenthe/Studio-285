@@ -1,0 +1,2 @@
+# Low Light 92
+The 16-bar, 92 BPM factory backing track replaces the old stock arrangement when Production starts without an active saved arrangement. The rendered stereo recording is public; no source samples, individual stems, Spliced IDs or private storage access are bundled. The finished recording was arranged and mixed in Studio 285 with licensed Splice materials and new sub bass. Existing saved arrangements and recorded vocals are never migrated or overwritten. A blank arrangement contains no starter clip.

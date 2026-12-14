@@ -27,6 +27,7 @@ import {
 import { PrivateSamplePacks, type SplicedDropTarget } from '../shared/PrivateSamplePacks';
 import { dawAudioEngine } from '../../audio/DawAudioEngine';
 import { PICKER_ITEMS, SECTION_MARKERS } from '../../data/demoProject';
+import { STARTER_ASSET_ID, STARTER_MARKERS, STARTER_TITLE } from '../../data/starterBeat';
 import { useDawStore } from '../../store/useDawStore';
 import type { PlaylistClip, PlaylistTrack } from '../../types/daw';
 import { generateDeterministicPeaks } from '../../utils/musicTheory';
@@ -67,6 +68,7 @@ function TrackIcon({ icon, color }: { icon: string; color: string }) {
 export const PlaylistView: React.FC = () => {
   const tracks = useDawStore((s) => s.playlistTracks);
   const clips = useDawStore((s) => s.playlistClips);
+  const hasStarter = clips.some((clip) => clip.audioAssetId === STARTER_ASSET_ID);
   const currentBar = useDawStore((s) => s.currentBar);
   const loopEnabled = useDawStore((s) => s.loopEnabled);
   const loopStartBar = useDawStore((s) => s.loopStartBar);
@@ -548,7 +550,7 @@ export const PlaylistView: React.FC = () => {
                       );
                     })}
                     {/* Named Section Markers */}
-                    {SECTION_MARKERS.map((m) => (
+                    {(hasStarter ? STARTER_MARKERS : SECTION_MARKERS).map((m) => (
                       <div
                         key={m.bar}
                         style={{ left: (m.bar - 1) * barWidth }}
