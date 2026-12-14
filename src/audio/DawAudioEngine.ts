@@ -2,6 +2,10 @@ import { useDawStore } from '../store/useDawStore';
 import type { MixerChannel } from '../types/daw';
 import type { StepSequencerRow } from '../types/daw';
 import { MAX_RACK_SAMPLE_BYTES, MAX_RACK_SAMPLE_SECONDS, readRackSample, writeRackSample } from './localRackSamples';
+
+const PLAYLIST_SAMPLE_PREFIX = 'playlist:';
+const MAX_PLAYLIST_SAMPLE_BYTES = 64 * 1024 * 1024;
+const MAX_PLAYLIST_SAMPLE_SECONDS = 230;
 import { encodeStereoWav } from './wavExport';
 import { getPatternHits } from '../utils/stepPatterns';
 import { dbToGain, evaluateAutomationCurve, stepTimeWithSwing } from '../utils/musicTheory';
@@ -593,6 +597,7 @@ class DawAudioEngine {
         if(local)buffer=await decoder.decodeAudioData(await local.arrayBuffer());
       }
       if (!buffer) throw new Error('An audio clip is not loaded. Load or preview it before exporting.');
+      if (buffer.duration > MAX_PLAYLIST_SAMPLE_SECONDS || buffer.numberOfChannels > 2) throw new Error('This playlist sample is too long or has more than two channels.');
       offline.decodedAssets.set(clip.audioAssetId, buffer);
       end = Math.max(end, (clip.startBar - 1) * stepsPerBar * stepSeconds + buffer.duration);
     }
@@ -623,13 +628,41 @@ class DawAudioEngine {
     return assetId;
   }
 
+  public async importPlaylistSample(file: File): Promise<{ id: string; seconds: number; peaks: number[] }> {
+    if (!file.size || file.size > MAX_PLAYLIST_SAMPLE_BYTES) throw new Error('Kies een audiobestand tot 64 MiB.');
+    const decoder = new OfflineAudioContext(1, 1, 44100);
+    let wave: AudioBuffer;
+    try {
+      wave = await decoder.decodeAudioData(await file.arrayBuffer());
+    } catch {
+      throw new Error('Deze browser kan dit audiobestand niet openen.');
+    }
+    if (!wave.duration || wave.duration > MAX_PLAYLIST_SAMPLE_SECONDS || wave.numberOfChannels > 2)
+      throw new Error('Kies mono of stereo tot 3:50.');
+    const id = PLAYLIST_SAMPLE_PREFIX + crypto.randomUUID();
+    await writeRackSample(id, file);
+    const channels = Array.from({ length: wave.numberOfChannels }, (_, i) => wave.getChannelData(i));
+    const peaks = Array.from({ length: 48 }, (_, j) => {
+      const start = Math.floor(j * wave.length / 48);
+      const stop = Math.floor((j + 1) * wave.length / 48);
+      const stride = Math.max(1, Math.floor((stop - start) / 2048));
+      let peak = 0;
+      for (let k = start; k < stop; k += stride)
+        for (const data of channels) peak = Math.max(peak, Math.abs(data[k]));
+      return Math.min(1, peak);
+    });
+    this.rackDecoded.set(id, wave);
+    return { id, seconds: wave.duration, peaks };
+  }
+
   private async prepareRackSample(id: string): Promise<boolean> {
     if (this.rackDecoded.has(id)) return true;
     try {
       const blob = await readRackSample(id);
-      if (!blob || !this.ctx || blob.size > MAX_RACK_SAMPLE_BYTES) return false;
+      const playlist = id.startsWith(PLAYLIST_SAMPLE_PREFIX);
+      if (!blob || !this.ctx || blob.size > (playlist ? MAX_PLAYLIST_SAMPLE_BYTES : MAX_RACK_SAMPLE_BYTES)) return false;
       const decoded = await this.ctx.decodeAudioData(await blob.arrayBuffer());
-      if (decoded.duration > MAX_RACK_SAMPLE_SECONDS || decoded.numberOfChannels > 2) return false;
+      if (decoded.duration > (playlist ? MAX_PLAYLIST_SAMPLE_SECONDS : MAX_RACK_SAMPLE_SECONDS) || decoded.numberOfChannels > 2) return false;
       this.rackDecoded.set(id, decoded);
       return true;
     } catch {

@@ -24,13 +24,14 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import { PrivateSamplePacks, type SplicedDropTarget } from '../shared/PrivateSamplePacks';
 import { dawAudioEngine } from '../../audio/DawAudioEngine';
 import { PICKER_ITEMS, SECTION_MARKERS } from '../../data/demoProject';
 import { useDawStore } from '../../store/useDawStore';
 import type { PlaylistClip, PlaylistTrack } from '../../types/daw';
 import { generateDeterministicPeaks } from '../../utils/musicTheory';
 
-const PICKER_CATEGORIES = ['Patterns', 'Audio', 'Automation', 'AI Generative Stems', 'Spatial 3D'];
+const PICKER_CATEGORIES = ['Patterns', 'Audio', 'Automation', 'AI Generative Stems', 'Spatial 3D', 'Spliced'];
 const TOTAL_BARS = 90;
 const ROW_HEIGHT = 34;
 
@@ -128,9 +129,23 @@ export const PlaylistView: React.FC = () => {
   } | null>(null);
   const [meterLevels, setMeterLevels] = useState<number[]>(() => Array(21).fill(0));
   const timelineRef = useRef<HTMLDivElement | null>(null);
+  const trackScrollRef = useRef<HTMLDivElement | null>(null);
+  function syncRows(source: HTMLDivElement, target: HTMLDivElement | null) {
+    if (target && target.scrollTop !== source.scrollTop) target.scrollTop = source.scrollTop;
+  }
 
   const barWidth = Math.round(13.2 * playlistZoom);
   const timelineWidth = TOTAL_BARS * barWidth;
+  const [sampleTarget, setSampleTarget] = useState<SplicedDropTarget | null>(null);
+  function locateSampleTarget(clientX: number, clientY: number): SplicedDropTarget | null {
+    const timeline = timelineRef.current;
+    const lane = document.elementFromPoint(clientX, clientY)?.closest<HTMLElement>('[data-spliced-lane]');
+    if (!timeline || !lane || !timeline.contains(lane)) return null;
+    const trackId = Number(lane.dataset.splicedLane);
+    const bar = 1 + Math.floor((clientX - lane.getBoundingClientRect().left) / barWidth);
+    return bar >= 1 && bar <= TOTAL_BARS && tracks.some((track) => track.id === trackId && !track.isAutomation)
+      ? { trackId, bar } : null;
+  }
 
   // Refresh track mini meters smoothly at ~20fps for crisp look without over-rendering
   useEffect(() => {
@@ -285,12 +300,12 @@ export const PlaylistView: React.FC = () => {
           <div className="flex items-center gap-1.5 text-[10px] font-mono-tabular text-slate-400">
             <button type="button" onClick={handleExport} disabled={exporting}
               title="Render the arrangement once from bar 1 through the current mixer"
-              className="rounded border border-cyan-400/40 px-2 py-0.5 text-cyan-200 disabled:opacity-50">
+              className="whitespace-nowrap rounded border border-cyan-400/40 px-2 py-0.5 text-cyan-200 disabled:opacity-50">
               {exporting ? 'Rendering WAV…' : 'Export WAV'}
             </button>
-            <span>Bars 1 to 89</span>
+            <span className="hidden sm:inline">Bars 1 to 89</span>
             <span>•</span>
-            <span className="text-orange-400">Loop 41 to 61</span>
+            <span className="hidden sm:inline text-orange-400">Loop {loopStartBar} to {loopEndBar}</span>
           </div>
         </div>
 
@@ -299,9 +314,9 @@ export const PlaylistView: React.FC = () => {
         {/* Main Split: Picker Panel + Arrangement Canvas */}
         <div className="flex-1 flex min-h-0">
           {/* Left Picker Panel */}
-          <aside className="w-[188px] shrink-0 bg-[#101624] border-r border-white/10 flex flex-col min-h-0">
+          <aside aria-label="Panel Picker" className={`shrink-0 bg-[#101624] border-r border-white/10 flex flex-col min-h-0 ${selectedPickerCategory === 'Spliced' ? 'w-[43%] max-w-[290px] sm:w-[275px]' : 'w-[32%] max-w-[188px] sm:w-[188px]'}`}>
             <div className="px-2.5 py-1.5 text-[10px] font-bold tracking-wider uppercase text-slate-400 border-b border-white/10">
-              Picker Panel
+              Panel Picker
             </div>
             <div className="p-1.5 flex flex-col gap-1 border-b border-white/10">
               {PICKER_CATEGORIES.map((cat) => {
@@ -315,11 +330,12 @@ export const PlaylistView: React.FC = () => {
                         ? Sliders
                         : cat === 'AI Generative Stems'
                           ? Sparkles
-                          : Globe;
+                          : cat === 'Spliced' ? Disc3 : Globe;
                 return (
                   <button
                     key={cat}
                     type="button"
+                    aria-pressed={active}
                     onClick={() => setSelectedPickerCategory(cat)}
                     className={`w-full px-2 py-1.5 rounded text-left text-[10.5px] font-medium flex items-center gap-2 transition-colors cursor-pointer ${
                       active
@@ -334,7 +350,9 @@ export const PlaylistView: React.FC = () => {
               })}
             </div>
 
-            <div className="flex-1 overflow-y-auto p-1.5 flex flex-col gap-1">
+            {selectedPickerCategory === 'Spliced' ? (
+              <PrivateSamplePacks panel={{ locate: locateSampleTarget, highlight: setSampleTarget }} />
+            ) : <div className="flex-1 overflow-y-auto p-1.5 flex flex-col gap-1">
               {aiAssets.map((asset) => (
                 <button
                   key={asset.id}
@@ -383,7 +401,7 @@ export const PlaylistView: React.FC = () => {
                   <Plus className="w-3 h-3 text-slate-400 shrink-0" />
                 </button>
               ))}
-            </div>
+            </div>}
           </aside>
 
           {/* Right Arrangement Workspace */}
@@ -434,18 +452,18 @@ export const PlaylistView: React.FC = () => {
               </div>
               <div className="text-[10px] text-slate-400 flex items-center gap-2">
                 <Box className="w-3 h-3 text-cyan-400" />
-                <span>Drag clips to move • Drag automation dots to shape live DSP</span>
+                <span className="hidden sm:inline">Drag clips to move • Drag automation dots to shape live DSP</span>
               </div>
             </div>
 
             {/* Track Headers + Timeline Scroll Area */}
             <div className="flex-1 flex min-h-0 overflow-hidden">
               {/* Left 18 Track Headers */}
-              <div className="w-[186px] shrink-0 bg-[#111725] border-r border-white/10 overflow-y-hidden flex flex-col">
+              <div className="w-[62px] sm:w-[150px] lg:w-[186px] shrink-0 bg-[#111725] border-r border-white/10 overflow-y-hidden flex flex-col">
                 <div className="h-9 border-b border-white/10 px-2 flex items-center text-[9.5px] font-mono-tabular text-slate-400 uppercase tracking-wider shrink-0">
-                  18 Quantum Tracks
+                  <span className="sm:hidden">Sporen</span><span className="hidden sm:inline">{tracks.length} Tracks</span>
                 </div>
-                <div className="flex-1 overflow-y-auto">
+                <div ref={trackScrollRef} onScroll={(e) => syncRows(e.currentTarget, timelineRef.current)} className="flex-1 overflow-y-auto">
                   {tracks.map((track) => {
                     const lvl = Math.min(1, meterLevels[track.mixerInsert] || 0);
                     return (
@@ -504,6 +522,7 @@ export const PlaylistView: React.FC = () => {
               {/* Right Scrollable Timeline Grid */}
               <div
                 ref={timelineRef}
+                onScroll={(e) => syncRows(e.currentTarget, trackScrollRef.current)}
                 onPointerMove={handleTimelinePointerMove}
                 onPointerUp={handleTimelinePointerUp}
                 onPointerLeave={handleTimelinePointerUp}
@@ -562,9 +581,11 @@ export const PlaylistView: React.FC = () => {
                     return (
                       <div
                         key={track.id}
+                        data-spliced-lane={track.isAutomation ? undefined : track.id}
                         style={{ height: ROW_HEIGHT }}
-                        className="relative border-b border-white/[0.05]"
+                        className={'relative border-b border-white/[0.05] ' + (sampleTarget?.trackId === track.id ? 'bg-teal-400/10' : '')}
                       >
+                        {sampleTarget?.trackId === track.id && <div aria-hidden className="pointer-events-none absolute inset-y-0 z-10 rounded-sm border-l-2 border-teal-300 bg-teal-300/25" style={{ left: (sampleTarget.bar - 1) * barWidth, width: barWidth }} />}
                         {track.isAutomation && renderAutomationTrack(track)}
                         {rowClips.map((clip) => {
                           const left = (clip.startBar - 1) * barWidth;
@@ -572,6 +593,7 @@ export const PlaylistView: React.FC = () => {
                           return (
                             <div
                               key={clip.id}
+                              data-playlist-clip={clip.id}
                               onClick={(e) => handleClipClick(e, clip)}
                               onPointerDown={(e) => {
                                 if (playlistTool !== 'draw' && playlistTool !== 'select') return;

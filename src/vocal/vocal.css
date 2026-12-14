@@ -1017,3 +1017,96 @@
 .v-curve span:last-child {
   transform: translateX(-100%);
 }
+
+
+/* Morph glass chrome. Keep the edit canvas quieter than the controls. */
+.v-studio {
+  --line: #9aacc62a;
+  --panel: #1b2230;
+  --muted: #aab9cf;
+  --v-highlight: #e2eeff54;
+  color: #edf3ff;
+  background: radial-gradient(ellipse at 18% 0%,#33485e77,transparent 58%), #0b1019;
+}
+.v-studio :is(button,input,select):focus-visible { outline: 2px solid #a6e8f4; outline-offset: 2px; }
+.v-head {
+  background: linear-gradient(150deg,#738cb356 0%,#3441537a 26%,#171e2beb 72%);
+  border-bottom-color: #a7c7ed35;
+  box-shadow: inset 0 1px #dfeeff32, 0 7px 16px #02050a33;
+}
+.v-brand { color: #f1f6ff; text-shadow: 0 1px 3px #10172b88; }
+.v-head .v-project {
+  border-radius: 10px; background: linear-gradient(#212b3ac7,#111827ea); border-color: #b1c8e046;
+  box-shadow: inset 0 1px #e2edff23, 0 3px 8px #0307134c;
+}
+.v-head .v-primary, .v-head .v-primary:hover {
+  border-radius: 11px;
+  background: linear-gradient(155deg,#dbfff5 0%,#8df1dd 38%,#57c6b4 100%);
+  border: 1px solid #caffeda8; box-shadow: inset 0 1px #fff9, 0 5px 12px #01081146;
+  color: #082823;
+}
+.v-transport {
+  background: linear-gradient(169deg,#647c9e36,#273346b8 45%,#151d2bef 91%);
+  border-bottom-color: #9ab6dc38;
+  box-shadow: inset 0 1px #e1edff21, 0 6px 19px #02060e4d;
+}
+.v-transport button {
+  background: linear-gradient(160deg,#71859e42,#35425750 43%,#1d2739ca);
+  border-color: #afc5e040;
+  border-radius: 10px;
+  box-shadow: inset 0 1px #e2eeff25, 0 2px 5px #03091066;
+}
+.v-transport button:not(:disabled):hover { filter: brightness(1.17); }
+.v-transport button:not(:disabled):active { box-shadow: inset 0 2px 5px #03091a77; }
+.v-transport .v-play { background: linear-gradient(140deg,#48837f66,#1a4947a6); border-color: #9aefde54; color: #a2fae6; }
+.v-transport .v-rec { background: linear-gradient(147deg,#aa668352,#492335e3); border-color: #ffa0b755; color: #ff91a9; }
+.v-transport .v-rec[aria-pressed='true'] { background: linear-gradient(#ff7391,#ba2c50); color: #fff; }
+.v-time {
+  border-radius: 10px; border-color: #9db8d64f;
+  background: linear-gradient(150deg,#142837,#09131e 55%,#071019);
+  box-shadow: inset 0 1px 7px #02070caa, 0 1px #ffffff1a;
+}
+.v-body > :is(main,aside) {
+  border-radius: 13px;
+  border-color: #b7cae133;
+  background: linear-gradient(145deg,#2b3649b0,#151f2de8 53%,#121a27);
+  box-shadow: inset 0 1px #cbdfff20, 0 9px 24px #02060b4c;
+}
+.v-tools, .v-studio footer, .v-studio nav {
+  background: linear-gradient(160deg,#849bb831,#46567029 45%,#172131c4);
+  box-shadow: inset 0 1px #dbe9ff20;
+}
+.v-tools button:not(:disabled):hover { background: #c7d9f41d; }
+.v-lanes { background: #0c1420; }
+.v-track, .v-ruler { border-bottom-color: #9ab5d92c; }
+.v-label {
+  background: linear-gradient(131deg,#45526957,#233043bb 60%,#1a2535);
+  box-shadow: inset 0 1px #d7e9ff0e, inset -1px 0 #b5c7e02c;
+}
+.v-track.focus .v-label { background: linear-gradient(135deg,color-mix(in srgb,var(--ink) 18%,#252f40),#1a2636 76%); }
+.v-label button { background: linear-gradient(#45557077,#2a364b95); border-color: #b6c8e023; }
+.v-clip:not(.muted) { border-radius: 7px; box-shadow: inset 0 1px #ffffff38; }
+.v-clip.chosen { box-shadow: inset 0 1px #ffffff40, 0 0 10px color-mix(in srgb,var(--ink) 19%,transparent); }
+.v-studio :is(.v-files,.v-editor) {
+  border-color: #bdd9fa55; border-radius: 16px;
+  background: linear-gradient(142deg,#344359,#192431 47%,#131c2a);
+  box-shadow: inset 0 1px #e2eeff2a, 0 22px 76px #02050cbb;
+}
+.v-studio :is(.v-files,.v-editor)::backdrop { backdrop-filter: blur(8px) saturate(115%); }
+@media (max-width: 540px) {
+  .v-head, .v-transport { padding-inline: 8px; gap: 5px; }
+  .v-head .v-brand { margin-right: 4px; font-size: 16px; letter-spacing: 1.3px; }
+  .v-head .v-primary { min-height: 41px; }
+  .v-transport button { min-height: 39px; padding-inline: 8px; }
+  .v-transport .v-row { gap: 3px; }
+  .v-time { font-size: 17px; padding: 5px 8px; }
+  .v-bpm input[type='number'] { width: 48px; }
+  .v-device { min-width: 115px; }
+  .v-device select { min-width: 0; text-overflow: ellipsis; }
+  .v-tools { padding: 6px; gap: 3px; }
+  .v-tools button { min-height: 31px; }
+  .v-body { padding: 5px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .v-studio button { transition: none; }
+}

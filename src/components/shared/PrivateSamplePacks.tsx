@@ -1,5 +1,18 @@
-import { useEffect, useRef, useState } from 'react';
 
+import { AudioLines, ChevronLeft, ChevronRight, Disc3, GripVertical, LockKeyhole, Plus, Search, Volume2 } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { dawAudioEngine } from '../../audio/DawAudioEngine';
+import { useDawStore } from '../../store/useDawStore';
+import './spliced.css';
+
+export type SplicedDropTarget = { trackId: number; bar: number };
+type Panel = {
+  locate: (x: number, y: number) => SplicedDropTarget | null;
+  highlight: (target: SplicedDropTarget | null) => void;
+};
+const PAGE_SIZE = 60;
+const filename = (row: Row) => row.path.split('/').at(-1) || row.path;
+const packName = (row: Row) => row.pack || row.path.split('/')[0];
 type Row = { id: string; sha256: string; path: string; pack: string; bytes: number; format: 'wav' | 'aiff' };
 type Catalog = { version: 1; files: number; totalBytes: number; packs: number; entries: Row[] };
 const endpoint = '/api/studio/samples';
@@ -36,9 +49,7 @@ function readCatalog(data: unknown): Catalog {
   return d;
 }
 
-import { dawAudioEngine } from '../../audio/DawAudioEngine';
-import { useDawStore } from '../../store/useDawStore';
-export function PrivateSamplePacks({ onVocal }: { onVocal?: (file: File) => Promise<void> } = {}) {
+export function PrivateSamplePacks({ onVocal, panel }: { onVocal?: (file: File) => Promise<void>; panel?: Panel } = {}) {
   const [owner, setOwner] = useState<string | null>(null);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [draft, setDraft] = useState<Catalog | null>(null);
@@ -46,7 +57,7 @@ export function PrivateSamplePacks({ onVocal }: { onVocal?: (file: File) => Prom
   const [filter, setFilter] = useState('');
   const [page, setPage] = useState(0);
   const [status, setStatus] = useState('');
-  const [playing, setPlaying] = useState<{ url: string; path: string } | null>(null);
+  const [playing, setPlaying] = useState<{ id: string; url: string; file: File } | null>(null);
   const [busy, setBusy] = useState(false);
   const controller = useRef<AbortController | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -60,7 +71,16 @@ export function PrivateSamplePacks({ onVocal }: { onVocal?: (file: File) => Prom
         if (active)
           unsubscribe = watchStudioAccount((u) => {
             controller.current?.abort();
-            setOwner(u?.email === 'info@jamaldrenthe.com' && u.emailVerified ? u.uid : null);
+            previewRequest.current?.abort();
+            const uid = u?.email === 'info@jamaldrenthe.com' && u.emailVerified ? u.uid : null;
+            ownerNow.current = uid;
+            setOwner(uid);
+            setPicked(null);
+            setPack('');
+            setFilter('');
+            setPage(0);
+            setStatus('');
+            setWaiting(false);
             setAvailable(false);
             setCatalog(null);
             setDraft(null);
@@ -72,7 +92,9 @@ export function PrivateSamplePacks({ onVocal }: { onVocal?: (file: File) => Prom
     return () => {
       active = false;
       unsubscribe();
+      ownerNow.current = null;
       controller.current?.abort();
+      previewRequest.current?.abort();
     };
   }, []);
   useEffect(
@@ -158,86 +180,204 @@ export function PrivateSamplePacks({ onVocal }: { onVocal?: (file: File) => Prom
       }
     }
   }
-  async function insert(target: 'rack' | 'playlist' | 'vocal') {
-    if (!playing || busy) return;
-    setBusy(true);
-    try {
-      const blob = await (await fetch(playing.url)).blob();
-      const file = new File([blob], playing.path.split('/').at(-1)!, { type: blob.type });
-      if (target === 'vocal' && onVocal) await onVocal(file);
-      else {
-        const asset = await dawAudioEngine.importRackSample(file);
-        const s = useDawStore.getState();
-        if (target === 'rack') {
-          if (!s.addRackSample(asset, file.name)) throw Error('Channel Rack is full');
-          s.setActiveView('channelRack');
-        } else {
-          const track =
-            s.playlistTracks.find((t) => !t.isAutomation && !t.muted && t.mixerInsert === 18) ??
-            s.playlistTracks.find((t) => !t.isAutomation && !t.muted);
-          if (!track) throw Error('Choose an active playlist track');
-          const b = await dawAudioEngine.init().decodeAudioData(await file.arrayBuffer());
-          s.addPlaylistClip({
-            id: crypto.randomUUID(),
-            trackId: track.id,
-            name: file.name,
-            startBar: Math.max(1, Math.floor(s.currentBar)),
-            lengthBars: (b.duration * s.bpm) / 240,
-            color: track.color,
-            type: 'audio',
-            audioAssetId: asset,
-          });
-          s.setActiveView('playlist');
-        }
-      }
-      dialog.current?.close();
-    } catch (e) {
-      setStatus(String(e));
-    } finally {
-      setBusy(false);
-    }
+
+  const [picked, setPicked] = useState<Row | null>(null);
+  const [pack, setPack] = useState('');
+  const [waiting, setWaiting] = useState(false);
+  const previewRequest = useRef<AbortController | null>(null);
+  const ownerNow = useRef<string | null>(null);
+  const gesture = useRef<{ id: number; row: Row; x: number; y: number; moved: boolean } | null>(null);
+  const suppressClick = useRef(false);
+  const packs = useMemo(() => [...new Set((catalog?.entries ?? []).map(packName))].sort((a, b) => a.localeCompare(b)), [catalog]);
+  const matches = useMemo(() => {
+    const words = filter.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    return (catalog?.entries ?? []).filter((row) =>
+      (!pack || packName(row) === pack) && words.every((word) => row.path.toLowerCase().includes(word)),
+    );
+  }, [catalog, filter, pack]);
+
+  async function getFile(row: Row, uid: string, ac: AbortController): Promise<File> {
+    if (playing?.id === row.id) return playing.file;
+    const res = await request(uid, '?id=' + row.id, { signal: ac.signal });
+    if (!res.ok) throw Error(res.status === 401 || res.status === 403
+      ? 'Je toegang is verlopen. Meld je opnieuw aan.'
+      : 'Dit sample kon niet worden geladen.');
+    const blob = await res.blob();
+    if (blob.size !== row.bytes) throw Error('Het sample is onvolledig ontvangen.');
+    if (ac.signal.aborted || ownerNow.current !== uid) throw new DOMException('Aborted', 'AbortError');
+    return new File([blob], filename(row), { type: blob.type || (row.format === 'aiff' ? 'audio/aiff' : 'audio/wav') });
   }
+
+  function selectSample(row: Row) {
+    if (picked?.id === row.id) return;
+    previewRequest.current?.abort();
+    setWaiting(false);
+    setPlaying(null);
+    setPicked(row);
+  }
+
   async function listen(row: Row) {
     if (!owner || busy) return;
-    const current = owner;
+    selectSample(row);
+    previewRequest.current?.abort();
+    setWaiting(true);
+    setStatus('');
     const ac = new AbortController();
-    controller.current = ac;
+    previewRequest.current = ac;
     try {
-      const res = await request(current, '?id=' + row.id, { signal: ac.signal });
-      if (!res.ok) throw Error('Dit bestand staat nog niet online.');
-      const blob = await res.blob();
-      if (ac.signal.aborted) return;
-      const value = URL.createObjectURL(blob);
-      setPlaying({ url: value, path: row.path });
+      const file = await getFile(row, owner, ac);
+      if (!ac.signal.aborted && ownerNow.current === owner) {
+        setPlaying({ id: row.id, url: URL.createObjectURL(file), file });
+      }
     } catch (e) {
       if (!ac.signal.aborted) setStatus(e instanceof Error ? e.message : 'Afspelen mislukt.');
+    } finally {
+      if (previewRequest.current === ac) {
+        previewRequest.current = null;
+        setWaiting(false);
+      }
     }
   }
-  if (!owner || !available) return null;
-  const matches = (catalog?.entries ?? []).filter((r) =>
-    r.path.toLowerCase().includes(filter.trim().toLowerCase()),
-  );
-  return (
-    <>
-      <button type="button" className={button} onClick={() => dialog.current?.showModal()}>
-        Samplepacks
-      </button>
-      <dialog
-        ref={dialog}
-        onClose={() => {
-          controller.current?.abort();
-          setPlaying(null);
-        }}
-        aria-label="Privé samplebibliotheek"
-        className="m-auto max-h-[85dvh] w-[min(94vw,42rem)] rounded-2xl bg-slate-900 p-5 text-sm text-slate-100 backdrop:bg-black/70"
-      >
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold">Privé samplebibliotheek</h2>
-          <form method="dialog">
-            <button className={button}>Sluiten</button>
-          </form>
+
+  async function insert(row: Row, target: 'rack' | 'playlist' | 'vocal', at?: SplicedDropTarget) {
+    if (!owner || busy || controller.current) return;
+    const uid = owner;
+    const ac = new AbortController();
+    controller.current = ac;
+    setBusy(true);
+    setStatus('Sample laden…');
+    try {
+      const file = await getFile(row, uid, ac);
+      if (target === 'vocal' && onVocal) {
+        await onVocal(file);
+      } else if (target === 'rack') {
+        const asset = await dawAudioEngine.importRackSample(file);
+        if (ac.signal.aborted || ownerNow.current !== uid) return;
+        const s = useDawStore.getState();
+        if (!s.addRackSample(asset, file.name)) throw Error('Channel Rack is vol.');
+        s.setActiveView('channelRack');
+      } else {
+        const s = useDawStore.getState();
+        const track = at
+          ? s.playlistTracks.find((t) => t.id === at.trackId && !t.isAutomation)
+          : s.playlistTracks.find((t) => !t.isAutomation && !t.muted && t.mixerInsert === 18)
+            ?? s.playlistTracks.find((t) => !t.isAutomation && !t.muted);
+        if (!track) throw Error('Kies een audiospoor in de Playlist.');
+        const asset = await dawAudioEngine.importPlaylistSample(file);
+        if (ac.signal.aborted || ownerNow.current !== uid) return;
+        const current = useDawStore.getState();
+        if (current.activeProjectId !== s.activeProjectId) throw Error('Je bent van project gewisseld. Sleep het sample opnieuw.');
+        if (!current.playlistTracks.some((t) => t.id === track.id && !t.isAutomation)) throw Error('Dit spoor is niet meer beschikbaar.');
+        const startBar = at?.bar ?? Math.max(1, Math.min(90, Math.floor(s.currentBar)));
+        current.addPlaylistClip({
+          id: crypto.randomUUID(), trackId: track.id, name: file.name,
+          startBar, lengthBars: asset.seconds * current.bpm / 240, color: track.color,
+          type: 'audio', audioAssetId: asset.id, waveformPeaks: asset.peaks,
+        });
+        setStatus(file.name + ' · spoor ' + track.numberLabel + ' · maat ' + startBar);
+      }
+      if (!panel) dialog.current?.close();
+    } catch (e) {
+      if (!ac.signal.aborted) setStatus(e instanceof Error ? e.message : 'Plaatsen mislukt.');
+    } finally {
+      if (controller.current === ac) {
+        controller.current = null;
+        setBusy(false);
+      }
+    }
+  }
+
+  function startDrag(e: ReactPointerEvent<HTMLButtonElement>, row: Row, handle: boolean) {
+    if (!panel || busy || !e.isPrimary || e.button !== 0 || (!handle && e.pointerType === 'touch')) return;
+    suppressClick.current = false;
+    gesture.current = { id: e.pointerId, row, x: e.clientX, y: e.clientY, moved: false };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  }
+  function moveDrag(e: ReactPointerEvent<HTMLButtonElement>) {
+    const g = gesture.current;
+    if (!panel || !g || g.id !== e.pointerId) return;
+    if (!g.moved && Math.hypot(e.clientX - g.x, e.clientY - g.y) < 6) return;
+    if (!g.moved) selectSample(g.row);
+    g.moved = true;
+    panel.highlight(panel.locate(e.clientX, e.clientY));
+  }
+  function endDrag(e: ReactPointerEvent<HTMLButtonElement>, commit: boolean) {
+    const g = gesture.current;
+    if (!panel || !g || g.id !== e.pointerId) return;
+    gesture.current = null;
+    panel.highlight(null);
+    if (!g.moved) return;
+    suppressClick.current = true;
+    if (!commit) return;
+    const at = panel.locate(e.clientX, e.clientY);
+    if (at) void insert(g.row, 'playlist', at);
+    else setStatus('Sleep naar een audiospoor in de Playlist.');
+  }
+
+  const drag = (row: Row, handle = false) => panel ? {
+    onPointerDown: (e: ReactPointerEvent<HTMLButtonElement>) => startDrag(e, row, handle),
+    onPointerMove: moveDrag,
+    onPointerUp: (e: ReactPointerEvent<HTMLButtonElement>) => endDrag(e, true),
+    onPointerCancel: (e: ReactPointerEvent<HTMLButtonElement>) => endDrag(e, false),
+    onLostPointerCapture: (e: ReactPointerEvent<HTMLButtonElement>) => endDrag(e, false),
+  } : {};
+  const pickerView = (
+    <section className={'spliced' + (panel ? ' spliced-panel' : '')} aria-label="Spliced bibliotheek">
+      <div className="spliced-hero">
+        <span className="spliced-emblem" aria-hidden><Disc3 size={19} /></span>
+        <div><h2>Spliced</h2><p>{catalog ? catalog.files + (catalog.files === 1 ? ' sample · ' : ' samples · ') + catalog.packs + (catalog.packs === 1 ? ' pack' : ' packs') : 'Privé samplebibliotheek'}</p></div>
+        <LockKeyhole className="spliced-lock" size={13} aria-label="Privé" />
+      </div>
+      {!owner || !available ? <p className="spliced-info">{owner ? 'De bibliotheek wordt geladen of is niet bereikbaar.' : 'Meld je aan via Account om je privé samples te openen.'}</p> : <>
+        <div className="spliced-filters">
+          <label className="spliced-search"><Search size={14} /><input type="search" aria-label="Zoek samples" placeholder="Zoek samples" value={filter}
+            onChange={(e) => { setFilter(e.target.value); setPage(0); }} /></label>
+          {packs.length > 1 && <select aria-label="Filter op pack" value={pack}
+            onChange={(e) => { setPack(e.target.value); setPage(0); }}>
+            <option value="">Alle packs</option>{packs.map((x) => <option key={x}>{x}</option>)}
+          </select>}
         </div>
-        <div className="my-4 space-y-3">
+        <div className="spliced-guide"><span>{matches.length} resultaten</span>{panel && <span>Sleep naar Playlist</span>}</div>
+        {matches.length ? <ul className="spliced-results" aria-label="Samples">
+          {matches.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map((row) => (
+            <li className={'spliced-sample' + (picked?.id === row.id ? ' spliced-selected' : '')} key={row.id}>
+              <button type="button" className="spliced-row" aria-label={row.path} aria-pressed={picked?.id === row.id}
+                title={row.path} {...drag(row)} onClick={() => {
+                  if (suppressClick.current) { suppressClick.current = false; return; }
+                  selectSample(row);
+                }}>
+                <AudioLines size={13} aria-hidden />
+                <span><strong>{filename(row)}</strong><small>{packName(row)}</small></span>
+              </button>
+              {panel && <button className="spliced-grip" type="button" title="Sleep dit sample naar de Playlist"
+                aria-label={'Sleep ' + filename(row)} disabled={busy} {...drag(row, true)} onClick={() => {
+                  if (suppressClick.current) { suppressClick.current = false; return; }
+                  selectSample(row);
+                }}><GripVertical size={16} aria-hidden /></button>}
+            </li>
+          ))}
+        </ul> : <p className="spliced-info">{catalog ? 'Geen samples voor deze zoekopdracht.' : 'Nog geen catalogus beschikbaar.'}</p>}
+        {matches.length > PAGE_SIZE && <nav className="spliced-page" aria-label="Samplepagina’s">
+          <button type="button" aria-label="Vorige pagina" disabled={page === 0} onClick={() => setPage((v) => v - 1)}><ChevronLeft size={16} /></button>
+          <small>{page + 1} / {Math.ceil(matches.length / PAGE_SIZE)}</small>
+          <button type="button" aria-label="Volgende pagina" disabled={(page + 1) * PAGE_SIZE >= matches.length} onClick={() => setPage((v) => v + 1)}><ChevronRight size={16} /></button>
+        </nav>}
+        {picked && <div className="spliced-selection">
+          <strong title={picked.path}>{filename(picked)}</strong>
+          {playing?.id === picked.id && <audio src={playing.url} controls autoPlay aria-label="Sample afspelen" />}
+          <div className="spliced-actions">
+            <button type="button" disabled={busy || waiting} onClick={() => void listen(picked)}><Volume2 size={14} />{waiting ? 'Laden…' : 'Luister'}</button>
+            <button type="button" className="spliced-place" aria-label={onVocal ? 'Vocal Playlist' : 'Plaats bij afspeelkop'} disabled={busy}
+              onClick={() => void insert(picked, onVocal ? 'vocal' : 'playlist')}><Plus size={14} />{onVocal ? 'Vocal Playlist' : 'Plaats'}</button>
+            {panel && <button type="button" disabled={busy} onClick={() => void insert(picked, 'rack')}>Channel Rack</button>}
+            {playing?.id === picked.id && <a href={playing.url} download={filename(picked)}>Origineel</a>}
+          </div>
+        </div>}
+      </>}
+      <p className="spliced-status" role="status">{status}</p>
+    </section>
+  );
+  const manage = owner && available ? <details className="spliced-manage"><summary>Import beheren</summary>        <div className="my-4 space-y-3">
           <label className="block">
             Inventaris kiezen{' '}
             <input
@@ -287,72 +427,16 @@ export function PrivateSamplePacks({ onVocal }: { onVocal?: (file: File) => Prom
               Stop
             </button>
           )}
-          {status && <p role="status">{status}</p>}
         </div>
-        {catalog && (
-          <>
-            <label className="block">
-              Zoek in {catalog.packs} packs{' '}
-              <input
-                className="rounded border border-white/20 bg-slate-800 px-2"
-                value={filter}
-                onChange={(e) => {
-                  setFilter(e.target.value);
-                  setPage(0);
-                }}
-              />
-            </label>
-            <p>
-              {matches.length} resultaten{' '}
-              {matches.length > 150 && (
-                <>
-                  <button className={button} disabled={page === 0} onClick={() => setPage((v) => v - 1)}>
-                    Vorige
-                  </button>{' '}
-                  <button
-                    className={button}
-                    disabled={(page + 1) * 150 >= matches.length}
-                    onClick={() => setPage((v) => v + 1)}
-                  >
-                    Volgende
-                  </button>
-                </>
-              )}
-            </p>
-            <ul className="max-h-56 overflow-auto">
-              {matches.slice(page * 150, (page + 1) * 150).map((row) => (
-                <li key={row.id} className="my-1">
-                  <button className={button} disabled={busy} onClick={() => void listen(row)}>
-                    {row.path}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
-        {playing && (
-          <div className="my-3">
-            <audio className="w-full" src={playing.url} controls aria-label="Sample afspelen" />
-            <a className={button} href={playing.url} download={playing.path.split('/').at(-1)}>
-              Download origineel
-            </a>
-            {onVocal ? (
-              <button className={button} disabled={busy} onClick={() => void insert('vocal')}>
-                Vocal Playlist
-              </button>
-            ) : (
-              <>
-                <button className={button} disabled={busy} onClick={() => void insert('rack')}>
-                  Channel Rack
-                </button>
-                <button className={button} disabled={busy} onClick={() => void insert('playlist')}>
-                  Playlist
-                </button>
-              </>
-            )}
-          </div>
-        )}
-      </dialog>
-    </>
-  );
+  </details> : null;
+  if (panel) return <div className="spliced-wrap">{pickerView}{manage}</div>;
+  if (!owner || !available) return null;
+  return <>
+    <button type="button" className={button} onClick={() => dialog.current?.showModal()}>Spliced</button>
+    <dialog ref={dialog} onClose={() => { controller.current?.abort(); previewRequest.current?.abort(); setPlaying(null); }}
+      aria-label="Spliced" className="spliced-dialog">
+      <form method="dialog" className="spliced-close"><button type="submit" className={button}>Sluiten</button></form>
+      {pickerView}{manage}
+    </dialog>
+  </>;
 }

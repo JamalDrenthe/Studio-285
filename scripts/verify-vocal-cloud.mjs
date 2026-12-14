@@ -7,7 +7,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const host = process.env.FIRESTORE_EMULATOR_HOST;
 assert.match(host ?? '', /^127\.0\.0\.1:[0-9]+$/);
 test(
-  'local V2 Firebase recall, private sample to vocal and production, float R2 audio round trip',
+  'local V2 Firebase recall, Spliced desktop and touch drops, private sample to vocal, float R2 audio round trip',
   { timeout: 60000 },
   async () => {
     // Only this test server substitutes identity. The real Firebase client writes to local rules.
@@ -90,12 +90,10 @@ test(
       const btn = (name) => page.getByRole('button', { name, exact: true });
       const status = (text) => page.locator('footer').getByText(text, { exact: true }).waitFor();
       const sampleTo = async (target) => {
-        await btn('Samplepacks').click();
-        await btn('Test/Tone.wav').click();
-        await page
-          .getByRole('dialog', { name: 'Privé samplebibliotheek' })
-          .getByRole('button', { name: target, exact: true })
-          .click();
+        await btn('Spliced').click();
+        const dialog = page.getByRole('dialog', { name: 'Spliced', exact: true });
+        await dialog.getByRole('button', { name: 'Test/Tone.wav', exact: true }).click();
+        await dialog.getByRole('button', { name: target, exact: true }).click();
       };
       await status('Ready');
       await page.getByLabel('Mix preset').selectOption('JD Legacy Vocal');
@@ -121,10 +119,68 @@ test(
       const [wav] = await Promise.all([page.waitForEvent('download'), btn('Dry WAV').click()]);
       const { readFile } = await import('node:fs/promises');
       assert.deepEqual(await readFile(await wav.path()), [...files.values()][0]);
+      if (process.env.STUDIO_VISUAL_PATH) {
+        await page.setViewportSize({ width: 390, height: 844 });
+        assert.ok(await page.locator('.v-studio').evaluate((x) => x.scrollWidth <= x.clientWidth + 2));
+        await page.screenshot({path: process.env.STUDIO_VISUAL_PATH + '/vocal-390.png'});
+      }
+      await page.setViewportSize({width: 1440, height: 900});
       await btn('Production').click();
-      await sampleTo('Channel Rack');
+      const picker = page.getByRole('complementary', {name:'Panel Picker'});
+      await picker.getByRole('button',{name:'Spliced',exact:true}).waitFor();
+      assert.deepEqual((await picker.locator('button[aria-pressed]').allTextContents()).slice(-2), ['Spatial 3D','Spliced']);
+      await picker.getByRole('button',{name:'Spliced',exact:true}).click();
+      const row = picker.getByRole('button',{name:'Test/Tone.wav',exact:true});
+      const search = picker.getByRole('searchbox',{name:'Zoek samples'});
+      await search.fill('not found');
+      await picker.getByText('Geen samples voor deze zoekopdracht.').waitFor();
+      await search.fill('tone');
+      await row.click();
+      assert.equal(await row.getAttribute('aria-pressed'),'true');
+      if (process.env.STUDIO_VISUAL_PATH) await page.screenshot({path:process.env.STUDIO_VISUAL_PATH + '/spliced-1440.png'});
+      const lane1 = page.locator('[data-spliced-lane="1"]');
+      const lane2 = page.locator('[data-spliced-lane="2"]');
+      const grip = picker.getByRole('button',{name:'Sleep Tone.wav'});
+      const at = async (lane, bar) => {
+        const box = await lane.boundingBox();
+        return {x:Math.round(box.x + (bar-1) * 13 + 6),y:Math.round(box.y+box.height/2)};
+      };
+      const assertPlaced = async (trackId, bar) => {
+        await page.waitForFunction(async ([trackId,bar]) => {
+          const { useDawStore } = await import('/src/store/useDawStore.ts');
+          return useDawStore.getState().playlistClips.some((c) =>
+            c.name==='Tone.wav' && c.trackId===trackId && c.startBar===bar && c.audioAssetId?.startsWith('playlist:') && c.waveformPeaks?.some(x=>x>0));
+        },[trackId,bar]);
+      };
+      const rect = await grip.boundingBox();
+      const dest = await at(lane1, 4);
+      await page.mouse.move(rect.x+rect.width/2,rect.y+rect.height/2);
+      await page.mouse.down();
+      await page.mouse.move(dest.x,dest.y,{steps:10});
+      await page.mouse.up();
+      await assertPlaced(1,4);
+
+      await page.setViewportSize({width:390,height:844});
+      await picker.getByRole('button',{name:'Spliced',exact:true}).waitFor();
+      const small = await grip.boundingBox();
+      const to = await at(lane2, 3);
+      assert.ok(to.x < 390 && small.x < 390);
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send('Emulation.setTouchEmulationEnabled', {enabled:true, maxTouchPoints:1});
+      await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:Math.round(small.x+small.width/2),y:Math.round(small.y+small.height/2)}]});
+      await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[to]});
+      await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+      await assertPlaced(2,3);
+      if (process.env.STUDIO_VISUAL_PATH) await page.screenshot({path:process.env.STUDIO_VISUAL_PATH + '/spliced-390.png'});
+      await cdp.detach();
+      await row.click();
+      await picker.getByRole('button',{name:'Luister',exact:true}).click();
+      await picker.getByLabel('Sample afspelen').waitFor();
+      await picker.getByRole('button',{name:'Plaats bij afspeelkop'}).click();
+      await picker.getByRole('status').filter({hasText:'maat 41'}).waitFor();
+      await picker.getByRole('button',{name:'Channel Rack',exact:true}).click();
       await page.locator('[data-active-view=channelRack]').waitFor();
-      await sampleTo('Playlist');
+      await page.getByRole('button',{name:/Playlist F5/}).click();
       await page.locator('[data-active-view=playlist]').waitFor();
       const saved = await page.evaluate(async () => {
         const { useDawStore } = await import('/src/store/useDawStore.ts');
