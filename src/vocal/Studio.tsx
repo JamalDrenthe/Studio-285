@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { JdBrandMark } from '../components/shared/JdBrandMark';
 import {
-  AudioLines,
   AudioWaveform,
   ChevronDown,
   ChevronRight,
@@ -21,7 +21,6 @@ import {
   Scissors,
   SkipBack,
   SlidersHorizontal,
-  Sparkles,
   Square,
   Trash2,
   Undo2,
@@ -600,7 +599,7 @@ export default function Studio({ produce }: { produce: () => void }) {
     <div className="v-studio" style={tint(t.color)}>
       <header className="v-head">
         <div className="v-brand">
-          <AudioLines size={31} strokeWidth={2.6} />
+          <JdBrandMark />
           STUDIO <strong>285</strong>
         </div>
         <button className="v-project" disabled={running || locked} onClick={showFiles}>
@@ -955,7 +954,6 @@ export default function Studio({ produce }: { produce: () => void }) {
               className="v-auto"
               onClick={autoMix}
             >
-              <Sparkles size={14} />
               Auto Mix
             </button>
             <i />
@@ -1019,7 +1017,6 @@ export default function Studio({ produce }: { produce: () => void }) {
             </div>
             <div className="v-macros">
               <h4>
-                <Sparkles size={14} />
                 {t.name}
               </h4>
               <div>
@@ -1053,7 +1050,6 @@ export default function Studio({ produce }: { produce: () => void }) {
               </button>
             </div>
             <div className="v-style">
-              <Sparkles size={16} />
               <select
                 aria-label="Mix preset"
                 disabled={mode === 'busy' || (running && m.legacy)}

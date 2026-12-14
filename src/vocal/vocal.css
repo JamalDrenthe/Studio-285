@@ -119,12 +119,8 @@
   font-weight: 800;
   margin-right: 18px;
 }
-.v-brand strong,
-.v-brand svg {
+.v-brand strong {
   color: var(--mint);
-}
-.v-brand svg {
-  filter: drop-shadow(0 0 8px #2effd150);
 }
 .v-head .v-project {
   background: #10131b;
