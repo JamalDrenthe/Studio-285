@@ -53,8 +53,16 @@
       "position": 5,
       "effect": "graphic-equalizer",
       "name": "SpitClear",
-      "status": "missing-source",
-      "overrides": {}
+      "status": "visual-reference",
+      "overrides": {},
+      "visibleSettings": {
+        "bandCount": 20,
+        "spacing": "half-octave",
+        "accuracyPoints": 1600,
+        "masterGainDb": 0,
+        "displayRangeDb": 36
+      },
+      "note": "Original numeric gains are not shown; runtime gains are editable visual estimates."
     },
     {
       "effect": "parametric-equalizer",
@@ -108,12 +116,13 @@
       "overrides": {
         "limitDb": -6.5
       },
-      "unverifiedDefaults": {
+      "visibleSettings": {
         "boostDb": 6,
         "lookAheadMs": 7,
         "releaseMs": 100,
         "linkChannels": true
-      }
+      },
+      "note": "The supplied screenshot confirms input boost, timing and stereo linking. The JD preset ceiling is separate."
     }
   ]
 }

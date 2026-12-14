@@ -8,7 +8,8 @@ test('factory params and overrides',()=>{
  assert.equal(p[3].perception,0);assert.equal(p[4].window,'gaussian');
  assert.equal(p[5],null);assert.equal(p[6].bands[2].gainDb,6);
  assert.equal(p[7].mode,'passive');assert.equal(p[8].fftSize,6000);
- assert.equal(p[9].peakFraction,.7);assert.equal(p[10].limitDb,-6.5);
+ assert.equal(p[9].peakFraction,.7);
+ assert.deepEqual(p[10],{limitDb:-6.5,boostDb:6,lookAheadMs:7,releaseMs:100,linkChannels:true});
 });
 test('normalize synthetic input non-destructively',async()=>{
  const x=Float32Array.from({length:4096},(_,i)=>.2*Math.sin(i*.1));

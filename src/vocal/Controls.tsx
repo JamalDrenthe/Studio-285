@@ -185,7 +185,7 @@ export function LegacyPanel({ mix, apply }: { mix: Preset; apply: (patch: Partia
             <RotateCcw size={12} /> Reset
           </button>
         </div>
-        <p>Rendered before live FX. SpitClear is reconstructed. Limiter timing and boost are provisional.</p>
+        <p>Rendered before live FX. SpitClear band gains are estimated from the reference. Limiter boost, timing and stereo linking match the reference; the JD ceiling is separate.</p>
       </section>
       {mix.slots.map((slot, i) => {
         const s = stages[slot.index],

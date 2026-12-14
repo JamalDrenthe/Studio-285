@@ -56,7 +56,7 @@ test('Vocal session · ' + target, { timeout: 90000 }, async () => {
           return start.apply(this, args);
         };
       });
-    await page.goto(origin);
+    await page.goto(origin, { waitUntil: 'domcontentloaded', timeout: 30000 });
     const btn = (name) => page.getByRole('button', { name, exact: true });
     const status = () => page.locator('footer [role=status]').innerText();
     const clips = page.locator('.v-clip');
