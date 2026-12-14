@@ -32,7 +32,8 @@ export function watchPrivateProductionStarter() {
     const uid = owner;
     void (async () => {
       const starter = await getPrivateStarter(uid);
-      if (!starter || cancelled || myRevision !== revision || get().playlistClips !== s.playlistClips) return;
+      if (cancelled || myRevision !== revision || get().playlistClips !== s.playlistClips) return;
+      if (!starter) throw Error('The saved starter session could not be found.');
       const { project, library } = starter;
       const clips: PlaylistClip[] = [];
       for (const [i, source] of project.clips.entries()) {
@@ -66,9 +67,12 @@ export function watchPrivateProductionStarter() {
       previous = { activeProjectName: now.activeProjectName, playlistTracks: now.playlistTracks,
         playlistClips: now.playlistClips, mixerChannels: now.mixerChannels, masterVolumeDb: now.masterVolumeDb };
       useDawStore.setState({ playlistClips: clips, playlistTracks: tracks, mixerChannels,
-        activeProjectName: STARTER_TITLE, masterVolumeDb: project.master.level });
-    })().catch(() => {
+        activeProjectName: STARTER_TITLE, masterVolumeDb: project.master.level, samplePlaybackWarning: null });
+    })().catch((error: unknown) => {
       // The public stereo demo remains usable if the private copy is offline.
+      if (!cancelled && myRevision === revision && isFactory(get()))
+        useDawStore.setState({samplePlaybackWarning: 'Private starter unavailable. ' +
+          (error instanceof Error ? error.message || error.name : '')});
     }).finally(() => { pending = false; if (myRevision !== revision) apply(); });
   };
   const unsubscribe = useDawStore.subscribe((next, prev) => {

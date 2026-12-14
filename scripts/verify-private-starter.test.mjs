@@ -26,7 +26,7 @@ test('private starter loads four editable tracks, leaves guest demo and saved wo
           const asset='fixture-asset-'+i;
           p.clips.push({id:id(),asset,track:tr.id,name:String(i+1).padStart(2,'0')+' Low Light '+role+'.wav',
             start:0,offset:0,length:41.739,trim:0,fadeIn:0,fadeOut:0,muted:false});
-          return {asset,parts:['1234567890123-00000000-0000-0000-0000-00000000000'+i+'.wav']};
+          return {asset,parts:[0,1].map(n=>'1234567890123-00000000-0000-0000-0000-0000000000'+i+n+'.wav')};
         });
         return [{id:'test-document',name,kind:'session',payload:JSON.stringify({p,files})}];
       `);
@@ -40,16 +40,19 @@ test('private starter loads four editable tracks, leaves guest demo and saved wo
     const owner=await browser.newPage({viewport:{width:390,height:844}});
     await owner.addInitScript(()=>localStorage.setItem('fixtureOwner','yes'));
     let requests=0;
-    const frames=Math.ceil(41.74*48000);
-    const wave=Buffer.alloc(44+frames*2);
-    wave.write('RIFF'); wave.writeUInt32LE(wave.length-8,4); wave.write('WAVEfmt ',8);
-    wave.writeUInt32LE(16,16); wave.writeUInt16LE(1,20); wave.writeUInt16LE(1,22);
-    wave.writeUInt32LE(48000,24); wave.writeUInt32LE(96000,28); wave.writeUInt16LE(2,32);
-    wave.writeUInt16LE(16,34); wave.write('data',36); wave.writeUInt32LE(frames*2,40);
-    for(let i=0;i<frames;i++) wave.writeInt16LE(1200*Math.sin(i*.07),44+2*i);
+    const makeWav=frames=>{
+      const wave=Buffer.alloc(44+frames*4);
+      wave.write('RIFF'); wave.writeUInt32LE(wave.length-8,4); wave.write('WAVEfmt ',8);
+      wave.writeUInt32LE(16,16); wave.writeUInt16LE(3,20); wave.writeUInt16LE(1,22);
+      wave.writeUInt32LE(48000,24); wave.writeUInt32LE(192000,28); wave.writeUInt16LE(4,32);
+      wave.writeUInt16LE(32,34); wave.write('data',36); wave.writeUInt32LE(frames*4,40);
+      for(let i=0;i<frames;i++) wave.writeFloatLE(.025*Math.sin(i*.07),44+4*i);
+      return wave;
+    };
+    const waves=[makeWav(1800000),makeWav(203520)];
     await owner.route('**/api/studio/audio/*', route=>{
       assert.equal(route.request().headers().authorization,'Bearer fixture-token');
-      requests++; return route.fulfill({contentType:'audio/wav',body:wave});
+      requests++; return route.fulfill({contentType:'audio/wav',body:waves[Number(route.request().url().slice(-5,-4))]});
     });
     await owner.goto(origin);
     await owner.getByRole('button',{name:'Low Light 92',exact:true}).waitFor();
@@ -73,7 +76,7 @@ test('private starter loads four editable tracks, leaves guest demo and saved wo
     assert.equal(result.waveform,true);
     await owner.goto(origin+'/?production');
     await owner.getByRole('button',{name:/Open Project Manager.*Keep my arrangement/}).waitFor();
-    assert.equal(requests,4);
+    assert.equal(requests,8);
     const guest=await browser.newPage();
     await guest.route('**/api/studio/audio/**', route=>{assert.fail('Guest requested private audio: '+route.request().url());});
     await guest.goto(origin+'/?production');

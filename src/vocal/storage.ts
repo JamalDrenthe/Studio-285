@@ -123,6 +123,33 @@ export function checkSession(p: Session) {
   )
     throw Error('Invalid vocal session');
 }
+// Decode the exact float WAV written by floatWav without OS codec or device dependencies.
+async function decodeBackupChunk(blob: Blob, ctx: BaseAudioContext) {
+  const bytes = await blob.arrayBuffer();
+  const v = new DataView(bytes);
+  if (v.byteLength < 44 || v.getUint32(0) !== 0x52494646 || v.getUint32(8) !== 0x57415645 ||
+      v.getUint32(12) !== 0x666d7420 || v.getUint32(16, true) !== 16 || v.getUint16(20, true) !== 3 ||
+      v.getUint32(36) !== 0x64617461) return ctx.decodeAudioData(bytes);
+  const channels = v.getUint16(22, true);
+  const rate = v.getUint32(24, true);
+  const payload = v.getUint32(40, true);
+  const frames = payload / (4 * channels);
+  if (rate !== ctx.sampleRate) return ctx.decodeAudioData(bytes);
+  if (![1, 2].includes(channels) || payload !== bytes.byteLength - 44 ||
+      !Number.isInteger(frames) || frames < 1 || frames > 1800000 ||
+      v.getUint16(34, true) !== 32) throw Error('Invalid Studio backup audio.');
+  const result = ctx.createBuffer(channels, frames, rate);
+  for (let c = 0; c < channels; c++) {
+    const samples = result.getChannelData(c);
+    for (let i = 0; i < frames; i++) {
+      const sample = v.getFloat32(44 + 4 * (i * channels + c), true);
+      if (!Number.isFinite(sample)) throw Error('Invalid Studio backup samples.');
+      samples[i] = sample;
+    }
+  }
+  return result;
+}
+
 export async function recall(
   data: { p: Session; files: { asset: string; parts: string[] }[] },
   user: string,
@@ -141,9 +168,18 @@ export async function recall(
       restored.set(asset, key);
       continue;
     }
+    if (!Array.isArray(entry.parts) || !entry.parts.length || entry.parts.length > 32) throw Error('Invalid backup audio references.');
     const parts: AudioBuffer[] = [];
-    for (const key of entry.parts)
-      parts.push(await ctx.decodeAudioData(await (await retrieveRecording(user, key)).arrayBuffer()));
+    // Two requests at a time avoids serial network latency without unbounded memory on phones.
+    for (let i = 0; i < entry.parts.length; i += 2) {
+      parts.push(...await Promise.all(entry.parts.slice(i, i + 2).map(async (key) => {
+        try {
+          return await decodeBackupChunk(await retrieveRecording(user, key), ctx);
+        } catch (e) {
+          throw Error('Could not restore a private audio part: ' + (e instanceof Error ? e.message || e.name : String(e)));
+        }
+      })));
+    }
     const frames = parts.reduce((n, x) => n + x.length, 0);
     const b = ctx.createBuffer(parts[0].numberOfChannels, frames, ctx.sampleRate);
     let a = 0;
