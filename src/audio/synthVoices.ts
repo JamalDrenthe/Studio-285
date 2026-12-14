@@ -30,9 +30,28 @@ export function triggerSynthVoice(
   t: number,
   durationSec: number,
   velocity: number,
-  voice: 'lead' | 'chord' | 'bass',
+  voice: 'lead' | 'chord' | 'bass' | 'keys' | 'sub',
   slideToMidi?: number
 ): void {
+  if (voice === 'keys' || voice === 'sub') {
+    const fundamental = midiToFrequency(midiPitch - (voice === 'sub' ? 24 : 0));
+    const partials = voice === 'keys' ? [[1, .20, .8], [2, .085, .54], [3, .035, .3], [4.006, .012, .13]] :
+      [[1, .42, .95], [2, .045, .78]];
+    for (const [multiple, level, decay] of partials) {
+      const oscillator = ctx.createOscillator();
+      const gain = ctx.createGain();
+      const tail = Math.max(.07, durationSec * decay);
+      oscillator.type = 'sine';
+      oscillator.frequency.value = fundamental * multiple;
+      gain.gain.setValueAtTime(.0001, t);
+      gain.gain.exponentialRampToValueAtTime(Math.max(.0002, velocity * level), t + .008);
+      gain.gain.exponentialRampToValueAtTime(.0001, t + tail);
+      oscillator.connect(gain).connect(dest);
+      oscillator.start(t);
+      oscillator.stop(t + tail + .015);
+    }
+    return;
+  }
   const osc1 = ctx.createOscillator();
   const osc2 = ctx.createOscillator();
   const filter = ctx.createBiquadFilter();

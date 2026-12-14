@@ -486,26 +486,30 @@ class DawAudioEngine {
       }
     }
 
-    const leadTrackMuted = state.playlistTracks[6]?.muted;
-    if (!leadTrackMuted) {
-      state.pianoRollNotes.forEach((note) => {
-        if (note.muted || Math.round(note.startStep) !== stepIn64) return;
-        const ch = this.channels.get(note.chordLabel ? 7 : 9) ?? this.channels.get(9);
+    const pianoClips = state.playlistClips.filter(clip => clip.pianoRoll);
+    const pianoSteps: number[] = [];
+    if (!pianoClips.length && !state.pianoRollNotes.some(n => n.voice)) {
+      if (!state.playlistTracks[6]?.muted) pianoSteps.push(stepIn64);
+    } else if (state.transportMode === 'pat') {
+      pianoSteps.push(stepIn64);
+    } else {
+      const hasSolo = state.playlistTracks.some(track => track.solo && !track.isAutomation);
+      for (const clip of pianoClips) {
+        const track = state.playlistTracks.find(t => t.id === clip.trackId);
+        const relative = globalStep - Math.round((clip.startBar - 1) * 16);
+        if (!clip.muted && track && !track.muted && (!hasSolo || track.solo) && relative >= 0 && relative < clip.lengthBars * 16)
+          pianoSteps.push((relative + (clip.patternOffsetSteps ?? 0)) % 64);
+      }
+    }
+    if (pianoSteps.length) state.pianoRollNotes.forEach((note) => {
+        if (note.muted || !pianoSteps.includes(Math.round(note.startStep))) return;
+        const ch = this.channels.get(note.voice === 'sub' ? 5 : note.chordLabel || note.voice === 'keys' ? 7 : 9) ?? this.channels.get(9);
         if (!ch || !this.ctx) return;
         const strumDelay = note.chordLabel ? state.strumAmount * 0.03 * (note.pitch % 5) : 0;
         const durSec = Math.max(0.08, note.durationSteps * sixteenthSec * (0.6 + note.release * 0.5));
-        triggerSynthVoice(
-          this.ctx,
-          ch.input,
-          note.pitch,
-          t + strumDelay,
-          durSec,
-          note.velocity * 0.65,
-          note.chordLabel ? 'chord' : 'lead',
-          note.slideTo
-        );
-      });
-    }
+        triggerSynthVoice(this.ctx, ch.input, note.pitch, t + strumDelay, durSec, note.velocity * 0.65,
+          note.voice ?? (note.chordLabel ? 'chord' : 'lead'), note.slideTo);
+    });
 
     if (state.transportMode === 'song') {
       state.playlistClips.forEach((clip) => {
@@ -741,11 +745,12 @@ class DawAudioEngine {
     }
   }
 
-  public triggerPianoKey(midiPitch: number, velocity = 0.82): void {
+  public triggerPianoKey(midiPitch: number, velocity = 0.82, voice?: 'keys' | 'sub'): void {
     const ctx = this.init();
     this.syncMixerState();
-    const ch = this.channels.get(9);
-    if (ch) triggerSynthVoice(ctx, ch.input, midiPitch, ctx.currentTime + 0.005, 0.36, velocity, 'lead');
+    const isKeys = useDawStore.getState().pianoRollNotes.some(note => note.voice === 'keys');
+    const ch = this.channels.get(voice === 'sub' ? 5 : isKeys || voice === 'keys' ? 7 : 9);
+    if (ch) triggerSynthVoice(ctx, ch.input, midiPitch, ctx.currentTime + 0.005, 0.36, velocity, voice ?? (isKeys ? 'keys' : 'lead'));
   }
 
   public sampleMeters(): void {

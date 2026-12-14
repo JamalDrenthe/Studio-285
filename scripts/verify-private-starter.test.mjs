@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { createServer } from 'vite';
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 
-test('private starter loads four editable tracks, leaves guest demo and saved work intact', {timeout: 60000}, async () => {
+test('private starter loads four editable tracks, leaves guest demo and saved work intact', {timeout: 100000}, async () => {
   const server = await createServer({server:{host:'127.0.0.1',port:0,hmr:false},plugins:[{
     name:'private-starter-test-fixture',
     enforce:'pre',
@@ -38,6 +38,7 @@ test('private starter loads four editable tracks, leaves guest demo and saved wo
     const origin='http://127.0.0.1:'+server.httpServer.address().port;
     browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH});
     const owner=await browser.newPage({viewport:{width:390,height:844}});
+    owner.setDefaultTimeout(8000);
     await owner.addInitScript(()=>localStorage.setItem('fixtureOwner','yes'));
     let requests=0;
     const makeWav=frames=>{
@@ -77,6 +78,53 @@ test('private starter loads four editable tracks, leaves guest demo and saved wo
     await owner.goto(origin+'/?production');
     await owner.getByRole('button',{name:/Open Project Manager.*Keep my arrangement/}).waitFor();
     assert.equal(requests,8);
+    await owner.getByRole('button',{name:/Open Project Manager.*Keep my arrangement/}).click();
+    await owner.getByRole('button',{name:'Open Low Light 92 Editable',exact:true}).click();
+    await owner.getByRole('button',{name:/Open Project Manager.*Low Light 92 Editable/}).waitFor();
+    assert.equal(await owner.locator('[data-playlist-clip^="low-light-native-drums"]').count(),8);
+    assert.equal(await owner.locator('[data-playlist-clip^="low-light-native-keys"]').count(),4);
+    const cutoff=owner.getByRole('slider',{name:'Filter Cutoff point 2',exact:true});
+    const oldCutoff=Number(await cutoff.getAttribute('aria-valuenow'));
+    await cutoff.focus();
+    await owner.keyboard.press('ArrowDown');
+    assert.equal(Number(await cutoff.getAttribute('aria-valuenow')), oldCutoff-5);
+    await owner.keyboard.press('F7');
+    await owner.getByLabel('Piano Roll instrument').selectOption('sub');
+    assert.ok(await owner.locator('[data-piano-note]').count()>28);
+    await owner.keyboard.press('F6');
+    await owner.getByRole('button',{name:'Open pad settings for Kick',exact:true}).click();
+    await owner.getByRole('button',{name:'Open pad settings for Snare',exact:true}).click();
+    assert.equal(await owner.getByRole('region',{name:/Pad editor/}).count(),2);
+    await owner.getByRole('slider',{name:'Kick pad volume',exact:true}).fill('0.61');
+    await owner.getByRole('button',{name:'Close pad editor Kick',exact:true}).click();
+    assert.equal(await owner.getByRole('region',{name:'Pad editor Snare',exact:true}).count(),1);
+    await owner.getByRole('textbox',{name:'Pattern name',exact:true}).fill('iPhone Pocket');
+    await owner.getByRole('button',{name:'Send to Playlist',exact:true}).click();
+    await owner.getByText('iPhone Pocket',{exact:true}).waitFor();
+    const native=await owner.evaluate(async()=>{
+      const {useDawStore}=await import('/src/store/useDawStore.ts');
+      const {dawAudioEngine}=await import('/src/audio/DawAudioEngine.ts');
+      const s=useDawStore.getState();
+      const clip=s.playlistClips.find(c=>c.name==='iPhone Pocket');
+      const notes=s.pianoRollNotes;
+      const wav=await dawAudioEngine.exportArrangementWav();
+      const samples=new Int16Array(await wav.slice(44).arrayBuffer());
+      let peak=0; for(const sample of samples) peak=Math.max(peak,Math.abs(sample));
+      // Audible difference from removing the MIDI and silencing a portion of the filter curve.
+      useDawStore.setState({pianoRollNotes:notes.map(n=>({...n,muted:true})),
+        playlistTracks:s.playlistTracks.map(t=>t.automationTarget==='cutoff'?{...t,automationPoints:[{bar:1,value:.08},{bar:19,value:.08}]}:t)});
+      const altered=await dawAudioEngine.exportArrangementWav();
+      const faded=new Int16Array(await altered.slice(44).arrayBuffer());
+      const delta=samples.slice(0,44100).reduce((sum,a,i)=>sum+Math.abs(a-faded[i]),0);
+      useDawStore.setState({pianoRollNotes:notes,playlistTracks:s.playlistTracks});
+      s.saveCurrentProject(s.activeProjectName,false);
+      return { bar:clip.startBar, linked:s.stepPatterns.some(p=>p.id===clip.patternId), peak, delta,
+        oldSaved:s.savedProjects.some(p=>p.name==='Keep my arrangement')};
+    });
+    assert.ok(native.linked && native.bar>=17 && native.peak>100 && native.peak<32767 && native.delta>10000 && native.oldSaved);
+    await owner.reload();
+    await owner.getByRole('button',{name:/Open Project Manager.*Low Light 92 Editable/}).waitFor();
+    await owner.getByText('iPhone Pocket',{exact:true}).waitFor();
     const guest=await browser.newPage();
     await guest.route('**/api/studio/audio/**', route=>{assert.fail('Guest requested private audio: '+route.request().url());});
     await guest.goto(origin+'/?production');

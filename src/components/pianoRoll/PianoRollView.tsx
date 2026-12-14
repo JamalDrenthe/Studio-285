@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Eraser,
   Lock,
@@ -36,14 +36,15 @@ const EXPRESSION_TABS = [
   { id: 'resonance', label: 'Resonance' },
 ] as const;
 
-const MIN_MIDI = 58; // Bb3
+const MIN_MIDI = 46; // Bb2
 const MAX_MIDI = 96; // C7
-const TOTAL_STEPS = 64; // 16 bars (Bars 25 to 41)
+const TOTAL_STEPS = 64; // Four bars at sixteen steps per bar
 const STEP_WIDTH = 19;
 const ROW_H = 14;
 
 export const PianoRollView: React.FC = () => {
   const notes = useDawStore((s) => s.pianoRollNotes);
+  const isLowLight = useDawStore(s => s.playlistClips.some(clip => clip.pianoRoll));
   const tool = useDawStore((s) => s.pianoRollTool);
   const activeColor = useDawStore((s) => s.pianoRollColor);
   const scaleLock = useDawStore((s) => s.pianoRollScaleLock);
@@ -69,6 +70,11 @@ export const PianoRollView: React.FC = () => {
   const applyMelodyMorph = useDawStore((s) => s.applyMelodyMorph);
   const insertChordFromWheel = useDawStore((s) => s.insertChordFromWheel);
 
+  const [voice, setVoice] = useState<'keys'|'sub'>('keys');
+  const gridScroller = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (isLowLight && gridScroller.current) gridScroller.current.scrollTop = (MAX_MIDI - 82) * ROW_H;
+  }, [isLowLight]);
   const [pressedMidi, setPressedMidi] = useState<number | null>(null);
 
   const pitches = useMemo(() => {
@@ -83,7 +89,7 @@ export const PianoRollView: React.FC = () => {
   const isBlackKey = (midi: number) => [1, 3, 6, 8, 10].includes(midi % 12);
 
   const handleKeyClick = (midi: number) => {
-    dawAudioEngine.triggerPianoKey(midi, 0.85);
+    dawAudioEngine.triggerPianoKey(midi, 0.85, isLowLight ? voice : undefined);
     setPressedMidi(midi);
     window.setTimeout(() => setPressedMidi((prev) => (prev === midi ? null : prev)), 200);
   };
@@ -95,8 +101,8 @@ export const PianoRollView: React.FC = () => {
     const step = Math.max(0, Math.min(TOTAL_STEPS - 1, Math.floor(x / STEP_WIDTH)));
     const rowIdx = Math.max(0, Math.min(pitches.length - 1, Math.floor(y / ROW_H)));
     const pitch = pitches[rowIdx];
-    toggleNote(pitch, step, 2);
-    dawAudioEngine.triggerPianoKey(pitch, 0.78);
+    toggleNote(pitch, step, 2, isLowLight ? voice : undefined);
+    dawAudioEngine.triggerPianoKey(pitch, 0.78, isLowLight ? voice : undefined);
   };
 
   const handleMorphPadClick = (e: React.MouseEvent<SVGSVGElement>) => {
@@ -118,7 +124,7 @@ export const PianoRollView: React.FC = () => {
         <div className="h-7 px-3 bg-[#151d2e] border-b border-white/10 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2 text-[11px] font-semibold text-slate-200">
             <Piano className="w-3.5 h-3.5 text-cyan-400" />
-            <span>Piano Roll • Pattern 1 • LEAD SYNTH CHOP • Neural Melody & Polyphonic Grid</span>
+            <span>{isLowLight ? 'Piano Roll • Low Light 92 • Keys + Sub' : 'Piano Roll • Polyphonic Grid'}</span>
           </div>
           <div className="text-[10px] font-mono-tabular text-slate-400">
             {notes.length} Notes • Polyphonic Synth Active
@@ -128,6 +134,10 @@ export const PianoRollView: React.FC = () => {
         {/* Sub Toolbar */}
         <div className="h-10 px-2.5 bg-[#121928] border-b border-white/10 flex items-center justify-between gap-2 shrink-0 overflow-x-auto">
           <div className="flex items-center gap-2 shrink-0">
+            {isLowLight && <select aria-label="Piano Roll instrument" value={voice} onChange={e => setVoice(e.target.value === 'sub' ? 'sub' : 'keys')}
+              className="rounded border border-white/15 bg-[#0c111b] px-2 py-1 text-[10px] text-slate-200">
+              <option value="keys">Dark Keys</option><option value="sub">Sub Bass</option>
+            </select>}
             {/* 4x3 Note Color Group Palette */}
             <div className="grid grid-cols-4 gap-[2px] p-1 bg-[#0b101b] rounded border border-white/10">
               {COLOR_PALETTE.map((col) => (
@@ -210,7 +220,7 @@ export const PianoRollView: React.FC = () => {
         <div className="flex-1 flex min-h-0 overflow-hidden">
           <div className="flex-1 flex flex-col min-w-0 min-h-0">
             {/* Piano Keyboard + Polyphonic Grid */}
-            <div className="flex-1 flex min-h-0 overflow-auto relative bg-[#0b101b]">
+            <div ref={gridScroller} className="flex-1 flex min-h-0 overflow-auto relative bg-[#0b101b]">
               {/* Vertical Piano Keyboard */}
               <div className="w-[62px] shrink-0 sticky left-0 z-20 bg-[#0f1524] border-r border-white/15 pt-5">
                 {pitches.map((midi) => {
@@ -242,13 +252,13 @@ export const PianoRollView: React.FC = () => {
               <div className="flex-1 relative" style={{ minWidth: gridWidth }}>
                 {/* Bar Ruler (Bars 25 to 41) */}
                 <div className="sticky top-0 z-10 h-5 bg-[#121928]/95 border-b border-white/10 flex items-center">
-                  {Array.from({ length: 16 }).map((_, barIdx) => (
+                  {Array.from({ length: 4 }).map((_, barIdx) => (
                     <div
                       key={barIdx}
-                      style={{ width: STEP_WIDTH * 4 }}
+                      style={{ width: STEP_WIDTH * 16 }}
                       className="text-[9px] font-mono-tabular text-slate-400 pl-1 border-l border-white/10 shrink-0"
                     >
-                      {25 + barIdx}
+                      {1 + barIdx}
                     </div>
                   ))}
                 </div>
@@ -324,6 +334,7 @@ export const PianoRollView: React.FC = () => {
                     return (
                       <div
                         key={n.id}
+                        data-piano-note={n.id}
                         style={{
                           top,
                           left,

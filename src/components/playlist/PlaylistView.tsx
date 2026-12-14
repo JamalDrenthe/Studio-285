@@ -68,7 +68,14 @@ function TrackIcon({ icon, color }: { icon: string; color: string }) {
 export const PlaylistView: React.FC = () => {
   const tracks = useDawStore((s) => s.playlistTracks);
   const clips = useDawStore((s) => s.playlistClips);
-  const hasStarter = clips.some((clip) => clip.audioAssetId === STARTER_ASSET_ID || clip.id.startsWith('low-light-private-'));
+  const revealId = useDawStore(s => s.playlistRevealClipId);
+  useEffect(() => {
+    if (!revealId) return;
+    document.querySelector<HTMLElement>('[data-playlist-clip="' + CSS.escape(revealId) + '"]')
+      ?.scrollIntoView({block:'nearest',inline:'center'});
+    useDawStore.setState({playlistRevealClipId:null});
+  }, [revealId]);
+  const hasStarter = clips.some((clip) => clip.audioAssetId === STARTER_ASSET_ID || clip.id.startsWith('low-light-private-') || clip.id.startsWith('low-light-native-'));
   const currentBar = useDawStore((s) => s.currentBar);
   const loopEnabled = useDawStore((s) => s.loopEnabled);
   const loopStartBar = useDawStore((s) => s.loopStartBar);
@@ -227,7 +234,7 @@ export const PlaylistView: React.FC = () => {
         startBar: clip.startBar + half,
         lengthBars: clip.lengthBars - half,
         audioOffsetBars: clip.audioAssetId ? (clip.audioOffsetBars ?? 0) + half : undefined,
-        patternOffsetSteps: clip.patternId ? (clip.patternOffsetSteps ?? 0) + half * 16 : undefined,
+        patternOffsetSteps: (clip.patternId || clip.pianoRoll) ? (clip.patternOffsetSteps ?? 0) + half * 16 : undefined,
       });
     } else if (e.altKey) {
       deletePlaylistClip(clip.id);
@@ -279,7 +286,15 @@ export const PlaylistView: React.FC = () => {
             fill="#0b0f17"
             stroke={track.color}
             strokeWidth={1.6}
-            className="pointer-events-auto cursor-ns-resize"
+            className="pointer-events-auto cursor-ns-resize touch-none"
+            role="slider" tabIndex={0} aria-label={track.name + ' point ' + (idx + 1)}
+            aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pts[idx].value * 100)}
+            onKeyDown={(e) => {
+              if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+              e.preventDefault();
+              const point = pts[idx];
+              updateAutomationPoint(track.id, idx, {...point, value:Math.max(0, Math.min(1, point.value + (e.key === 'ArrowUp' ? .05 : -.05)))});
+            }}
             onPointerDown={(e) => {
               e.stopPropagation();
               setDraggingAuto({ trackId: track.id, pointIndex: idx });
@@ -597,6 +612,13 @@ export const PlaylistView: React.FC = () => {
                               key={clip.id}
                               data-playlist-clip={clip.id}
                               onClick={(e) => handleClipClick(e, clip)}
+                              onDoubleClick={(e) => {
+                                if (playlistTool !== 'draw' && playlistTool !== 'select') return;
+                                e.stopPropagation();
+                                const state = useDawStore.getState();
+                                if (clip.pianoRoll) state.setActiveView('pianoRoll');
+                                else if (clip.patternId && state.loadStepPattern(clip.patternId)) state.setActiveView('channelRack');
+                              }}
                               onPointerDown={(e) => {
                                 if (playlistTool !== 'draw' && playlistTool !== 'select') return;
                                 e.stopPropagation();

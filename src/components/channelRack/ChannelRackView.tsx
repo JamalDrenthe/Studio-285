@@ -8,34 +8,17 @@ import {
   Mic,
   Piano,
   Plus,
+  Send,
   Sparkles,
   Volume2,
   VolumeX,
   Zap,
+  SlidersHorizontal,
+  X,
 } from 'lucide-react';
 import { dawAudioEngine } from '../../audio/DawAudioEngine';
 import { useDawStore } from '../../store/useDawStore';
-import { generateDeterministicPeaks } from '../../utils/musicTheory';
 import { RotaryKnob } from '../shared/RotaryKnob';
-
-const PAD_SPECS = [
-  { num: 1, label: 'KICK 01', rowId: 'row_kick', color: '#ff6b2b' },
-  { num: 2, label: 'SUB KICK', rowId: 'row_subkick', color: '#ea580c' },
-  { num: 3, label: 'SNARE 01', rowId: 'row_snare', color: '#f5b027' },
-  { num: 4, label: 'CLAP', rowId: 'row_clap', color: '#eab308' },
-  { num: 5, label: 'HAT CL', rowId: 'row_hat_cl', color: '#18d8f0' },
-  { num: 6, label: 'HAT OP', rowId: 'row_hat_op', color: '#06b6d4' },
-  { num: 7, label: 'PERC 01', rowId: 'row_perc1', color: '#22d3ee' },
-  { num: 8, label: 'PERC 02', rowId: 'row_perc2', color: '#38bdf8' },
-  { num: 9, label: 'SUB BASS', rowId: 'row_subbass', color: '#2b7cff' },
-  { num: 10, label: 'LEAD CHOP', rowId: 'row_lead', color: '#f038a8' },
-  { num: 11, label: 'VOCAL 01', rowId: 'row_vocal', color: '#9b51ff' },
-  { num: 12, label: 'VOCAL 02', rowId: 'row_vocal', color: '#a855f7' },
-  { num: 13, label: 'FX RISER', rowId: 'row_fx', color: '#52ff5a' },
-  { num: 14, label: 'IMPACT', rowId: 'row_fx', color: '#84cc16' },
-  { num: 15, label: 'GLITCH 01', rowId: 'row_perc1', color: '#18d8f0' },
-  { num: 16, label: 'OUTRO PAD', rowId: 'row_lead', color: '#14b8a6' },
-];
 
 export const ChannelRackView: React.FC = () => {
   const stepRows = useDawStore((s) => s.stepRows);
@@ -67,10 +50,15 @@ export const ChannelRackView: React.FC = () => {
   const legacyRackInSong = useDawStore((s) => s.legacyRackInSong);
   const saveStepPattern = useDawStore((s) => s.saveStepPattern);
   const loadStepPattern = useDawStore((s) => s.loadStepPattern);
+  const sendRackToPlaylist = useDawStore((s) => s.sendRackToPlaylist);
+  const replaceStepPattern = useDawStore((s) => s.replaceStepPattern);
+  const [rackPatternId, setRackPatternId] = useState('');
   const [patternName, setPatternName] = useState('');
   const [patternMessage, setPatternMessage] = useState('');
 
-  const [activePad, setActivePad] = useState<number | null>(null);
+  const [activePads, setActivePads] = useState<string[]>([]);
+  const [openPads, setOpenPads] = useState<string[]>([]);
+  useEffect(() => { setOpenPads([]); }, [activeProjectId]);
   const [meterLevels, setMeterLevels] = useState<number[]>(() => Array(21).fill(0));
 
   useEffect(() => {
@@ -85,13 +73,15 @@ export const ChannelRackView: React.FC = () => {
   const visibleRows = stepRows.filter((r) => filterCat === 'all' || r.category === filterCat);
   const selectedRow = stepRows.find((r) => r.id === selectedRowId) ?? stepRows[0];
 
-  const handlePadTrigger = (e: React.MouseEvent<HTMLButtonElement>, pad: (typeof PAD_SPECS)[number]) => {
+  const pads = stepRows.map((row, i) => ({ id: row.id, color: row.color, name: row.name, number: i + 1 }));
+  const togglePadEditor = (id: string) => setOpenPads(items => items.includes(id) ? items.filter(x => x !== id) : [...items, id]);
+  const handlePadTrigger = (e: React.MouseEvent<HTMLButtonElement>, pad: (typeof pads)[number]) => {
     const rect = e.currentTarget.getBoundingClientRect();
     const relY = Math.max(0.2, Math.min(1, 1 - (e.clientY - rect.top) / rect.height));
-    dawAudioEngine.triggerPad(pad.rowId, relY);
-    selectStepRow(pad.rowId);
-    setActivePad(pad.num);
-    window.setTimeout(() => setActivePad((prev) => (prev === pad.num ? null : prev)), 140);
+    dawAudioEngine.triggerPad(pad.id, e.detail === 0 ? 0.85 : relY);
+    selectStepRow(pad.id);
+    setActivePads(ids => ids.includes(pad.id) ? ids : [...ids, pad.id]);
+    window.setTimeout(() => setActivePads(ids => ids.filter(id => id !== pad.id)), 140);
   };
 
   return (
@@ -257,21 +247,38 @@ export const ChannelRackView: React.FC = () => {
             <button type="submit" className="flex items-center gap-1 rounded border border-cyan-400/40 px-2 py-1 text-cyan-200 hover:bg-cyan-500/20">
               <Plus className="h-3 w-3" /> Save pattern
             </button>
+            <button type="button" className="flex items-center gap-1 rounded border border-emerald-400/40 bg-emerald-400/10 px-2 py-1 text-emerald-100 hover:bg-emerald-400/25"
+              aria-label="Send to Playlist" title="Place the current rack pattern at the playhead or the next free slot"
+              onClick={() => {
+                const state = useDawStore.getState();
+                const result = sendRackToPlaylist(patternName);
+                if (!result.error && state.isPlaying) dawAudioEngine.stop();
+                setPatternMessage(result.error ?? 'Placed at bar ' + result.bar + '.');
+              }}>
+              <Send className="h-3 w-3" /> Naar Playlist
+            </button>
           </form>
           {stepPatterns.length > 0 && (
-            <select aria-label="Copy saved pattern to Channel Rack" value="" className="max-w-40 rounded border border-white/20 bg-[#0c111b] px-2 py-1 text-slate-100"
+            <select aria-label="Copy saved pattern to Channel Rack" value={stepPatterns.some(p => p.id === rackPatternId) ? rackPatternId : ""} className="max-w-40 rounded border border-white/20 bg-[#0c111b] px-2 py-1 text-slate-100"
               onChange={(event) => {
-                if (loadStepPattern(event.target.value)) setPatternMessage('Pattern copied to the rack. Placed clips are unchanged.');
+                setRackPatternId(event.target.value);
+                if (loadStepPattern(event.target.value)) setPatternMessage('Pattern loaded. Use Update pattern to apply edits to its Playlist clips.');
               }}>
               <option value="">Copy pattern into rack</option>
               {stepPatterns.map((pattern) => <option key={pattern.id} value={pattern.id}>{pattern.name}</option>)}
             </select>
           )}
+          {stepPatterns.some(p => p.id === rackPatternId) && (
+            <button type="button" className="rounded border border-white/20 px-2 py-1 text-slate-100"
+              onClick={() => {
+                if (replaceStepPattern(rackPatternId)) setPatternMessage('Pattern updated in its existing Playlist clips.');
+              }}>Update pattern</button>
+          )}
           <span role="status" className="text-slate-300">{patternMessage || (legacyRackInSong ? 'Demo keeps its backing sequence. Start a blank project for clip-only drums.' : 'Use PAT to audition. Save a pattern and place it in the Playlist for SONG playback.')}</span>
         </div>
 
         {/* Main Content: 12x32 Step Matrix + Right 4x4 Pad Matrix */}
-        <div className="flex-1 flex min-h-0 p-2 gap-2.5 overflow-hidden">
+        <div className="flex-1 flex flex-col md:flex-row min-h-0 p-2 gap-2.5 overflow-hidden">
           {/* Left & Center: Step Sequencer + Bottom Graph Editor */}
           <div className="flex-1 flex flex-col min-w-0 min-h-0 gap-2">
             {/* Step Numbers Header + 12 Rows */}
@@ -495,7 +502,7 @@ export const ChannelRackView: React.FC = () => {
           </div>
 
           {/* Right Panel: FRUITY PAD MATRIX v50 (4x4 Velocity Sensitive Pads) */}
-          <aside className="w-[310px] shrink-0 daw-recessed rounded-md p-2.5 flex flex-col gap-2">
+          <aside className="order-first md:order-none max-h-[44dvh] md:max-h-none md:w-[310px] overflow-y-auto shrink-0 daw-recessed rounded-md p-2.5 flex flex-col gap-2">
             <div className="flex items-center justify-between border-b border-white/10 pb-1.5">
               <div>
                 <div className="text-[11px] font-bold tracking-wider text-slate-100">FRUITY PAD MATRIX v50</div>
@@ -509,61 +516,52 @@ export const ChannelRackView: React.FC = () => {
               </div>
             </div>
 
-            <div className="grid grid-cols-4 gap-2 flex-1">
-              {PAD_SPECS.map((pad) => {
-                const peaks = generateDeterministicPeaks(pad.label, 14);
-                const triggered = activePad === pad.num;
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 shrink-0">
+              {pads.map(pad => {
+                const triggered = activePads.includes(pad.id);
                 return (
-                  <button
-                    key={pad.num}
-                    type="button"
-                    aria-label={`Trigger pad ${pad.label}`}
-                    onClick={(e) => handlePadTrigger(e, pad)}
-                    style={{
-                      borderColor: triggered ? '#ffffff' : `${pad.color}aa`,
-                      background: triggered
-                        ? `linear-gradient(180deg, ${pad.color}66 0%, ${pad.color}33 100%)`
-                        : `linear-gradient(180deg, ${pad.color}22 0%, rgba(11,15,23,0.92) 100%)`,
-                      boxShadow: triggered
-                        ? `0 0 18px ${pad.color}`
-                        : `inset 0 0 14px ${pad.color}22`,
-                    }}
-                    className="rounded-md border p-1.5 flex flex-col justify-between transition-transform active:scale-95 cursor-pointer"
-                  >
-                    <div className="flex items-center justify-between w-full text-[8.5px] font-mono-tabular text-slate-300">
-                      <span>{pad.num}</span>
-                      <span
-                        className="w-1.5 h-1.5 rounded-full"
-                        style={{ backgroundColor: pad.color, boxShadow: `0 0 5px ${pad.color}` }}
-                      />
-                    </div>
-                    <div className="flex items-center justify-center gap-[1.5px] h-7 w-full">
-                      {peaks.map((pk, idx) => (
-                        <div
-                          key={idx}
-                          className="w-[2.5px] rounded-full"
-                          style={{
-                            height: `${Math.round(pk * 100)}%`,
-                            backgroundColor: pad.color,
-                            opacity: triggered ? 1 : 0.85,
-                          }}
-                        />
-                      ))}
-                    </div>
-                    <div className="text-[8px] font-bold tracking-wide text-slate-100 text-center truncate w-full">
-                      {pad.label}
-                    </div>
-                  </button>
+                  <div key={pad.id} className="rounded-md border overflow-hidden" style={{borderColor: pad.color + '99'}}>
+                    <button type="button" aria-label={'Trigger pad ' + pad.name} onClick={e => handlePadTrigger(e, pad)}
+                      className="w-full min-h-10 px-1 py-1 text-[9px] font-semibold truncate text-slate-100"
+                      style={{ backgroundColor: pad.color + (triggered ? '88' : '28') }}>
+                      <span className="block text-[8px] text-slate-300">{pad.number}</span>{pad.name}
+                    </button>
+                    <button type="button" aria-label={'Open pad settings for ' + pad.name}
+                      aria-expanded={openPads.includes(pad.id)} onClick={() => togglePadEditor(pad.id)}
+                      className="w-full min-h-8 flex justify-center items-center text-slate-300 hover:bg-white/10">
+                      <SlidersHorizontal className="h-3 w-3" />
+                    </button>
+                  </div>
                 );
               })}
             </div>
-
+            {openPads.length > 0 && <div className="grid grid-cols-1 gap-2" aria-label="Open pad editors">
+              {openPads.map(id => {
+                const row = stepRows.find(item => item.id === id);
+                if (!row) return null;
+                return (
+                  <section key={id} aria-label={'Pad editor ' + row.name} className="rounded-lg border border-white/15 bg-slate-950/85 px-2 py-1.5">
+                    <div className="flex items-center justify-between font-semibold text-slate-100" style={{color:row.color}}>
+                      <span>{row.name}</span>
+                      <button type="button" aria-label={'Close pad editor ' + row.name} className="p-1.5" onClick={() => togglePadEditor(id)}><X size={14} /></button>
+                    </div>
+                    <label className="grid grid-cols-[48px_1fr] items-center gap-1 text-[10px]">Volume
+                      <input type="range" min="0" max="1" step=".01" value={row.volume} onChange={e => setStepRowVolume(id, Number(e.target.value))} aria-label={row.name + ' pad volume'} />
+                    </label>
+                    <label className="grid grid-cols-[48px_1fr] items-center gap-1 text-[10px]">Pan
+                      <input type="range" min="-1" max="1" step=".01" value={row.pan} onChange={e => setStepRowPan(id, Number(e.target.value))} aria-label={row.name + ' pad pan'} />
+                    </label>
+                    <button type="button" aria-pressed={row.muted} className="min-h-7 text-[10px] text-slate-200" onClick={() => toggleStepRowMute(id)}>{row.muted ? 'Unmute pad' : 'Mute pad'}</button>
+                  </section>
+                );
+              })}
+            </div>}
             <div className="text-[9px] text-slate-400 flex items-center justify-between pt-1 border-t border-white/10">
               <span className="flex items-center gap-1">
                 <AudioWaveform className="w-3 h-3 text-cyan-400" />
                 Click higher on pad = louder velocity
               </span>
-              <span className="font-mono-tabular text-cyan-300">16 PADS</span>
+              <span className="font-mono-tabular text-cyan-300">{pads.length} PADS</span>
             </div>
           </aside>
         </div>

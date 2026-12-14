@@ -51,6 +51,7 @@ export const ProjectManagerModal: React.FC = () => {
   const resetToDemoProject = useDawStore((s) => s.resetToDemoProject);
   const clearProjectStorageError = useDawStore((s) => s.clearProjectStorageError);
 
+  const [loadingStarter, setLoadingStarter] = useState(false);
   const [nameInput, setNameInput] = useState(activeProjectName);
   const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; text: string } | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -264,6 +265,19 @@ export const ProjectManagerModal: React.FC = () => {
                 Load Factory Demo
               </button>
             </div>
+            <button type="button" disabled={loadingStarter}
+              className="min-h-8 rounded border border-emerald-400/40 bg-emerald-400/10 px-2.5 text-[11px] font-semibold text-emerald-100"
+              onClick={async () => {
+                setLoadingStarter(true);
+                setFeedback(null);
+                try {
+                  const { openEditableLowLight } = await import('../../vocal/editableLowLight');
+                  await openEditableLowLight();
+                  setActiveModal(null);
+                } catch (error) {
+                  setFeedback({kind:'error',text:error instanceof Error ? error.message : 'Could not open private starter.'});
+                } finally { setLoadingStarter(false); }
+              }}>{loadingStarter ? 'Privésporen laden…' : 'Open Low Light 92 Editable'}</button>
             <span className="text-[10px] font-mono-tabular text-slate-400">
               {savedProjects.length} saved in this browser
             </span>

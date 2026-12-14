@@ -19,6 +19,7 @@ export interface PlaylistClip {
   color: string;
   type: 'pattern' | 'audio' | 'automation';
   patternId?: string;
+  pianoRoll?: boolean;
   patternOffsetSteps?: number;
   audioOffsetBars?: number;
   audioAssetId?: string;
@@ -99,6 +100,7 @@ export interface PianoRollNote {
   slideTo?: number; // MIDI pitch for glide connector
   muted?: boolean;
   chordLabel?: string;
+  voice?: 'keys' | 'sub';
 }
 
 export interface EqBand {

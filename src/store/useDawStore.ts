@@ -94,6 +94,7 @@ interface DawState {
 
   playlistTracks: PlaylistTrack[];
   playlistClips: PlaylistClip[];
+  playlistRevealClipId: string | null;
   playlistTool: 'draw' | 'paint' | 'slice' | 'mute' | 'select' | 'zoom';
   playlistZoom: number;
   selectedPickerCategory: string;
@@ -180,6 +181,8 @@ interface DawState {
   addRackSample: (assetId: string, name: string) => boolean;
   saveStepPattern: (name: string) => string | null;
   loadStepPattern: (id: string) => boolean;
+  sendRackToPlaylist: (name: string) => { error?: string; bar?: number };
+  replaceStepPattern: (id: string) => boolean;
   selectStepRow: (rowId: string) => void;
   toggleStep: (rowId: string, stepIndex: number) => void;
   setStepVelocity: (rowId: string, stepIndex: number, velocity: number) => void;
@@ -196,7 +199,7 @@ interface DawState {
   togglePianoRollScaleLock: () => void;
   setPianoRollSnap: (snap: string) => void;
   setPianoRollExpressionTab: (tab: DawState['pianoRollExpressionTab']) => void;
-  togglePianoRollNote: (pitch: number, startStep: number, durationSteps?: number) => void;
+  togglePianoRollNote: (pitch: number, startStep: number, durationSteps?: number, voice?: PianoRollNote['voice']) => void;
   updatePianoRollNoteExpression: (noteId: string, field: DawState['pianoRollExpressionTab'], value: number) => void;
   setHarmonizerKnobs: (third: number, fifth: number, seventh: number) => void;
   setStrumAndHumanize: (strum: number, humanize: number) => void;
@@ -251,6 +254,7 @@ export const useDawStore = create<DawState>((set, get) => ({
 
   playlistTracks: starter.playlistTracks,
   playlistClips: starter.playlistClips,
+  playlistRevealClipId: null,
   playlistTool: 'draw',
   playlistZoom: 1,
   selectedPickerCategory: 'Patterns',
@@ -510,6 +514,40 @@ export const useDawStore = create<DawState>((set, get) => ({
     set({ stepRows: rows, selectedStepRowId: rows[0]?.id ?? '', stepFilterCategory: 'all' });
     return true;
   },
+  replaceStepPattern: (id) => {
+    const s = get();
+    if (!s.stepPatterns.some(p => p.id === id)) return false;
+    set({ stepPatterns: s.stepPatterns.map(p => p.id === id ? { ...p, rows: copyStepRows(s.stepRows) } : p) });
+    return true;
+  },
+  sendRackToPlaylist: (rawName) => {
+    const s = get();
+    if (!s.stepRows.some(row => !row.muted && row.steps.some(Boolean)))
+      return { error: 'Turn on a step in an unmuted row first.' };
+    const track = s.playlistTracks.find(t => !t.isAutomation && t.category === 'drums' && !t.muted) ??
+      s.playlistTracks.find(t => !t.isAutomation && !t.muted);
+    if (!track) return { error: 'No unmuted Playlist track is available.' };
+    let bar = s.transportMode === 'pat' ? Math.max(1, s.loopStartBar) : Math.max(1, Math.floor(s.currentBar));
+    const lengthBars = 2;
+    while (bar <= 88 && s.playlistClips.some(c => c.trackId === track.id &&
+      c.startBar < bar + lengthBars && c.startBar + c.lengthBars > bar)) bar++;
+    if (bar > 88) return { error: 'No two-bar slot is available from the playhead on this track.' };
+    const name = rawName.trim();
+    if (name.length > 40) return { error: 'Use a pattern name of 40 characters or fewer.' };
+    const existing = s.stepPatterns.find(p => (!name || p.name === name) &&
+      JSON.stringify(p.rows) === JSON.stringify(s.stepRows));
+    if (!existing && s.stepPatterns.length >= MAX_STEP_PATTERNS) return { error: 'This project has reached its pattern limit.' };
+    const pattern = existing ?? { id: crypto.randomUUID(), name: name || 'Rack Pattern ' + (s.stepPatterns.length + 1), rows: copyStepRows(s.stepRows) };
+    const clip: PlaylistClip = { id: crypto.randomUUID(), type: 'pattern', patternId: pattern.id,
+      name: pattern.name, color: track.color, trackId: track.id, startBar: bar, lengthBars };
+    set({
+      stepPatterns: existing ? s.stepPatterns : [...s.stepPatterns, pattern],
+      playlistClips: [...s.playlistClips, clip], playlistRevealClipId: clip.id,
+      loopStartBar: Math.min(s.loopStartBar, bar), loopEndBar: Math.max(s.loopEndBar, bar + lengthBars),
+      activeView: 'playlist', transportMode: 'song', currentBar: bar, currentStep: 0,
+    });
+    return { bar };
+  },
   selectStepRow: (rowId) => set({ selectedStepRowId: rowId }),
   toggleStep: (rowId, stepIndex) =>
     set((s) => ({
@@ -570,7 +608,7 @@ export const useDawStore = create<DawState>((set, get) => ({
   togglePianoRollScaleLock: () => set((s) => ({ pianoRollScaleLock: !s.pianoRollScaleLock })),
   setPianoRollSnap: (pianoRollSnap) => set({ pianoRollSnap }),
   setPianoRollExpressionTab: (pianoRollExpressionTab) => set({ pianoRollExpressionTab }),
-  togglePianoRollNote: (rawPitch, startStep, durationSteps = 2) =>
+  togglePianoRollNote: (rawPitch, startStep, durationSteps = 2, voice) =>
     set((s) => {
       const pitch = s.pianoRollScaleLock ? snapPitchToScale(rawPitch) : rawPitch;
       const existing = s.pianoRollNotes.find(
@@ -601,6 +639,7 @@ export const useDawStore = create<DawState>((set, get) => ({
         cutoff: 0.82,
         resonance: 0.4,
         color: s.pianoRollColor,
+        voice: voice ?? (s.playlistClips.some(clip => clip.pianoRoll) ? 'keys' : undefined),
       };
       return { pianoRollNotes: [...s.pianoRollNotes, newNote] };
     }),
