@@ -199,9 +199,31 @@ export class VocalAudio {
       this.ctx = new AudioContext({ latencyHint: 'interactive', sampleRate: 48000 });
       this.ready = this.ctx.audioWorklet.addModule(moduleURL);
     }
-    await this.ctx.resume();
-    await this.ready;
-    return this.ctx;
+    const ctx = this.ctx;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        Promise.all([ctx.resume(), this.ready]),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () => reject(Error('Audio did not start. Check the browser audio output and press Play again.')),
+            6500,
+          );
+        }),
+      ]);
+      if (ctx.state !== 'running')
+        throw Error('Audio is suspended. Check the output and press Play again.');
+      return ctx;
+    } catch (error) {
+      if (this.ctx === ctx) {
+        this.ctx = undefined;
+        this.ready = undefined;
+        void ctx.close().catch(() => {});
+      }
+      throw error;
+    } finally {
+      clearTimeout(timer);
+    }
   }
   async prepare(p: Session, from: number) {
     const buffers = new Map<string, AudioBuffer>();

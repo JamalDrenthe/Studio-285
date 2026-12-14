@@ -24,6 +24,15 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/tools" playwright-core@1.66.0
           node "$RUNNER_TEMP/tools/node_modules/playwright-core/cli.js" install --with-deps chromium firefox webkit
           echo "PLAYWRIGHT_CORE=$RUNNER_TEMP/tools/node_modules/playwright-core" >> "$GITHUB_ENV"
+      - name: Configure a virtual audio output for headless browsers
+        run: |
+          if ! command -v pulseaudio >/dev/null || ! command -v pactl >/dev/null; then
+            sudo apt-get install -y --no-install-recommends pulseaudio pulseaudio-utils
+          fi
+          pactl info >/dev/null 2>&1 || pulseaudio --start --exit-idle-time=-1
+          pactl load-module module-null-sink sink_name=studio_ci rate=48000
+          pactl set-default-sink studio_ci
+          echo "PULSE_SINK=studio_ci" >> "$GITHUB_ENV"
       - name: Verify rendering and production flow
         run: npm test
       - name: Firefox
