@@ -70,6 +70,7 @@ import { dawAudioEngine } from '../audio/DawAudioEngine';
 import { Recording, LegacyPanel, LivePanel, Macro, Meter, Range, time, tint, Wave } from './Controls';
 import { WaveEditor } from './WaveEditor';
 import { editRegion } from './regions';
+import { canLoadPrivateStarter, getPrivateStarter } from './privateStarter';
 import './vocal.css';
 
 function download(blob: Blob, name: string, extension = '.wav') {
@@ -99,6 +100,7 @@ export default function Studio({ produce }: { produce: () => void }) {
     [count, leadIn] = useState(false),
     [snap, grid] = useState(false),
     [writing, setWriting] = useState('');
+  const [ownerUid, setOwnerUid] = useState('');
   const [user, account] = useState(''),
     [cloud, docs] = useState<VocalDocument[]>([]),
     [rights, consent] = useState(false);
@@ -111,6 +113,8 @@ export default function Studio({ produce }: { produce: () => void }) {
     future = useRef<Session[]>([]),
     last = useRef(0),
     current = useRef(p);
+  const untouchedStarter = useRef<Session | null>(null);
+  const starterAttempt = useRef('');
   const archive = useRef<HTMLInputElement>(null),
     dialog = useRef<HTMLDialogElement>(null),
     file = useRef<HTMLInputElement>(null),
@@ -185,10 +189,10 @@ export default function Studio({ produce }: { produce: () => void }) {
       }
       throw Error('Audio unsaved · download session or free space and retry Save');
     }
-    await saveSession(next);
+    if (next !== untouchedStarter.current) await saveSession(next);
   }
-  async function open(next: Session) {
-    const lib = await restore(next);
+  async function open(next: Session, lib = undefined as Awaited<ReturnType<typeof restore>> | undefined) {
+    lib ??= await restore(next);
     unpersisted.current.clear();
     audio.assets = lib;
     audio.cache.clear();
@@ -243,6 +247,7 @@ export default function Studio({ produce }: { produce: () => void }) {
         if (active)
           unwatch = watchStudioAccount((a) => {
             account(a?.uid ?? '');
+            setOwnerUid(canLoadPrivateStarter(a) ? a!.uid : '');
             docs([]);
             consent(false);
           });
@@ -264,7 +269,37 @@ export default function Studio({ produce }: { produce: () => void }) {
     };
   }, []);
   useEffect(() => {
-    if (!ready) return;
+    if (!ownerUid) {
+      starterAttempt.current = '';
+      if (current.current === untouchedStarter.current) {
+        untouchedStarter.current = null;
+        void audio.stop();
+        setMode('idle');
+        void open(session());
+      }
+      return;
+    }
+    if (!ready || mode !== 'idle' || starterAttempt.current === ownerUid) return;
+    const before = current.current;
+    if (before.clips.length || before.name !== 'Midnight Session' || history.current.length || dialog.current?.open) return;
+    let active = true;
+    message('Opening private starter…');
+    void getPrivateStarter(ownerUid).then(async (starter) => {
+      if (!active || current.current !== before || dialog.current?.open) return;
+      starterAttempt.current = ownerUid;
+      if (!starter) { message('Ready'); return; }
+      untouchedStarter.current = starter.project;
+      await open(starter.project, starter.library);
+    }).catch(() => {
+      if (active && current.current === before) {
+        starterAttempt.current = ownerUid;
+        message('Private starter unavailable · your sessions are unchanged');
+      }
+    });
+    return () => { active = false; };
+  }, [ready, ownerUid, mode]);
+  useEffect(() => {
+    if (!ready || p === untouchedStarter.current) return;
     setWriting('Saving…');
     void save(p, false)
       .then(() => {

@@ -126,7 +126,8 @@ export function checkSession(p: Session) {
 export async function recall(
   data: { p: Session; files: { asset: string; parts: string[] }[] },
   user: string,
-  ctx: AudioContext,
+  ctx: BaseAudioContext,
+  keys?: { asset: (asset: string) => string },
 ) {
   const { retrieveRecording } = await import('../firebase/studioRecordings');
   const { p, files } = data;
@@ -135,6 +136,11 @@ export async function recall(
   for (const asset of assets(p)) {
     const entry = files.find((f) => f.asset === asset);
     if (!entry) throw Error('Incomplete backup');
+    const key = keys?.asset(asset) ?? id();
+    if (keys && await request('audio', (s) => s.get(key))) {
+      restored.set(asset, key);
+      continue;
+    }
     const parts: AudioBuffer[] = [];
     for (const key of entry.parts)
       parts.push(await ctx.decodeAudioData(await (await retrieveRecording(user, key)).arrayBuffer()));
@@ -145,7 +151,6 @@ export async function recall(
       channelData(part).forEach((x, c) => b.getChannelData(c).set(x, a));
       a += part.length;
     }
-    const key = id();
     await storeAudio(key, b);
     restored.set(asset, key);
   }

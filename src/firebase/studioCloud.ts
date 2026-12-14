@@ -1,6 +1,6 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
-import { addDoc, collection, deleteDoc, doc, getDocs, getFirestore, limit, orderBy, query, serverTimestamp } from 'firebase/firestore/lite';
+import { addDoc, collection, deleteDoc, doc, getDocs, getFirestore, limit, orderBy, query, serverTimestamp, where } from 'firebase/firestore/lite';
 import { isPresetValues, type PresetKind, type PresetValues } from './mixPreset';
 
 const app = initializeApp({
@@ -89,4 +89,17 @@ export async function vocalDocuments(expected:string):Promise<VocalDocument[]>{
  const snaps=await getDocs(query(documents(expected),orderBy('createdAt','desc'),limit(25)))
  documents(expected)
  return snaps.docs.map(s=>({id:s.id,...s.data()} as VocalDocument))
+}
+
+// Exact-name lookup keeps this starter available regardless of recent cloud sessions.
+export async function findPrivateStarter(expected: string, name: string): Promise<VocalDocument[]> {
+ const account = auth.currentUser;
+ if (account?.uid !== expected || !account.emailVerified || account.email !== 'info@jamaldrenthe.com') return [];
+ const snaps = await getDocs(query(documents(expected), where('name', '==', name), limit(25)));
+ documents(expected);
+ return snaps.docs.flatMap(d => {
+   const data = d.data();
+   return data.schema === 2 && data.kind === 'session' && typeof data.payload === 'string'
+     ? [{id:d.id,name,kind:'session' as const,payload:data.payload}] : [];
+ });
 }

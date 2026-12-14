@@ -21,6 +21,17 @@ export default function App() {
     hydrateSavedProjects();
   }, [hydrateSavedProjects]);
 
+  // Keep the owner starter ready in Production without touching any active saved project.
+  useEffect(() => {
+    if (vocal) return;
+    let active = true;
+    let stop = () => {};
+    void import('./vocal/privateProductionStarter').then(({ watchPrivateProductionStarter }) => {
+      if (active) stop = watchPrivateProductionStarter();
+    }).catch(() => {});
+    return () => { active = false; stop(); };
+  }, [vocal]);
+
   // Hydrate backend status (Lyria, Suno MCP discovered tools, cached audio assets) + WebSocket telemetry
   useEffect(() => {
     if (vocal || (!import.meta.env.DEV && location.hostname.endsWith('jamaldrenthe.com'))) return;

@@ -68,7 +68,7 @@ function TrackIcon({ icon, color }: { icon: string; color: string }) {
 export const PlaylistView: React.FC = () => {
   const tracks = useDawStore((s) => s.playlistTracks);
   const clips = useDawStore((s) => s.playlistClips);
-  const hasStarter = clips.some((clip) => clip.audioAssetId === STARTER_ASSET_ID);
+  const hasStarter = clips.some((clip) => clip.audioAssetId === STARTER_ASSET_ID || clip.id.startsWith('low-light-private-'));
   const currentBar = useDawStore((s) => s.currentBar);
   const loopEnabled = useDawStore((s) => s.loopEnabled);
   const loopStartBar = useDawStore((s) => s.loopStartBar);

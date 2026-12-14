@@ -13,14 +13,16 @@ function openDatabase(): Promise<IDBDatabase> {
   });
 }
 
-export async function writeRackSample(id: string, file: File): Promise<void> {
+export async function writeRackSample(id: string, file: File, replace = false): Promise<void> {
   const db = await openDatabase();
   try {
     await new Promise<void>((resolve, reject) => {
       const transaction = db.transaction(STORE, 'readwrite');
       transaction.oncomplete = () => resolve();
       transaction.onabort = () => reject(new Error('Could not save this sample in this browser.'));
-      transaction.objectStore(STORE).add(file, id);
+      const store = transaction.objectStore(STORE);
+      if (replace) store.put(file, id);
+      else store.add(file, id);
     });
   } finally {
     db.close();

@@ -659,6 +659,16 @@ class DawAudioEngine {
       throw new Error('Kies mono of stereo tot 3:50.');
     const id = PLAYLIST_SAMPLE_PREFIX + crypto.randomUUID();
     await writeRackSample(id, file);
+    return this.cachePlaylistSample(id, wave);
+  }
+
+  public async registerPrivateStarterSample(key: string, file: () => File, wave: AudioBuffer) {
+    const id = PLAYLIST_SAMPLE_PREFIX + key;
+    if (!await readRackSample(id)) await writeRackSample(id, file(), true);
+    return this.cachePlaylistSample(id, wave);
+  }
+
+  private cachePlaylistSample(id: string, wave: AudioBuffer) {
     const channels = Array.from({ length: wave.numberOfChannels }, (_, i) => wave.getChannelData(i));
     const peaks = Array.from({ length: 48 }, (_, j) => {
       const start = Math.floor(j * wave.length / 48);
