@@ -25,7 +25,12 @@ async function authenticate({username, password, profile}) {
   await auth.authStateReady();
   await signOut(auth);
   const email = username + '@users.studio285.app';
-  if (!profile) return (await signInWithEmailAndPassword(auth, email, password)).user;
+  if (!profile) {
+    const {user} = await signInWithEmailAndPassword(auth, email, password);
+    const mapping = await getDoc(doc(db,'usernames',username));
+    if (mapping.data()?.uid !== user.uid) throw Object.assign(Error(),{code:'auth/invalid-credential'});
+    return user;
+  }
   const {user} = await createUserWithEmailAndPassword(auth, email, password);
   const mapping = doc(db,'usernames',username);
   let commitStarted = false;
