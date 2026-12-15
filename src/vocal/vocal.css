@@ -1306,10 +1306,22 @@
 .v-tempo-stepper input::-webkit-outer-spin-button { appearance: none; margin: 0; }
 .v-transport-views { flex: none; }
 .v-transport-views button > svg { color: #a7b7cf; }
+#v-master-panel { background: linear-gradient(125deg, #222936, #191e29); }
+#v-master-panel h4 { color: #f8cf82; }
+.v-studio .v-strip.master { cursor: default; }
+.v-studio .v-strip.master > button {
+  min-height: 0;
+  padding: 0 2px;
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 700;
+  border-color: transparent;
+  background: transparent;
+}
 .v-mixer-panel { display: contents; }
 .v-mixer-panel[hidden] { display: none; }
 .v-studio .v-transport-views button[aria-expanded='false'] { color: #b6c4d6; }
-.v-body :is(h3,.v-inspector):focus-visible { outline: 2px solid #a6e8f4; outline-offset: -2px; }
+.v-body :is(h3,#v-master-title):focus-visible { outline: 2px solid #a6e8f4; outline-offset: -2px; }
 
 @media (max-width: 960px) {
   .v-studio .v-head,.v-studio .v-transport { padding-inline: 12px; gap: 8px; }
