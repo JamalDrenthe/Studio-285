@@ -341,7 +341,8 @@ export function duplicateProjectInLibrary(
     library,
     {
       name: baseCopyName,
-      snapshot: source.snapshot,
+      snapshot: {...source.snapshot, vocalSessionId:undefined,
+        playlistTracks:source.snapshot.playlistTracks.map(t=>({...t,vocalTrackId:undefined}))},
       saveAsNew: true,
       nowIso,
     },

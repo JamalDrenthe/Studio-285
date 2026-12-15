@@ -24,6 +24,9 @@ export interface PlaylistClip {
   lowLightOriginal?: boolean;
   patternOffsetSteps?: number;
   audioOffsetBars?: number;
+  audioTrimDb?: number;
+  audioFadeInSeconds?: number;
+  audioFadeOutSeconds?: number;
   audioAssetId?: string;
   waveformPeaks?: number[];
   muted?: boolean;
@@ -37,6 +40,7 @@ export interface PlaylistTrack {
   color: string;
   category: TrackCategory;
   mixerInsert: number;
+  vocalTrackId?: string;
   muted: boolean;
   solo: boolean;
   icon: string;
@@ -228,6 +232,7 @@ export interface DawProjectSnapshot {
   stepPatterns?: StepPattern[];
   legacyRackInSong?: boolean;
   lowLightSource?: LowLightSource;
+  vocalSessionId?: string;
   selectedStepRowId: string;
   pianoRollNotes: PianoRollNote[];
   pianoRollScaleLock: boolean;

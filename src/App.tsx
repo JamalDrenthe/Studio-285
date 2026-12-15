@@ -102,7 +102,9 @@ export default function App() {
         e.preventDefault();
         const st = useDawStore.getState();
         if (st.activeProjectId) {
-          st.saveCurrentProject(st.activeProjectName, false);
+          void import('./vocal/linkedProduction').then(async ({syncActiveProductionToVocal}) => {
+            if (!await syncActiveProductionToVocal()) st.saveCurrentProject(st.activeProjectName, false);
+          }).catch(e => useDawStore.setState({samplePlaybackWarning:e instanceof Error ? e.message : 'Project sync failed.'}));
         } else {
           st.setActiveModal('projects');
         }
@@ -142,7 +144,11 @@ export default function App() {
       <Production
         vocal={() => {
           dawAudioEngine.stop();
-          setVocal(true);
+          void import('./vocal/linkedProduction').then(async ({syncActiveProductionToVocal}) => {
+            await syncActiveProductionToVocal(true);
+            dawAudioEngine.releaseLinkedVocalAudio();
+            setVocal(true);
+          }).catch(e => useDawStore.setState({samplePlaybackWarning:e instanceof Error ? e.message : 'Project sync failed.'}));
         }}
       />
     </Suspense>

@@ -378,6 +378,12 @@ class DawAudioEngine {
     })();
   }
 
+  public releaseLinkedVocalAudio(): void {
+    for (const id of this.rackDecoded.keys()) {
+      if (id.startsWith('playlist:vocal:')) this.rackDecoded.delete(id);
+    }
+  }
+
   public stop(): void {
     ++this.playbackSession;
     if (this.schedulerTimer !== null) {
@@ -543,7 +549,8 @@ class DawAudioEngine {
     if (state.transportMode === 'song') {
       state.playlistClips.forEach((clip) => {
         if (clip.muted || !clip.audioAssetId || !lowLightClipInSource(clip,state.lowLightSource)) return;
-        const clipStartSixteenth = Math.round((clip.startBar - 1) * 16);
+        const exactStart = (clip.startBar - 1) * 16;
+        const clipStartSixteenth = Math.floor(exactStart + 1e-8);
         const trigKey = `${clip.id}_${Math.floor(barPos)}`;
         const elapsed = globalStep - clipStartSixteenth;
         if ((elapsed === 0 || (resumeActiveClips && elapsed > 0 && elapsed < 16 * clip.lengthBars))
@@ -555,15 +562,36 @@ class DawAudioEngine {
             if (track && !track.muted && (track.solo || !state.playlistTracks.some(t=>t.solo))) {
               const ch = this.channels.get(track.mixerInsert) ?? this.channels.get(18);
               if (ch) {
-                const offset = ((clip.audioOffsetBars ?? 0) * 16 + elapsed) * sixteenthSec;
-                const remaining = Math.min(buf.duration - offset, (clip.lengthBars * 16 - elapsed) * sixteenthSec);
+                const sinceStart = Math.max(0, globalStep - exactStart) * sixteenthSec;
+                const when = t + Math.max(0, exactStart - globalStep) * sixteenthSec;
+                const offset = (clip.audioOffsetBars ?? 0) * 16 * sixteenthSec + sinceStart;
+                const clipSeconds = clip.lengthBars * 16 * sixteenthSec;
+                const remaining = Math.min(buf.duration - offset, clipSeconds - sinceStart);
                 if (remaining <= 0) return;
                 const src = this.ctx.createBufferSource();
                 src.buffer = buf;
-                src.connect(ch.input);
-                src.start(t, offset, remaining);
+                if (clip.audioTrimDb || clip.audioFadeInSeconds || clip.audioFadeOutSeconds) {
+                  const gain = this.ctx.createGain();
+                  const level = Math.pow(10, (clip.audioTrimDb ?? 0) / 20);
+                  const fadeIn = Math.min(clip.audioFadeInSeconds ?? 0, clipSeconds / 2);
+                  const fadeOut = Math.min(clip.audioFadeOutSeconds ?? 0, clipSeconds / 2);
+                  const outStart = clipSeconds - fadeOut;
+                  const initial = fadeIn > 0 && sinceStart < fadeIn ? sinceStart / fadeIn :
+                    fadeOut > 0 && sinceStart > outStart ? (clipSeconds - sinceStart) / fadeOut : 1;
+                  gain.gain.setValueAtTime(level * initial, when);
+                  if (fadeIn > sinceStart) gain.gain.linearRampToValueAtTime(level, when + fadeIn - sinceStart);
+                  if (fadeOut > 0) {
+                    if (outStart > sinceStart) gain.gain.setValueAtTime(level, when + outStart - sinceStart);
+                    gain.gain.linearRampToValueAtTime(0, when + clipSeconds - sinceStart);
+                  }
+                  src.connect(gain); gain.connect(ch.input);
+                  src.onended = () => { gain.disconnect(); this.activeBufferSources.delete(src); };
+                } else {
+                  src.connect(ch.input);
+                  src.onended = () => this.activeBufferSources.delete(src);
+                }
+                src.start(when, offset, remaining);
                 this.activeBufferSources.add(src);
-                src.onended = () => this.activeBufferSources.delete(src);
               }
             }
           }
@@ -648,6 +676,10 @@ class DawAudioEngine {
         if (!response.ok) throw new Error('The Studio starter beat could not be loaded.');
         buffer = await decoder.decodeAudioData(await response.arrayBuffer());
       }
+      if (!buffer && clip.audioAssetId.startsWith('playlist:vocal:')) {
+        const { readVocalAudio } = await import('../vocal/storage');
+        buffer = (await readVocalAudio(clip.audioAssetId.slice('playlist:vocal:'.length))) ?? undefined;
+      }
       if(!buffer){
         const local=await readRackSample(clip.audioAssetId);
         if(local)buffer=await decoder.decodeAudioData(await local.arrayBuffer());
@@ -724,6 +756,13 @@ class DawAudioEngine {
   private async prepareRackSample(id: string): Promise<boolean> {
     if (this.rackDecoded.has(id)) return true;
     try {
+      if (id.startsWith('playlist:vocal:')) {
+        const { readVocalAudio } = await import('../vocal/storage');
+        const wave = await readVocalAudio(id.slice('playlist:vocal:'.length));
+        if (!wave || wave.duration > MAX_PLAYLIST_SAMPLE_SECONDS || wave.numberOfChannels > 2) return false;
+        this.rackDecoded.set(id, wave);
+        return true;
+      }
       const blob = await readRackSample(id);
       const playlist = id.startsWith(PLAYLIST_SAMPLE_PREFIX);
       if (!blob || !this.ctx || blob.size > (playlist ? MAX_PLAYLIST_SAMPLE_BYTES : MAX_RACK_SAMPLE_BYTES)) return false;

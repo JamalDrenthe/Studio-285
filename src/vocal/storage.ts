@@ -19,6 +19,7 @@ async function request<T>(store: string, fn: (s: IDBObjectStore) => IDBRequest, 
   });
 }
 export const sessions = () => request<Session[]>('sessions', (s) => s.getAll());
+export const readVocalSession = (key: string) => request<Session | undefined>('sessions', (s) => s.get(key));
 export const presets = () => request<{ name: string; mix: Preset }[]>('presets', (s) => s.getAll());
 export const savePreset = (name: string, mix: Preset) =>
   request('presets', (s) => s.put({ name, mix }, name), true);
@@ -29,11 +30,20 @@ export async function save(p: Session) {
 export const storeAudio = (asset: string, b: AudioBuffer) =>
   request('audio', (s) => s.put({ channels: channelData(b), rate: b.sampleRate }, asset), true);
 export const assets = (p: Session) => Array.from(new Set(p.clips.map((c) => c.asset)));
+export async function readVocalAudio(key: string) {
+  if (key.startsWith('rack:playlist:')) {
+    const { readRackSample } = await import('../audio/localRackSamples');
+    const blob = await readRackSample(key.slice(5));
+    return blob ? new OfflineAudioContext(1, 1, 48000).decodeAudioData(await blob.arrayBuffer()) : null;
+  }
+  const src = await request<{ channels: Float32Array[]; rate: number } | undefined>('audio', (s) => s.get(key));
+  return src ? buffer(src.channels, src.rate) : null;
+}
 export async function restore(p: Session) {
   const lib: Library = new Map();
   for (const key of assets(p)) {
-    const src = await request<{ channels: Float32Array[]; rate: number }>('audio', (s) => s.get(key));
-    if (src) lib.set(key, buffer(src.channels, src.rate));
+    const wave = await readVocalAudio(key);
+    if (wave) lib.set(key, wave);
   }
   return lib;
 }
