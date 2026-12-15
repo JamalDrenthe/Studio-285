@@ -167,7 +167,7 @@ export function ProductionShortcuts({ vocal }: { vocal:(command?:VocalCommand)=>
         })()}>MIDI-apparaten zoeken</button>
         {midi&&<label className="grid gap-1">MIDI-ingang<select className="rounded bg-slate-800 p-2" value={device} onChange={e=>setDevice(e.target.value)}><option value="">Geen</option>{ports.map(port=><option key={port.id} value={port.id}>{port.name??'MIDI-ingang'}</option>)}</select></label>}
         {announcement&&<p role="status">{announcement}</p>}
-      </div>:<dl className="mb-4 grid grid-cols-2 gap-2"><dt>Project</dt><dd>{name}</dd><dt>Tempo</dt><dd>{bpm} BPM</dd><dt>Clips</dt><dd>{clips}</dd><dt>MIDI-noten</dt><dd>{notes}</dd></dl>}
+      </div>:info==='song'?<dl className="mb-4 grid grid-cols-2 gap-2"><dt>Project</dt><dd>{name}</dd><dt>Tempo</dt><dd>{bpm} BPM</dd><dt>Clips</dt><dd>{clips}</dd><dt>MIDI-noten</dt><dd>{notes}</dd></dl>:null}
       <form method="dialog"><button className="rounded border border-white/20 px-3 py-2">Sluiten</button></form>
     </dialog>
   </>;

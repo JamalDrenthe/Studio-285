@@ -2,7 +2,12 @@ const textControls='input, textarea, select, [contenteditable]:not([contentedita
 export function canRouteStudioKey(event:KeyboardEvent) {
   if(event.defaultPrevented||event.isComposing||event.key==='Process'||event.getModifierState?.('AltGraph'))return false;
   if (typeof Element!=='undefined'&&event.target instanceof Element) {
-    if(event.target.closest(textControls))return false;
+    if(event.target.closest(textControls)){
+      const functionKey=/^F(?:[5-9]|1[012])$/.test(event.key)&&!event.ctrlKey&&!event.metaKey&&!event.altKey&&!event.shiftKey;
+      const saveFromSlider=(event.ctrlKey||event.metaKey)&&event.code==='KeyS'&&!event.altKey&&
+        !!event.target.closest('input[type="range"],[role="slider"]');
+      if(!functionKey&&!saveFromSlider)return false;
+    }
     if((event.code==='Space'||event.key==='Enter') && event.target.closest('button,a[href],[role="button"],summary'))return false;
   }
   return true;
