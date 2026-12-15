@@ -100,12 +100,13 @@ test('ZIP produces WAV waves and Spliced MIDI in Playlist, Rack, Piano Roll and 
     });
     await page.locator('[data-vocal-midi="Bass"]').waitFor();
     assert.equal(await page.locator('.v-clip:not(.v-midi-clip)').count(),2);
-    assert.equal(await button('Mute MIDI Bass').getAttribute('aria-pressed'),'true');
+    assert.equal(await button('Mute MIDI Bass').getAttribute('aria-pressed'),'false');
     await button('Production').click();
     await page.waitForFunction(()=>document.querySelectorAll('[data-audio-waveform]').length===2);
     assert.equal(await page.locator('[data-playlist-clip]').count(),3);
     await page.keyboard.press('F6');
     await page.getByText('Bass_one_shot_C2.wav',{exact:true}).waitFor();
+    await button('Mute Bass MIDI').click();
     await button('Unmute Bass MIDI').click();
     await button('Piano Roll Bass').click();
     assert.equal(await page.getByLabel('MIDI pattern').locator('option:checked').innerText(),'Bass');

@@ -164,7 +164,7 @@ function mixGraph(ctx: BaseAudioContext, p: Session, at: number, from: number) {
     echo.delayTime.value = 45 / p.bpm;
     const solo = p.tracks.some((t) => t.solo);
     strips.forEach((s, i) => {if(p.tracks[i])s.sync(p.tracks[i], solo);});
-    midiGains.forEach((g,i)=>g.gain.setTargetAtTime(solo||(p.midiOverlays?.[i]?.muted??true)?0:1,ctx.currentTime,.007));
+    midiGains.forEach((g,i)=>g.gain.setTargetAtTime(solo||(p.midiOverlays?.[i]?.muted ?? false)?0:1,ctx.currentTime,.007));
   }
   sync(p);
   return {
@@ -303,7 +303,7 @@ export class VocalAudio {
   }
   async export(p: Session) {
     const buffers = await this.prepare(p, 0);
-    if (!buffers.size && !p.midiOverlays?.some(o=>!(o.muted??true))) throw Error('No active clips');
+    if (!buffers.size && !p.midiOverlays?.some(o=>!(o.muted ?? false))) throw Error('No active clips');
     const duration = this.duration(p, buffers);
     if (duration > 1200) throw Error('Mix exceeds 20 minutes');
     const ctx = new OfflineAudioContext(2, Math.ceil(duration * 48000), 48000);

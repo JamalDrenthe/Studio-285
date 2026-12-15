@@ -27,6 +27,6 @@ test('one shot matching is role and pitch aware; private references and timestam
  assert.equal(match.drums?.[36]?.id,'c'.repeat(64));
  const s={bpm:128,playlistTracks:[],playlistClips:[],pianoRollNotes:[]};
  const built=buildMidiRows([match],s);
- assert.ok(built.tracks[0].muted);
- assert.deepEqual(captureMidiOverlays({bpm:s.bpm,playlistTracks:built.tracks,playlistClips:built.clips,pianoRollNotes:built.notes}),[{...match,muted:true,startMs:0}]);
+ assert.equal(built.tracks[0].muted,false);
+ assert.deepEqual(captureMidiOverlays({bpm:s.bpm,playlistTracks:built.tracks,playlistClips:built.clips,pianoRollNotes:built.notes}),[{...match,muted:false,startMs:0}]);
 });

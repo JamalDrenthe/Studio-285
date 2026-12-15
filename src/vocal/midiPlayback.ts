@@ -6,7 +6,7 @@ export async function fetchMidiWaves(overlays: MidiOverlay[], context:BaseAudioC
   if(!overlays.length) return library;
   const ids=new Set<string>();
   for(const o of overlays) {
-    if(!includeMuted&&(o.muted??true)) continue;
+    if(!includeMuted&&(o.muted ?? false)) continue;
     if(o.sample) ids.add(o.sample.id);
     for(const drum of Object.values(o.drums??{})) ids.add(drum.id);
   }

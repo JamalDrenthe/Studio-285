@@ -19,7 +19,7 @@ export function buildMidiRows(overlays: MidiOverlay[], s: Arrangement) {
   const source=s.playlistTracks.find(t=>t.name.toLowerCase()===name.toLowerCase());
   const id=crypto.randomUUID(), trackId=nextId++, color=source?.color??'#6ee7d8';
   tracks.push({id:trackId,numberLabel:trackId,name:name+' MIDI',color,category:source?.category??'synth',
-   mixerInsert:source?.mixerInsert??9,muted:muted ?? true,solo:false,icon:'music'});
+   mixerInsert:source?.mixerInsert??9,muted:muted ?? false,solo:false,icon:'music'});
   clips.push({id,name,trackId,startBar,lengthBars,color,type:'pattern',midi:{
    ...(sample?{sampleId:'spliced:'+sample.id,sampleName:sample.name,root:sample.root}:{}),
    ...(drums?{drums:Object.fromEntries(Object.entries(drums).map(([key,v])=>[key,{...v,id:'spliced:'+v.id}]))}:{})

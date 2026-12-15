@@ -68,7 +68,7 @@ export const PianoRollView: React.FC = () => {
       useDawStore.setState({playlistTracks:[...current.playlistTracks,...result.tracks],playlistClips:[...current.playlistClips,...result.clips],
         pianoRollNotes:[...current.pianoRollNotes,...result.notes]});
       setPickedMidi(result.clips[0].id);
-      setStatus(result.notes.length+' notes imported. MIDI tracks are muted so the original mix stays intact.');
+      setStatus(result.notes.length+' notes imported. WAV and MIDI layers play together; mute a channel only if you choose.');
     } catch (e) { setStatus(e instanceof Error ? e.message : 'MIDI import failed.'); }
   }
   function instrument(sampleId?:string,sampleName?:string,root?:number) {

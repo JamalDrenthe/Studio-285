@@ -953,11 +953,11 @@ export default function Studio({ produce }: { produce: () => void }) {
                   <div className="v-label">
                     <span><Music2 size={16}/></span>
                     <div><b>{o.name} MIDI</b><small>{o.sample?.name || (o.drums ? `${Object.keys(o.drums).length} drum samples` : 'No Spliced match')}</small></div>
-                    <button aria-pressed={o.muted??true} aria-label={`Mute MIDI ${o.name}`} onClick={()=>change({...p,
-                      midiOverlays:p.midiOverlays?.map((v,j)=>j===i?{...v,muted:!(v.muted??true)}:v)})}>M</button>
+                    <button aria-pressed={o.muted ?? false} aria-label={`Mute MIDI ${o.name}`} onClick={()=>change({...p,
+                      midiOverlays:p.midiOverlays?.map((v,j)=>j===i?{...v,muted:!(v.muted ?? false)}:v)})}>M</button>
                   </div>
                   <div className="v-lane" style={{backgroundSize:`${seconds*zoom}px 100%, ${seconds*zoom/4}px 100%`}}>
-                    <button className={'v-clip v-midi-clip '+((o.muted??true)?'muted':'')} disabled={running||locked}
+                    <button className={'v-clip v-midi-clip '+((o.muted ?? false)?'muted':'')} disabled={running||locked}
                       style={{left:(o.startMs??0)*zoom/1000,width:Math.max(32,(midiOverlayEnd(o)-(o.startMs??0)/1000)*zoom)}}
                       onClick={()=>void run(switchMode)} title="Edit the notes in Production">
                       <Music2 size={12}/><b>{o.notes.length} notes · Piano Roll in Production</b>
