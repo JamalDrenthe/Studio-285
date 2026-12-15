@@ -47,3 +47,10 @@ firebase emulators:exec --project demo-studio285 --only firestore "node scripts/
 ```
 
 De cloudtest gebruikt een lokale identiteit, de echte Firestore-emulator en een gesimuleerde opslagroute. De R2-handlers worden ook afzonderlijk getest. Voor livegang zijn een geautoriseerde preview, verificatie van de privésync met het echte account, Safari/iOS, controle van de GitHub-workflow en vrijgave van productiewijzigingen nodig. Test na publicatie op beide domeinen de nieuwe versie, toegang voor gasten, eigenaarstoegang, opname, herladen en export. Bewaar de vorige Pages-deployment en de bestaande Firestore-regels. Bij een regressie kan Pages terug naar de vorige geslaagde productieversie. Behoud opgeslagen V2-documenten en audio bij herstel. Controleer na herstel opnieuw beide domeinen en de privé-endpoints.
+
+
+### Spoorbediening
+
+Gebruik **M** (mute), **S** (solo), de volumeschuif en de panknop direct links van de golfvorm. De faders delen hun waarden met Mixer. Dubbelklik op volume of pan om terug te gaan naar 0 dB of midden.
+
+Met **R** op het spoor kies je de bestemming van de eerstvolgende opname; dit opent de microfoon nog niet. Gebruik daarna **Record** of de toets **R** om te starten. Eén spoor tegelijk kan gewapend zijn; zonder gewapend spoor neemt Studio op het geselecteerde spoor op. **I** schakelt de live microfoonmonitor aan of uit. Kies eerst je ingangsapparaat en draag een koptelefoon om rondzingen te voorkomen. Monitoring neemt op zichzelf niets op en stopt zodra je de opname of het transport stopt. Spoorvolume, pan, mute en solo worden opgeslagen; opnamebewapening en monitoring staan na heropenen uit.
