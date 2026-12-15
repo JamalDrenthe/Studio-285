@@ -1110,3 +1110,26 @@
 .v-midi-row .v-label { box-shadow: inset 2px 0 #60d7cd; }
 .v-midi-clip { display:flex; gap:6px; align-items:center; background:#174447; color:#d5fffa; text-align:left; }
 .v-midi-clip.muted { opacity:.5; }
+
+.v-midi-switch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+  gap: 6px 12px;
+  padding: 8px 12px;
+  background: #102530;
+  border-bottom: 1px solid #2e5664;
+  color: #b6edf3;
+  font-size: 12px;
+}
+.v-midi-switch > div { display: flex; flex-wrap: wrap; gap: 6px; }
+.v-midi-switch button {
+  min-height: 28px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid #427282;
+}
+.v-midi-switch button:hover { background: #1d4352; }
+.v-midi-switch button:focus-visible { outline: 2px solid #7ae3ef; }

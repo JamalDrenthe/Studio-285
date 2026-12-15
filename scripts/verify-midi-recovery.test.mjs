@@ -5,7 +5,12 @@ import { createServer } from 'vite';
 import { session, track } from '../src/vocal/model.ts';
 const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE||'playwright-core');
 
-test('An older local Vocal session recovers only MIDI from the owner backup and keeps WAV placement', {timeout:60000},async()=>{
+for (const scenario of ['normal','slow','offline','cancel']) test({
+ normal:'An older local Vocal session recovers MIDI without changing WAV placement',
+ slow:'Production keeps MIDI when private lookup takes longer than the old timeout',
+ offline:'An explicit choice opens WAV-only Production if private MIDI is unavailable',
+ cancel:'The user can cancel waiting without leaving Vocal Studio',
+}[scenario], {timeout:60000},async()=>{
  const p=session();
  p.name='Recovery fixture';p.bpm=128;
  p.tracks=[track('Bass',0,'Flat')];
@@ -21,7 +26,7 @@ test('An older local Vocal session recovers only MIDI from the owner backup and 
     return code.replace('export const watchStudioAccount =','const _realWatchStudioAccount =')
       .replace('export async function findPrivateStarter(', 'async function _realFindPrivateStarter(')
       +`\nexport const watchStudioAccount=cb=>{queueMicrotask(()=>cb({uid:'synthetic',email:'info@jamaldrenthe.com',emailVerified:true}));return ()=>{}};\n
-         export const findPrivateStarter=async(uid,name)=>name===${JSON.stringify(cached.name)}?[${JSON.stringify(cached)}]:[];`;
+         export const findPrivateStarter=async(uid,name)=>{if(name!==${JSON.stringify(cached.name)})return [];if(${scenario==="offline"})throw Error("synthetic offline");if(${scenario!=="normal"})await new Promise(r=>setTimeout(r,3700));return [${JSON.stringify(cached)}];};`;
   },
  }]});
  let browser;
@@ -41,16 +46,28 @@ test('An older local Vocal session recovers only MIDI from the owner backup and 
   await button('Midnight Session').click();
   await page.locator('input[accept=".s285"]').setInputFiles({name:'Test.s285',mimeType:'application/octet-stream',
     buffer:Buffer.concat([header,file,Buffer.alloc(48000*4)])});
-  await page.locator('footer').getByText('MIDI recovered from private backup. Your WAV clips are unchanged.',{exact:true}).waitFor();
+  if(scenario==='normal') await page.locator('footer').getByText('MIDI recovered from private backup. Your WAV clips are unchanged.',{exact:true}).waitFor();
   await button('Production').click();
+  if(scenario==='slow') await page.getByText('Looking for MIDI in your private backup…',{exact:true}).waitFor();
+  if(scenario==='cancel') {
+    await button('Stay in Vocal Studio').click();
+    await button('Production').waitFor();
+    assert.equal(await page.locator('.v-midi-switch').count(),0);
+    assert.equal(downloads,0);
+    return;
+  }
+  if(scenario==='offline') {
+    await page.getByText('MIDI is not available yet. Your WAV clips are ready.',{exact:true}).waitFor();
+    await button('Open Production without MIDI').click();
+  }
   await page.locator('[data-audio-waveform]').waitFor();
-  assert.equal(await page.locator('[data-playlist-clip]').count(),2);
+  assert.equal(await page.locator('[data-playlist-clip]').count(),scenario==='offline'?1:2);
   assert.equal(downloads,0);
   const state=await page.evaluate(async()=>{
     const s=(await import('/src/store/useDawStore.ts')).useDawStore.getState();
     return {start:s.playlistClips.find(c=>c.type==='audio').startBar,notes:s.pianoRollNotes.length};
   });
-  assert.equal(state.notes,1);
+  assert.equal(state.notes,scenario==='offline'?0:1);
   assert.ok(Math.abs((state.start-1)*240/128-1)<1e-8);
  }finally{await browser?.close();await server.close();}
 });
