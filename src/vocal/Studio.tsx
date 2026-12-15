@@ -72,6 +72,8 @@ import { Recording, LegacyPanel, LivePanel, Macro, Meter, Range, time, tint, Wav
 import { WaveEditor } from './WaveEditor';
 import { editRegion } from './regions';
 import { canLoadPrivateStarter, getPrivateStarter } from './privateStarter';
+import { readMidiRecovery, recoverMidiMetadata } from './privateMidiRecovery';
+import { useDawStore } from '../store/useDawStore';
 import './vocal.css';
 
 function download(blob: Blob, name: string, extension = '.wav') {
@@ -116,6 +118,23 @@ export default function Studio({ produce }: { produce: () => void }) {
     current = useRef(p);
   const untouchedStarter = useRef<Session | null>(null);
   const starterAttempt = useRef('');
+  const midiRecovery = useRef<{uid:string; id:string; name:string; docs:ReturnType<typeof readMidiRecovery>} | null>(null);
+  const currentOwner = useRef('');
+  const appliedMidiRecoveries = useRef(new Set<string>());
+  const requestMidiRecovery = (next:Session) => {
+    const owner = currentOwner.current;
+    const existing = midiRecovery.current;
+    if (existing?.uid===owner && existing.id===next.id && existing.name===next.name) return existing.docs;
+    const docs=readMidiRecovery(owner,next.name);
+    midiRecovery.current={uid:owner,id:next.id,name:next.name,docs};
+    void docs.catch(()=>{if(midiRecovery.current?.docs===docs) midiRecovery.current=null;});
+    return docs;
+  };
+  const existingProductionMidi = (next:Session) => useDawStore.getState().savedProjects.some(project=>
+    project.snapshot.vocalSessionId===next.id&&project.snapshot.playlistClips.some(clip=>clip.midi));
+  const shouldRecoverMidi = (next:Session) =>
+    !!currentOwner.current&&next.midiOverlays===undefined&&next.clips.length>0&&!appliedMidiRecoveries.current.has(next.id)&&
+    next!==untouchedStarter.current&&!existingProductionMidi(next);
   const zipInput = useRef<HTMLInputElement>(null);
   const archive = useRef<HTMLInputElement>(null),
     dialog = useRef<HTMLDialogElement>(null),
@@ -249,7 +268,8 @@ export default function Studio({ produce }: { produce: () => void }) {
         if (active)
           unwatch = watchStudioAccount((a) => {
             account(a?.uid ?? '');
-            setOwnerUid(canLoadPrivateStarter(a) ? a!.uid : '');
+            currentOwner.current = canLoadPrivateStarter(a) ? a!.uid : '';
+            setOwnerUid(currentOwner.current);
             docs([]);
             consent(false);
           });
@@ -300,6 +320,21 @@ export default function Studio({ produce }: { produce: () => void }) {
     });
     return () => { active = false; };
   }, [ready, ownerUid, mode]);
+  useEffect(() => {
+    if (!ready || mode!=='idle' || !shouldRecoverMidi(p)) return;
+    let active=true;
+    const owner=currentOwner.current;
+    void requestMidiRecovery(p).then(docs=>{
+      const latest=current.current;
+      if(!active||owner!==currentOwner.current||latest.id!==p.id||latest.name!==p.name||!shouldRecoverMidi(latest)) return;
+      const next=recoverMidiMetadata(latest,docs);
+      if(!next) return;
+      appliedMidiRecoveries.current.add(next.id);
+      change(next);
+      message('MIDI recovered from private backup. Your WAV clips are unchanged.');
+    }).catch(()=>{ /* Keep the local copy usable when cloud metadata is unavailable. */ });
+    return ()=>{active=false;};
+  }, [ready,mode,p.id,p.name,p.midiOverlays,ownerUid]);
   useEffect(() => {
     if (!ready || p === untouchedStarter.current) return;
     setWriting('Saving…');
@@ -595,12 +630,26 @@ export default function Studio({ produce }: { produce: () => void }) {
   const master = (key: keyof Session['master'], value: number) =>
     change({ ...p, master: { ...p.master, [key]: value } }, true);
   const switchMode = async () => {
-    await save(p);
+    let next = current.current;
+    const owner=currentOwner.current;
+    if(shouldRecoverMidi(next)) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        const docs=await Promise.race([requestMidiRecovery(next),new Promise<[]>(resolve=>{timer=setTimeout(()=>resolve([]),2200);})]);
+        if(owner===currentOwner.current&&current.current===next&&shouldRecoverMidi(next)) {
+          const recovered=recoverMidiMetadata(next,docs);
+          if(recovered) { next=recovered; appliedMidiRecoveries.current.add(next.id); change(next); message('MIDI recovered from private backup.'); }
+        }
+      } catch { /* Production remains available offline. */ }
+      finally { if(timer!==undefined) clearTimeout(timer); }
+    }
+    next=current.current;
+    await save(next);
     // Leave the unrelated Production arrangement untouched when opening the untouched factory starter.
-    if ((p.clips.length || p.midiOverlays?.length) && p !== untouchedStarter.current && p.name !== 'Low Light 92') {
-      if (p.clips.some(c=>!audio.assets.has(c.asset))) throw Error('Relink missing audio before opening Production.');
+    if ((next.clips.length || next.midiOverlays?.length) && next !== untouchedStarter.current && next.name !== 'Low Light 92') {
+      if (next.clips.some(c=>!audio.assets.has(c.asset))) throw Error('Relink missing audio before opening Production.');
       const { openLinkedProduction } = await import('./linkedProduction');
-      openLinkedProduction(p, audio.assets);
+      openLinkedProduction(next, audio.assets);
     }
     produce();
   };
