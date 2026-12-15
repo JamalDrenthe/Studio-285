@@ -110,7 +110,12 @@ export default function Studio({ produce, initialCommand }: { produce: () => voi
   const chromeMenu = useRef<HTMLDivElement>(null);
   const menuToggle = useRef<HTMLButtonElement>(null);
   const [mixerVisible, setMixerVisible] = useState(true);
-  const masterInspector = useRef<HTMLDivElement>(null);
+  const [masterVisible, setMasterVisible] = useState(false);
+  const masterToggle = useRef<HTMLButtonElement>(null);
+  const masterHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (masterVisible) masterHeading.current?.focus();
+  }, [masterVisible]);
   useEffect(() => {
     if (!studioMenu) return;
     const dismiss = (event: PointerEvent) => {
@@ -884,7 +889,7 @@ export default function Studio({ produce, initialCommand }: { produce: () => voi
         </div>
         <div className="v-transport-views">
           <button type="button" aria-expanded={mixerVisible} aria-controls="v-mixer-panel" onClick={() => setMixerVisible(visible => !visible)}><SlidersVertical size={17} /> Mixer</button>
-          <button type="button" onClick={() => { panel('Routing'); masterInspector.current?.focus(); }}><SlidersVertical size={17} /> Master</button>
+          <button type="button" ref={masterToggle} aria-expanded={masterVisible} aria-controls="v-master-panel" onClick={() => setMasterVisible(visible => !visible)}><SlidersVertical size={17} /> Master</button>
         </div>
       </div>
       {midiSwitch && <div className="v-midi-switch">
@@ -1166,8 +1171,11 @@ export default function Studio({ produce, initialCommand }: { produce: () => voi
                   <output>{a.volume.toFixed(1)} dB</output>
                 </div>
               ))}
-              <div className="v-strip master" style={tint('#f8cf82')} onClick={() => panel('Routing')}>
-                <b>Master</b>
+              <div className="v-strip master" style={tint('#f8cf82')}>
+                <button type="button" aria-label="Show Master controls" aria-controls="v-master-panel" onClick={() => {
+                  if (masterVisible) masterHeading.current?.focus();
+                  else setMasterVisible(true);
+                }}>Master</button>
                 <small>STEREO</small>
                 <div>
                   <input
@@ -1263,7 +1271,25 @@ export default function Studio({ produce, initialCommand }: { produce: () => voi
               </button>
             ))}
           </nav>
-          <div className="v-inspector" ref={masterInspector} tabIndex={-1} aria-label="Vocal mixer inspector">
+          <div className="v-inspector" aria-label="Vocal mixer inspector">
+            <section id="v-master-panel" aria-labelledby="v-master-title" hidden={!masterVisible}>
+              <div className="v-row">
+                <h4 id="v-master-title" ref={masterHeading} tabIndex={-1} className="v-grow">Master · Glue & peak limiter</h4>
+                <button type="button" aria-label="Hide Master controls" onClick={() => {
+                  setMasterVisible(false);
+                  masterToggle.current?.focus();
+                }}><X size={15} /></button>
+              </div>
+              <Range param={['Master level dB', 0, -60, 10, 0.5]} value={p.master.level} set={(n) => master('level', n)} />
+              {(['threshold', 'ratio', 'ceiling'] as const).map((k, i) => (
+                <Range
+                  key={k}
+                  param={[k, [-9, 2, -1][i], [-60, 1, -20][i], [0, 20, 0][i], 0.1]}
+                  value={p.master[k]}
+                  set={(n) => master(k, n)}
+                />
+              ))}
+            </section>
             {tab === 'Live FX' && (
               <LivePanel
                 t={t}
@@ -1460,17 +1486,6 @@ export default function Studio({ produce, initialCommand }: { produce: () => voi
                     <Range
                       key={k}
                       param={[k + ' dB', 0, -60, 10, 0.5]}
-                      value={p.master[k]}
-                      set={(n) => master(k, n)}
-                    />
-                  ))}
-                </section>
-                <section>
-                  <h4>Master · Glue & peak limiter</h4>
-                  {(['threshold', 'ratio', 'ceiling'] as const).map((k, i) => (
-                    <Range
-                      key={k}
-                      param={[k, [-9, 2, -1][i], [-60, 1, -20][i], [0, 20, 0][i], 0.1]}
                       value={p.master[k]}
                       set={(n) => master(k, n)}
                     />

@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { preview } from 'vite';
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 
-test('Vocal toolbar fits mobile, preserves menu actions and toggles the Mixer and keeps Master accessible', { timeout: 60000 }, async () => {
+test('Vocal toolbar fits mobile, preserves menu actions and toggles Mixer and Master independently', { timeout: 60000 }, async () => {
   const server = await preview({ preview: { host: '127.0.0.1', port: 0 } });
   const origin = 'http://127.0.0.1:' + server.httpServer.address().port;
   let browser;
@@ -57,13 +57,40 @@ test('Vocal toolbar fits mobile, preserves menu actions and toggles the Mixer an
       assert.equal(await mixer.getAttribute('aria-expanded'),'false');
       await faders.waitFor({state:'hidden'});
       assert.ok((await page.locator('.v-lanes').boundingBox()).height > laneHeight);
-      await button('Master').click();
-      await page.getByText('Master · Glue & peak limiter',{exact:true}).waitFor();
+      const master = button('Master');
+      const masterPanel = page.getByRole('region', {name:'Master · Glue & peak limiter', exact:true});
+      const masterLevel = masterPanel.getByRole('slider',{name:'Master level dB'});
+      assert.equal(await master.getAttribute('aria-expanded'),'false');
+      await masterPanel.waitFor({state:'hidden'});
+      await master.press('Space');
+      await masterPanel.waitFor();
+      assert.equal(await master.getAttribute('aria-expanded'),'true');
       assert.equal(await mixer.getAttribute('aria-expanded'),'false');
+      assert.equal(await page.evaluate(() => document.activeElement?.id),'v-master-title');
+      assert.equal(await button('Live FX').getAttribute('aria-pressed'),'true');
+      await masterLevel.press('ArrowLeft');
+      const masterDb = await masterLevel.inputValue();
+      await master.click();
+      assert.equal(await master.getAttribute('aria-expanded'),'false');
+      await masterPanel.waitFor({state:'hidden'});
+      assert.equal(await mixer.getAttribute('aria-expanded'),'false');
+      await master.click();
+      await masterPanel.waitFor();
+      assert.equal(await masterLevel.inputValue(),masterDb);
+      await button('Hide Master controls').click();
+      await masterPanel.waitFor({state:'hidden'});
+      assert.equal(await master.evaluate(el => document.activeElement === el),true);
       await mixer.click();
       assert.equal(await mixer.getAttribute('aria-expanded'),'true');
       await faders.waitFor();
       assert.equal(await leadVolume.inputValue(),level);
+      assert.equal(await page.getByRole('slider',{name:'Master volume',exact:true}).inputValue(),masterDb);
+      await button('Show Master controls').click();
+      await masterPanel.waitFor();
+      assert.equal(await master.getAttribute('aria-expanded'),'true');
+      await master.click();
+      await masterPanel.waitFor({state:'hidden'});
+      assert.equal(await mixer.getAttribute('aria-expanded'),'true');
       await page.close();
     }
   } finally { await browser?.close(); await new Promise(resolve=>server.httpServer.close(resolve)); }
