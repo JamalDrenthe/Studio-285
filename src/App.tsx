@@ -7,8 +7,7 @@ const Production = lazy(() => import('./Production'));
 
 export default function App() {
   const [vocal, setVocal] = useState(!new URLSearchParams(location.search).has('production'));
-  const setActiveView = useDawStore((s) => s.setActiveView);
-  const setActiveModal = useDawStore((s) => s.setActiveModal);
+  const [recorderCommand,setRecorderCommand]=useState<'record'|'input'|'count'|undefined>();
   const setSunoStatus = useDawStore((s) => s.setSunoStatus);
   const setLyriaStatus = useDawStore((s) => s.setLyriaStatus);
   const setAiAssets = useDawStore((s) => s.setAiAssets);
@@ -93,60 +92,17 @@ export default function App() {
     };
   }, [setAiAssets, setAiJob, setLyriaStatus, setSunoStatus, setTelemetry, vocal]);
 
-  // Global DAW Keyboard Shortcuts (F5, F6, F7, F9, Space, Escape)
-  useEffect(() => {
-    if (vocal) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
-        e.preventDefault();
-        const st = useDawStore.getState();
-        if (st.activeProjectId) {
-          void import('./vocal/linkedProduction').then(async ({syncActiveProductionToVocal}) => {
-            if (!await syncActiveProductionToVocal()) st.saveCurrentProject(st.activeProjectName, false);
-          }).catch(e => useDawStore.setState({samplePlaybackWarning:e instanceof Error ? e.message : 'Project sync failed.'}));
-        } else {
-          st.setActiveModal('projects');
-        }
-        return;
-      }
-
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-
-      if (e.key === 'F5') {
-        e.preventDefault();
-        setActiveView('playlist');
-      } else if (e.key === 'F6') {
-        e.preventDefault();
-        setActiveView('channelRack');
-      } else if (e.key === 'F7') {
-        e.preventDefault();
-        setActiveView('pianoRoll');
-      } else if (e.key === 'F9') {
-        e.preventDefault();
-        setActiveView('mixer');
-      } else if (e.code === 'Space') {
-        e.preventDefault();
-        dawAudioEngine.togglePlay();
-      } else if (e.key === 'Escape') {
-        setActiveModal(null);
-      }
-    };
-
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [setActiveModal, setActiveView, vocal]);
-
-  if (vocal) return <Studio produce={() => setVocal(false)} />;
+  if (vocal) return <Studio produce={() => {setRecorderCommand(undefined);setVocal(false);}} initialCommand={recorderCommand} />;
 
   return (
     <Suspense fallback={<p>Loading Production…</p>}>
       <Production
-        vocal={() => {
+        vocal={(command) => {
           dawAudioEngine.stop();
           void import('./vocal/linkedProduction').then(async ({syncActiveProductionToVocal}) => {
             await syncActiveProductionToVocal(true);
             dawAudioEngine.releaseLinkedVocalAudio();
+            setRecorderCommand(command);
             setVocal(true);
           }).catch(e => useDawStore.setState({samplePlaybackWarning:e instanceof Error ? e.message : 'Project sync failed.'}));
         }}

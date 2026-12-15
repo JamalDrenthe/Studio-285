@@ -1,3 +1,4 @@
+import { acceptsPaneKey,paneCode } from '../../utils/paneShortcuts';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Activity,
@@ -164,8 +165,33 @@ export const MixerView: React.FC = () => {
     return () => window.clearInterval(timer);
   }, []);
 
+  useEffect(()=>{
+    function shortcut(event:KeyboardEvent){
+      if(!acceptsPaneKey(event,'mixer'))return;
+      const key=paneCode(event);
+      const state=useDawStore.getState();
+      const match=/^(mod\+)?([0-9])$/.exec(key);
+      if(match){
+        const id=(Number(match[2])+9)%10+1;
+        if(!state.mixerChannels.some(ch=>ch.id===id))return;
+        event.preventDefault();event.stopPropagation();
+        if(event.repeat)return;
+        if(match[1])state.toggleChannelSolo(id);else state.toggleChannelMute(id);
+        return;
+      }
+      if(key!=='arrowup'&&key!=='arrowdown')return;
+      const ids=[0,...state.mixerChannels.filter(ch=>ch.id>0).map(ch=>ch.id).sort((a,b)=>a-b)];
+      const current=Math.max(0,ids.indexOf(state.selectedMixerChannelId));
+      const target=Math.max(0,Math.min(ids.length-1,current+(key==='arrowdown'?1:-1)));
+      event.preventDefault();event.stopPropagation();state.selectMixerChannel(ids[target]);
+    }
+    window.addEventListener('keydown',shortcut,true);
+    return ()=>window.removeEventListener('keydown',shortcut,true);
+  },[]);
   return (
-    <div className="flex-1 flex flex-col min-h-0 bg-[#0d121d] px-2 pb-1.5 pt-1">
+    <div data-studio-shortcuts="mixer" tabIndex={0} aria-label="Mixer editor"
+      onPointerDown={e=>{if(e.target instanceof Element&&!e.target.closest('button,input,textarea,select,[tabindex],a'))e.currentTarget.focus({preventScroll:true});}}
+      className="flex-1 flex flex-col min-h-0 bg-[#0d121d] px-2 pb-1.5 pt-1 focus-visible:outline focus-visible:outline-cyan-400">
       <div className="flex-1 flex flex-col min-h-0 daw-panel rounded-lg overflow-hidden">
         {/* Window Header */}
         <div className="h-7 px-3 bg-[#151d2e] border-b border-white/10 flex items-center justify-between shrink-0">

@@ -1,5 +1,5 @@
 import { TempoMap, TICKS_PER_STEP } from '../tempo/tempoMap';
-import { audioMode, barTick, clipRefBpm, getTempoMap, gridBar, metronomeBeatTicks, offsetSeconds, sourceSeconds, tickFromStep } from '../tempo/projectTempo';
+import { audioMode, barTick, clipPlaybackBpm, getTempoMap, gridBar, metronomeBeatTicks, offsetSeconds, sourceSeconds, tickFromStep } from '../tempo/projectTempo';
 import { Transport } from '../tempo/transport';
 import { createClipTimeStretch, prepareClipTimeStretch } from './clipTimeStretch';
 import { STARTER_ASSET_ID, STARTER_AUDIO_URL } from '../data/starterBeat';
@@ -357,14 +357,23 @@ class DawAudioEngine {
       (track.solo || !state.playlistTracks.some(t => t.solo && !t.isAutomation));
   }
 
-  public async refreshClipStretch(state:DawState,previous:DawState) {
+  public async refreshAllClipStretch() {
+    const state=useDawStore.getState();
+    if(this.ctx&&!state.isPlaying&&state.playlistClips.some(c=>c.type==='audio'&&['stretch','slice'].includes(audioMode(c,state.globalStretch)))) {
+      await prepareClipTimeStretch(this.ctx);
+      return;
+    }
+    await this.refreshClipStretch(state,state,true);
+  }
+
+  public async refreshClipStretch(state:DawState,previous:DawState,force=false) {
     const ctx=this.ctx;
     if(!ctx||!state.isPlaying||state.transportMode!=='song'||!this.transport.running)return;
     const before=new Map(previous.playlistClips.filter(c=>c.type==='audio').map(c=>[c.id,c]));
     const targets=new Set(state.playlistClips.filter(c=>{
       const old=before.get(c.id);
-      return c.type==='audio'&&old&&(audioMode(c,state.globalStretch)!==audioMode(old,previous.globalStretch)||
-        c.sourceBpm!==old.sourceBpm&&audioMode(c,state.globalStretch)!=='none');
+      return c.type==='audio'&&(force?audioMode(c,state.globalStretch)!=='none':old&&(c.sourceOffsetSeconds!==old.sourceOffsetSeconds||audioMode(c,state.globalStretch)!==audioMode(old,previous.globalStretch)||
+        (c.lengthBars!==old.lengthBars||c.sourceDurationSeconds!==old.sourceDurationSeconds||c.sourceBpm!==old.sourceBpm)&&audioMode(c,state.globalStretch)!=='none'));
     }).map(c=>c.id));
     if(!targets.size)return;
     const change=++this.stretchChange, playback=this.playbackSession;
@@ -374,12 +383,13 @@ class DawAudioEngine {
     const atTime=ctx.currentTime+.016;
     const live=useDawStore.getState();
     const tick=this.transport.tickAt(atTime);
-    for(const entry of this.queuedAudio)if(targets.has(entry.key)){
+    for(const entry of this.queuedAudio)if(entry.at>ctx.currentTime&&targets.has(entry.key)){
       entry.stop();this.queuedAudio.delete(entry);
     }
-    for(const entry of this.playlistGates.values())if(targets.has(entry.clipId)){
+    for(const [token,entry] of this.playlistGates)if(targets.has(entry.clipId)){
       entry.gate.gain.setTargetAtTime(0,atTime,.009);
-      entry.audible=false;
+      // Retired voices must not be re-opened by the next drag or mute update.
+      this.playlistGates.delete(token);
       entry.stopAt(atTime+.044);
     }
     targets.forEach(id=>this.lastPlayedClipTriggers.delete(id));
@@ -496,6 +506,17 @@ class DawAudioEngine {
     const state=useDawStore.getState();
     useDawStore.setState({isPlaying:false,automatedBpm:undefined,
       ...(rewind?{currentBar:state.transportMode==='pat'?1:state.loopStartBar,currentStep:0}:{})});
+  }
+
+  public panic():void {
+    this.stop(true);
+    const ctx=this.ctx as AudioContext|null;
+    this.ctx=null;
+    this.channels.clear();
+    this.peakTap?.disconnect();
+    this.peakTap=null;
+    this.readingAt=-Infinity;
+    if(ctx&&ctx.state!=='closed')void ctx.close().catch(()=>{});
   }
 
   public switchLowLightSource(source: LowLightSource): void {
@@ -625,7 +646,7 @@ class DawAudioEngine {
   }
 
   private scheduleStep(globalStep: number, rawTime: number, sixteenthSec: number, state: DawState, realtime: boolean,
-    resumeActiveClips = false, map=getTempoMap(state), at=(tick:number)=>map.ticksToSeconds(tick), floor=0, audioOnly?:Set<string>): void {
+    resumeActiveClips = false, map=getTempoMap(state), at=(tick:number)=>map.ticksToSeconds(tick), floor=0, audioOnly?:Set<string>, dryOutput?:AudioNode): void {
     if (!this.ctx) return;
     const stepIn32 = ((globalStep % 32) + 32) % 32;
     const stepIn64 = ((globalStep % 64) + 64) % 64;
@@ -643,8 +664,9 @@ class DawAudioEngine {
 
     const kickTrackActive = !state.playlistTracks[0]?.muted;
     const percTrackActive = !state.playlistTracks[1]?.muted;
+    const rackSolo=state.stepRows.some(row=>row.solo);
     if (hasWholeStep && (state.transportMode === 'pat' || (state.legacyRackInSong && state.lowLightSource !== 'original'))) state.stepRows.forEach((row) => {
-      if (row.muted) return;
+      if (row.muted || (rackSolo && !row.solo)) return;
       if (state.transportMode === 'song' && row.category === 'drums' && !kickTrackActive && !percTrackActive) {
         return;
       }
@@ -712,9 +734,9 @@ class DawAudioEngine {
         const track=state.playlistTracks.find(tr=>tr.id===clip.trackId);
         const out=track&&(this.channels.get(track.mixerInsert)??this.channels.get(18));
         const ctx=this.ctx;
-        if(!buf||!track||!out||!ctx)return;
+        if(!buf||!track||(!dryOutput&&!out)||!ctx)return;
         const beginTick=Math.max(position,start), when=at(beginTick);
-        const ref=clipRefBpm(clip,state.bpm);
+        const ref=clipPlaybackBpm(clip,state.bpm);
         const elapsedOutput=Math.max(0,map.ticksToSeconds(beginTick)-startSong);
         const elapsedSource=mode==='none'?elapsedOutput:(beginTick-start)*60/(960*ref);
         const offset=offsetSeconds(clip,state.bpm)+elapsedSource;
@@ -722,9 +744,9 @@ class DawAudioEngine {
         if(remaining<=0)return;
         this.lastPlayedClipTriggers.add(trigKey);
         const gate=ctx.createGain(), envelope=ctx.createGain();
-        gate.gain.value=audioOnly?0:audible?1:0;
-        if(audioOnly&&audible)gate.gain.setTargetAtTime(1,when,.009);
-        envelope.connect(gate).connect(out.input);
+        gate.gain.value=audioOnly&&!dryOutput?0:audible?1:0;
+        if(audioOnly&&!dryOutput&&audible)gate.gain.setTargetAtTime(1,when,.009);
+        envelope.connect(gate).connect(dryOutput??out!.input);
         const level=Math.pow(10,(clip.audioTrimDb??0)/20);
         const timing=Math.max(0,endSong-startSong);
         const fadeIn=Math.min(clip.audioFadeInSeconds??0,timing/2);
@@ -890,6 +912,62 @@ class DawAudioEngine {
         spatialNodes.panner3d.positionZ.setTargetAtTime(-Math.cos(angle) * 3.0, time, 0.05);
       }
     }
+  }
+
+  /** Print selected audio before the insert, so the existing mixer is applied only once. */
+  public async consolidatePlaylistAudio(ids:ReadonlySet<string>):Promise<PlaylistClip> {
+    const original=useDawStore.getState();
+    const clips=original.playlistClips.filter(c=>ids.has(c.id));
+    if(!clips.length||clips.some(c=>c.type!=='audio'||!c.audioAssetId||c.muted||c.trackId!==clips[0].trackId||
+      !lowLightClipInSource(c,original.lowLightSource)))throw Error('Select unmuted audio clips on one track to consolidate.');
+    const track=original.playlistTracks.find(t=>t.id===clips[0].trackId);
+    if(!track||track.muted||track.isAutomation)throw Error('The audio track must be active.');
+    const state:DawState={...original,masterMuted:false,playlistClips:clips,playlistTracks:[{...track,solo:false}],transportMode:'song',loopEnabled:false};
+    const map=getTempoMap(state);
+    const startBar=Math.min(...clips.map(c=>c.startBar));
+    const firstTick=barTick(startBar), start=map.ticksToSeconds(firstTick);
+    const end=Math.max(...clips.map(c=>audioMode(c,state.globalStretch)==='none'?
+      map.ticksToSeconds(barTick(c.startBar))+sourceSeconds(c,state.bpm):
+      map.ticksToSeconds(barTick(c.startBar+c.lengthBars))));
+    const length=end-start,rate=44100;
+    if(!Number.isFinite(length)||length<=0||length>230)throw Error('Consolidation is limited to 3:50 of selected audio.');
+    const ctx=new OfflineAudioContext(2,Math.ceil(length*rate),rate);
+    const render=new DawAudioEngine();
+    render.ctx=ctx;
+    const needsStretch=clips.some(c=>['stretch','slice'].includes(audioMode(c,state.globalStretch)));
+    if(needsStretch&&!await prepareClipTimeStretch(ctx))throw Error('This browser cannot print pitch-preserving stretch.');
+    for(const clip of clips){
+      const asset=clip.audioAssetId!;
+      let wave=this.decodedAssets.get(asset)??this.rackDecoded.get(asset);
+      if(!wave&&asset===STARTER_ASSET_ID){
+        const fetchResult=await fetch(STARTER_AUDIO_URL);
+        if(fetchResult.ok)wave=await ctx.decodeAudioData(await fetchResult.arrayBuffer());
+      }
+      if(!wave&&asset.startsWith('playlist:vocal:')){
+        const {readVocalAudio}=await import('../vocal/storage');
+        wave=(await readVocalAudio(asset.slice('playlist:vocal:'.length)))??undefined;
+      }
+      if(!wave){const file=await readRackSample(asset);if(file)wave=await ctx.decodeAudioData(await file.arrayBuffer());}
+      if(!wave||wave.numberOfChannels>2)throw Error('One selected audio file is not available in this browser.');
+      render.decodedAssets.set(asset,wave);
+    }
+    const at=(tick:number)=>Math.max(0,map.ticksToSeconds(tick)-start);
+    for(let i=Math.floor(firstTick/TICKS_PER_STEP);i<=Math.ceil(map.secondsToTicks(end)/TICKS_PER_STEP);i++){
+      const tick=tickFromStep(i),time=at(tick);
+      for(const voice of render.tempoVoices)if(voice.at<=time)voice.set(map.bpmAtTick(tick)/voice.sourceBpm,time);
+      render.scheduleStep(i,time,at(tick+TICKS_PER_STEP)-time,state,false,false,map,at,firstTick,new Set(ids),ctx.destination);
+    }
+    const wave=await ctx.startRendering();
+    const current=useDawStore.getState();
+    if(current.historyEpoch!==original.historyEpoch||current.playlistClips!==original.playlistClips||
+      current.tempoMap!==original.tempoMap||current.tempoAutomation!==original.tempoAutomation||current.bpm!==original.bpm)
+      throw Error('The project changed while rendering. Nothing was replaced.');
+    const asset=PLAYLIST_SAMPLE_PREFIX+crypto.randomUUID();
+    await writeRackSample(asset,new File([encodeStereoWav(wave)],'Consolidated.wav',{type:'audio/wav'}));
+    const result=this.cachePlaylistSample(asset,wave);
+    return {id:crypto.randomUUID(),trackId:track.id,name:'Consolidated audio',type:'audio',startBar,
+      lengthBars:gridBar(map.secondsToTicks(end))-startBar,color:clips[0].color,stretchMode:'none',
+      sourceDurationSeconds:result.seconds,audioAssetId:result.id,waveformPeaks:result.peaks,waveformSourceSeconds:result.seconds};
   }
 
   /** Render the current Playlist once, from bar 1, without touching live transport. */
@@ -1158,14 +1236,24 @@ class DawAudioEngine {
 
 export const dawAudioEngine = new DawAudioEngine();
 
+let pendingStretchBase:DawState|undefined;
+let pendingStretchTimer:ReturnType<typeof setTimeout>|undefined;
 // Audio state must not depend on which panel happens to be mounted.
 useDawStore.subscribe((state, previous) => {
   if(state.bpm!==previous.bpm||state.tempoAutomation!==previous.tempoAutomation||
      state.tempoMap!==previous.tempoMap||state.timeSignature!==previous.timeSignature||
      state.metronomeEnabled!==previous.metronomeEnabled||state.transportMode!==previous.transportMode) dawAudioEngine.tempoChanged(state);
 
-  if(state.globalStretch!==previous.globalStretch||state.playlistClips!==previous.playlistClips)
-    void dawAudioEngine.refreshClipStretch(state,previous);
+  if(state.isPlaying&&(state.globalStretch!==previous.globalStretch||state.playlistClips!==previous.playlistClips)){
+    pendingStretchBase??=previous;
+    pendingStretchTimer??=setTimeout(()=>{
+      const previous=pendingStretchBase;
+      pendingStretchBase=undefined;pendingStretchTimer=undefined;
+      if(previous)void dawAudioEngine.refreshClipStretch(useDawStore.getState(),previous);
+    },40);
+  } else if(!state.isPlaying&&pendingStretchTimer!==undefined){
+    clearTimeout(pendingStretchTimer);pendingStretchTimer=undefined;pendingStretchBase=undefined;
+  }
   if (state.playlistTracks !== previous.playlistTracks ||
       state.playlistClips !== previous.playlistClips ||
       state.lowLightSource !== previous.lowLightSource) dawAudioEngine.syncPlaylistGates(state);

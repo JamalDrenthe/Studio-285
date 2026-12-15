@@ -314,7 +314,8 @@ export class VocalAudio {
         const end=score.ticksToSeconds(last);
         if(end<=from)continue;
         const start=Math.max(c.start,from), actual=score.secondsToTicks(start);
-        const offset=(actual-first)*60/(set.sourceBpm*PPQN);
+        const ref=set.lengthBars*240/b.duration;
+        const offset=(actual-first)*60/(ref*PPQN);
         const when=at+start-from;
         const stretch=set.mode==='stretch'||set.mode==='slice'?createClipTimeStretch(ctx,b,set.mode,out):null;
         let rate:(value:number,where:number)=>void;
@@ -322,18 +323,18 @@ export class VocalAudio {
           stretch.onended=()=>this.backingStretch.delete(stretch);
           this.backingStretch.add(stretch);
           rate=(value,where)=>stretch.setRateAtTime(value,where);
-          rate(score.bpmAtTick(actual)/set.sourceBpm,when);
+          rate(score.bpmAtTick(actual)/ref,when);
           stretch.start(when,offset,b.duration-offset);
         }else{
           if(set.mode==='stretch'||set.mode==='slice')this.stretchFallback=true;
           const source=ctx.createBufferSource();source.buffer=b;source.connect(out);
           rate=(value,where)=>source.playbackRate.setValueAtTime(value,where);
-          rate(score.bpmAtTick(actual)/set.sourceBpm,when);
+          rate(score.bpmAtTick(actual)/ref,when);
           source.start(when,offset);sources.push(source);
         }
         // Automation at score subdivisions; the start and clip anchor stay in ticks.
         for(let point=Math.floor(actual/240)*240+240;point<last;point+=240)
-          rate(score.bpmAtTick(point)/set.sourceBpm,at+score.ticksToSeconds(point)-from);
+          rate(score.bpmAtTick(point)/ref,at+score.ticksToSeconds(point)-from);
         continue;
       }
       if(c.start+b.duration<=from)continue;
@@ -389,10 +390,30 @@ export class VocalAudio {
     this.input = ctx.createAnalyser();
     this.mic.connect(this.input);
   }
+  private waitForSignal(signal:AbortSignal):Promise<void> {
+    return new Promise((resolve,reject)=>{
+      if(signal.aborted){reject(signal.reason);return;}
+      const samples=new Float32Array(this.input!.fftSize);
+      const began=performance.now();
+      const finish=(reason?:unknown)=>{
+        clearInterval(timer);signal.removeEventListener('abort',cancel);
+        if(reason)reject(reason);else resolve();
+      };
+      const cancel=()=>finish(signal.reason);
+      const timer=setInterval(()=>{
+        if(performance.now()-began>20_000){finish(Error('No microphone signal detected in 20 seconds.'));return;}
+        this.input?.getFloatTimeDomainData(samples);
+        let energy=0;
+        for(const v of samples)energy+=v*v;
+        if(Math.sqrt(energy/samples.length)>.016)finish();
+      },16);
+      signal.addEventListener('abort',cancel,{once:true});
+    });
+  }
   async play(
     p: Session,
     from: number,
-    record?: { track: Track; monitor: boolean; device: string; leadIn: number },
+    record?: { track: Track; monitor: boolean; device: string; leadIn: number; awaitInput?:AbortSignal },
   ) {
     const ctx = await this.init();
     this.stretchFallback=false;
@@ -403,7 +424,12 @@ export class VocalAudio {
     const [buffers,midi] = await Promise.all([this.prepare(playback, from),
       fetchMidiWaves(p.midiOverlays??[],ctx,true)]);
     if (record) {
+      if(record.awaitInput?.aborted)throw record.awaitInput.reason;
       await this.openInput(record.device);
+      if(record.awaitInput){
+        this.progress('Waiting for microphone signal · R or Escape cancels');
+        await this.waitForSignal(record.awaitInput);
+      }
       this.capture = new AudioWorkletNode(ctx, 'vocal-capture', {
         channelCount: 1,
         channelCountMode: 'explicit',
@@ -411,7 +437,7 @@ export class VocalAudio {
       this.input!.connect(this.capture).connect(ctx.destination);
     }
     this.from = from;
-    this.at = ctx.currentTime + 0.12 + (record?.leadIn ?? 0);
+    this.at = ctx.currentTime + (record?.awaitInput ? 0.016 : 0.12) + (record?.leadIn ?? 0);
     this.until = this.duration(p, buffers);
     const { graph, sources } = this.schedule(ctx, p, buffers, this.at, from);
     this.sources = sources;

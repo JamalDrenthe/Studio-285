@@ -1,3 +1,4 @@
+import { canRouteStudioKey, editShortcut, readRecordCountIn, writeRecordCountIn } from '../utils/studioShortcuts';
 import { clampBpm, PPQN } from '../tempo/tempoMap';
 import { getTempoMap } from '../tempo/projectTempo';
 import { useEffect, useRef, useState } from 'react';
@@ -87,7 +88,7 @@ function download(blob: Blob, name: string, extension = '.wav') {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 type Mode = 'idle' | 'busy' | 'play' | 'record';
-export default function Studio({ produce }: { produce: () => void }) {
+export default function Studio({ produce, initialCommand }: { produce: () => void; initialCommand?:'record'|'input'|'count' }) {
   const [audio] = useState(() => new VocalAudio()),
     [p, set] = useState(session),
     [selected, select] = useState(''),
@@ -102,9 +103,12 @@ export default function Studio({ produce }: { produce: () => void }) {
   const [editing, showEditor] = useState(false);
   const [checking, check] = useState(false);
   const [monitor, listen] = useState(false),
-    [count, leadIn] = useState(false),
+    [count, setCount] = useState(readRecordCountIn),
     [snap, grid] = useState(false),
     [writing, setWriting] = useState('');
+  const waiting=useRef<AbortController|null>(null);
+  const startedByShortcut=useRef(false);
+  const leadIn=(value:boolean)=>{setCount(value);writeRecordCountIn(value);};
   const [ownerUid, setOwnerUid] = useState('');
   const [user, account] = useState(''),
     [cloud, docs] = useState<VocalDocument[]>([]),
@@ -293,6 +297,7 @@ export default function Studio({ produce }: { produce: () => void }) {
       active = false;
       navigator.mediaDevices?.removeEventListener('devicechange', enumerate);
       unwatch();
+      waiting.current?.abort();
       void audio.stop();
       void audio.ctx?.close();
     };
@@ -480,16 +485,18 @@ export default function Studio({ produce }: { produce: () => void }) {
       setMode('idle');
     };
   }, [checking]);
-  async function play(record = false, point = cursor, next = p) {
+  async function play(record = false, point = cursor, next = p, waitForInput=false) {
     if (mode === 'busy') return;
     setMode('busy');
     message(record ? 'Opening input…' : 'Preparing audio…');
+    const controller=waitForInput?new AbortController():null;
+    waiting.current=controller;
     try {
       const from = !record && point >= end(next) && end(next) > 0 ? 0 : point;
       await audio.play(
         next,
         from,
-        record ? { track: t, monitor, device: input, leadIn: count ? (p.productionTempo?.timeSignature?.numerator??4)*(4/(p.productionTempo?.timeSignature?.denominator??4))*60/p.bpm : 0 } : undefined,
+        record ? { track: t, monitor, device: input, leadIn: count&&!controller ? (p.productionTempo?.timeSignature?.numerator??4)*(4/(p.productionTempo?.timeSignature?.denominator??4))*60/p.bpm : 0, awaitInput:controller?.signal } : undefined,
       );
       enumerate();
       setMode(record ? 'record' : 'play');
@@ -497,8 +504,8 @@ export default function Studio({ produce }: { produce: () => void }) {
     } catch (e) {
       await audio.stop();
       setMode('idle');
-      error(e);
-    }
+      if(controller?.signal.aborted)message('Recording arm cancelled');else error(e);
+    } finally { if(waiting.current===controller)waiting.current=null; }
   }
   async function stop(rewind = false) {
     setMode('busy');
@@ -588,42 +595,58 @@ export default function Studio({ produce }: { produce: () => void }) {
       });
   }
   useEffect(() => {
+    if(!initialCommand||startedByShortcut.current||!ready||mode!=='idle')return;
+    startedByShortcut.current=true;
+    if(initialCommand==='count')leadIn(!count);
+    else void play(true,cursor,p,initialCommand==='input');
+  },[initialCommand,ready,mode]);
+  useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (document.querySelector('dialog[open]') || mode === 'busy') return;
-      if ((e.ctrlKey || e.metaKey) && e.code === 'KeyS') {
-        e.preventDefault();
-        write();
+      if(!canRouteStudioKey(e)||document.querySelector('dialog[open]'))return;
+      const primary=e.ctrlKey||e.metaKey;
+      const code=e.code;
+      if(waiting.current&&(e.key==='Escape'||(!e.altKey&&code==='KeyR'&&!primary)||(primary&&['KeyI','KeyH'].includes(code)))){
+        e.preventDefault();waiting.current.abort();return;
+      }
+      if(mode==='busy'||e.repeat)return;
+      const edit=editShortcut(e);
+      if(edit&&!running){e.preventDefault();undo(edit==='redo');return;}
+      if(e.altKey)return;
+      const shortcut=(action:()=>void)=>{e.preventDefault();action();};
+      if(primary){
+        if(!e.shiftKey&&code==='Space')return shortcut(()=>running?void stop():void play());
+        if(!e.shiftKey&&code==='KeyS')return shortcut(write);
+        if(!e.shiftKey&&code==='KeyO'&&!running)return shortcut(showFiles);
+        if(!e.shiftKey&&code==='KeyH')return shortcut(()=>{if(running)void stop(true);else void audio.stop();});
+        if(!e.shiftKey&&code==='KeyP'&&!running)return shortcut(()=>leadIn(!count));
+        if(!e.shiftKey&&code==='KeyM')return shortcut(()=>{
+          const tempo={...p.productionTempo,metronomeEnabled:!p.productionTempo?.metronomeEnabled};
+          change({...p,productionTempo:tempo});
+        });
+        if(!e.shiftKey&&code==='KeyI'&&!running)return shortcut(()=>void play(true,cursor,p,true));
+        if(!e.shiftKey&&code==='KeyN'&&!running)return shortcut(()=>void run(async()=>{
+          await save(p);await open({...p,id:id(),name:p.name.slice(0,58)+' copy'});await save(current.current);
+        }));
+        if(e.shiftKey&&code==='KeyS'&&!running)return shortcut(showFiles);
+        if(code==='KeyR'&&!running)return shortcut(()=>void run(async()=>{
+          const wav=await audio.export(p);
+          if(e.shiftKey){
+            const { encodeStudioMp3 }=await import('../utils/studioFileExport');
+            download(await encodeStudioMp3(wav),p.name,'.mp3');message('Mix exported · stereo MP3');
+          }else{download(wav,p.name);message('Mix exported · stereo WAV');}
+        }));
         return;
       }
-      const el = e.target as HTMLInputElement;
-      if (el.type !== 'range' && ['SELECT', 'INPUT', 'TEXTAREA'].includes(el.tagName)) return;
-      if (e.repeat && ['Space', 'KeyR'].includes(e.code)) return;
-      if (e.code === 'Space') {
-        e.preventDefault();
-        running ? void stop() : void play();
-        return;
-      }
-      if (running) return;
-      if (e.ctrlKey || e.metaKey) {
-        if (e.code === 'KeyS') {
-          e.preventDefault();
-          write();
-        }
-        if (e.code === 'KeyZ') {
-          e.preventDefault();
-          undo(e.shiftKey);
-        }
-        if (e.code === 'KeyY') {
-          e.preventDefault();
-          undo(true);
-        }
-      } else if (e.key === 'Delete') remove();
-      else if (e.code === 'KeyS') split();
-      else if (e.code === 'KeyR') void play(true);
-      else if (e.code === 'Home') seek(0);
+      if(e.shiftKey)return;
+      if(code==='Space')return shortcut(()=>running?void stop(true):void play());
+      if(code==='KeyR')return shortcut(()=>running?void stop():void play(true));
+      if(running)return;
+      if(e.key==='Delete')remove();
+      else if(code==='KeyS')split();
+      else if(code==='Home')seek(0);
     };
-    window.addEventListener('keydown', key);
-    return () => window.removeEventListener('keydown', key);
+    window.addEventListener('keydown',key);
+    return ()=>window.removeEventListener('keydown',key);
   });
   const pickPreset = (v: Preset) => {
     if (!validPreset(v)) throw Error('Invalid preset');

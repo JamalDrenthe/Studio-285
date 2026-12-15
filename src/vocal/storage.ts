@@ -148,7 +148,11 @@ export function checkSession(p: Session) {
         !num(c.fadeOut, 0, 600) ||
         (c.productionTiming!==undefined&&(!c.productionTiming||
           !['none','resample','stretch','slice'].includes(c.productionTiming.mode)||
-          !num(c.productionTiming.sourceBpm,10,522)||!num(c.productionTiming.lengthBars,.0001,360))),
+          !num(c.productionTiming.sourceBpm,10,522)||!num(c.productionTiming.lengthBars,.0001,360)||
+          (c.productionTiming.reset!==undefined&&(!c.productionTiming.reset||
+            !['none','resample','stretch','slice'].includes(c.productionTiming.reset.mode)||
+            !num(c.productionTiming.reset.lengthBars,.0001,360)||
+            (c.productionTiming.reset.sourceBpm!==undefined&&!num(c.productionTiming.reset.sourceBpm,10,522)))))),
     ) ||
     !['level', 'vocals', 'music', 'room', 'echo', 'threshold', 'ratio', 'ceiling'].every((k) =>
       num(p.master?.[k as keyof Session['master']], -60, 20),

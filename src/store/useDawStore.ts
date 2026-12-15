@@ -1,5 +1,5 @@
 import { clampBpm, DEFAULT_TIME_SIGNATURE, validateTempoAutomation, validateTimeSignature, type TempoAutomation, type TempoSegment, type TimeSignature } from '../tempo/tempoMap';
-import { barTick, fitAudio, getTempoMap, initClipTempo, normalizeProjectTempo, sourceSeconds, type StretchMode } from '../tempo/projectTempo';
+import { barTick, fitAudio, getTempoMap, initClipTempo, normalizeProjectTempo, resetAudioStretch, sourceSeconds, stretchAudio, type StretchMode } from '../tempo/projectTempo';
 import { create } from 'zustand';
 import { DAW_BRAND } from '../config/brand';
 import { STARTER_TITLE } from '../data/starterBeat';
@@ -89,8 +89,8 @@ const restoreTempo=(s:DawState,edit:TempoEdit):TempoEdit=>{
  const playlistClips=s.playlistClips.map(c=>{
    const old=lookup.get(c.id);
    if(!old||c.type!=='audio'||old.audioAssetId!==c.audioAssetId)return c;
-   const sourceChanged=old.sourceBpm!==c.sourceBpm||old.stretchMode!==c.stretchMode;
-   return {...c,stretchMode:old.stretchMode,sourceBpm:old.sourceBpm,
+   const sourceChanged=old.sourceBpm!==c.sourceBpm||old.stretchMode!==c.stretchMode||old.stretchReset!==c.stretchReset;
+   return {...c,stretchMode:old.stretchMode,sourceBpm:old.sourceBpm,stretchReset:old.stretchReset,
      ...(sourceChanged?{lengthBars:old.lengthBars,sourceDurationSeconds:old.sourceDurationSeconds,
        sourceOffsetSeconds:old.sourceOffsetSeconds}:{})};
  });
@@ -99,6 +99,8 @@ const restoreTempo=(s:DawState,edit:TempoEdit):TempoEdit=>{
 const tempoState=(snapshot: DawProjectSnapshot)=>({...normalizeProjectTempo(snapshot),automatedBpm:undefined,elapsedSeconds:undefined,
   globalStretch:false,tempoPast:[],tempoFuture:[],tempoGesture:null,tempoUndoCount:0,tempoRedoCount:0});
 interface DawState {
+  historyEpoch: number;
+  projectSaveAsRequested: boolean;
   activeView: WorkspaceView;
   activeModal: QuickActionModalType;
   isPlaying: boolean;
@@ -188,6 +190,9 @@ interface DawState {
   setBpm: (bpm: number) => void;
   beginTempoGesture:()=>void;
   endTempoGesture:()=>void;
+  cancelTempoGesture:()=>void;
+  stretchClip:(id:string,lengthBars:number)=>void;
+  resetClipStretch:(id:string)=>void;
   undoTempo:()=>void;
   redoTempo:()=>void;
   createTempoAutomation:()=>void;
@@ -284,6 +289,8 @@ interface DawState {
 const starter = createDemoArrangementSnapshot();
 
 export const useDawStore = create<DawState>((set, get) => ({
+  historyEpoch: 0,
+  projectSaveAsRequested: false,
   activeView: 'playlist',
   activeModal: null,
   isPlaying: false,
@@ -435,6 +442,17 @@ export const useDawStore = create<DawState>((set, get) => ({
   setMetronomeEnabled:(metronomeEnabled)=>set({metronomeEnabled}),
   setTimeSignature:(value)=>set(s=>{const timeSignature=validateTimeSignature(value);return timeSignature?historyPatch(s,{timeSignature}):{};}),
   setGlobalStretch:(globalStretch)=>set({globalStretch}),
+  cancelTempoGesture:()=>set(s=>s.tempoGesture?{...restoreTempo(s,s.tempoGesture),tempoGesture:null}:{}),
+  stretchClip:(id,lengthBars)=>set(s=>{
+    const clip=s.playlistClips.find(c=>c.id===id);
+    if(!clip)return {};
+    const changed=stretchAudio(clip,s.bpm,lengthBars);
+    return changed===clip?{}:historyPatch(s,{playlistClips:s.playlistClips.map(c=>c===clip?changed:c)});
+  }),
+  resetClipStretch:(id)=>set(s=>{
+    if(!s.playlistClips.some(c=>c.id===id&&c.stretchReset))return {};
+    return historyPatch(s,{playlistClips:s.playlistClips.map(c=>c.id===id?resetAudioStretch(c):c)});
+  }),
   setClipStretchMode:(id,stretchMode)=>set(s=>historyPatch(s,{playlistClips:s.playlistClips.map(c=>
     c.type==='audio'&&c.id===id?{...initClipTempo(c,s.bpm),stretchMode}:c)})),
   fitClipTempo:(id,bpm)=>set(s=>historyPatch(s,{playlistClips:s.playlistClips.map(c=>
@@ -843,6 +861,7 @@ export const useDawStore = create<DawState>((set, get) => ({
         isPlaying: false,
         currentBar: snap.loopStartBar,
         currentStep: 0,
+        historyEpoch: get().historyEpoch + 1,
         ...tempoState(snap),
         swing: snap.swing,
         loopEnabled: snap.loopEnabled,
@@ -967,6 +986,7 @@ export const useDawStore = create<DawState>((set, get) => ({
       isPlaying: false,
       currentBar: snap.loopStartBar,
       currentStep: 0,
+      historyEpoch: s.historyEpoch + 1,
       ...tempoState(snap),
       swing: snap.swing,
       loopEnabled: snap.loopEnabled,
@@ -1076,6 +1096,7 @@ export const useDawStore = create<DawState>((set, get) => ({
       isPlaying: false,
       currentBar: 1,
       currentStep: 0,
+      historyEpoch: s.historyEpoch + 1,
       ...tempoState(blank),
       swing: blank.swing,
       loopEnabled: blank.loopEnabled,
@@ -1121,6 +1142,7 @@ export const useDawStore = create<DawState>((set, get) => ({
       isPlaying: false,
       currentBar: demo.loopStartBar,
       currentStep: 0,
+      historyEpoch: s.historyEpoch + 1,
       ...tempoState(demo),
       swing: demo.swing,
       loopEnabled: demo.loopEnabled,

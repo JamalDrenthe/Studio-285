@@ -31,8 +31,9 @@ export function getPatternHits(
     const pattern = patterns.find((pattern) => pattern.id === clip.patternId);
     if (!pattern) continue;
     const step = (relative + (clip.patternOffsetSteps ?? 0)) % PATTERN_STEPS;
+    const hasRowSolo=pattern.rows.some(row=>row.solo);
     for (const row of pattern.rows) {
-      if (!row.muted && row.steps[step]) hits.push({ row, step });
+      if (!row.muted && (!hasRowSolo||row.solo) && row.steps[step]) hits.push({ row, step });
     }
   }
   return hits;

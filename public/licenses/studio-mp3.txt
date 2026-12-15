@@ -1,0 +1,8 @@
+Studio 285 browser MP3 encoding uses the unmodified @breezystack/lamejs
+version 1.2.7 library under GNU LGPL 3.0 (see lamejs-LGPL-3.0.txt and lamejs-GPL-3.0.txt).
+Library source: https://github.com/shijinyu/lamejs
+Exact published package: https://registry.npmjs.org/@breezystack/lamejs/-/lamejs-1.2.7.tgz
+Combined source and rebuild instructions: https://github.com/JamalDrenthe/Studio-285
+Replace or rebuild the library by changing the package dependency and rebuilding
+Studio 285 with bun install && bun run build. Reverse engineering for debugging
+modifications of this LGPL library is permitted.

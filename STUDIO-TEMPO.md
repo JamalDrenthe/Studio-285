@@ -17,3 +17,11 @@ The TypeScript and Playwright test suite checks tempo-map inversion, normalized 
 ## Limits
 
 Pitch-preserving modes require AudioWorklet. The worklet accepts mono or stereo clips up to 48 MiB of decoded PCM per voice. Unsupported realtime voices show an explicit Resample fallback. WAV export refuses to substitute resampling silently. Granular and transient modes are approximations, particularly with extreme ratios. Production crossfades audio when changing stretch mode and updates the rate of already-playing synced clips when tempo changes. Vocal Studio schedules the linked backing stretch from the current map on playback start; mid-take tempo changes replan the accompaniment MIDI and metronome, not an already-sounding stretched backing stem. Real iPhone audio performance requires a device test.
+
+## Stretching from the Playlist
+
+Turn on **Stretch** (double arrow in the Playlist toolbar) or press **Shift+M** while the Playlist is open. Shift+S is untouched. Drag the highlighted right edge of an audio clip. The start and source window are not trimmed; one beat is the default snap, and Alt gives finer control. Escape cancels the gesture; release commits one Tempo Undo/Redo step. Alt + right click on the edge or **Reset stretch** in the clip menu restores the starting setting.
+
+The waveform icon and right-click menu expose Resample, Stretch, Slice Stretch and Fit to tempo. Enter the original BPM if known. A synced clip stays on its beat boundaries as the tempo changes; its effective playback rate is computed from its actual source window and target length, not from its BPM label. A Free clip keeps the same seconds, so its horizontal width **must** change when its BPM changes. Stretch all is the independent existing pitch-preserving override, not the edge tool.
+
+Manual check: while playing a sustained sample, resize its right edge twice, verify the rest of the mix and playhead continue, and undo/redo once. Compare Resample vs Stretch with a pitched loop, and Slice with a drum loop. Save, reopen and confirm the same mode, length and reset. Worklet-unavailable or oversized clips retain the existing visibly warned Resample fallback in realtime. Drag retiming crossfades a replacement voice rather than moving the transport; extreme ratios and percussion transients can still produce artifacts.
