@@ -33,7 +33,7 @@ test(
                 'const db = getFirestore(app);',
                 `
     const db = getFirestore(app)
-    connectFirestoreEmulator(db,'127.0.0.1',${host.split(':')[1]},{mockUserToken:{sub:'alice',firebase:{sign_in_provider:'google.com'}}})`,
+    connectFirestoreEmulator(db,'127.0.0.1',${host.split(':')[1]},{mockUserToken:{sub:'alice',email:'info@jamaldrenthe.com',email_verified:true,firebase:{sign_in_provider:'google.com'}}})`,
               );
           },
         },
