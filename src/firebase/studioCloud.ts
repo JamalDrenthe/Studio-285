@@ -1,5 +1,5 @@
-import { initializeApp } from 'firebase/app';
-import { browserLocalPersistence, browserSessionPersistence, setPersistence, signInWithCustomToken, getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
+import { initializeApp, deleteApp } from 'firebase/app';
+import { browserLocalPersistence, browserSessionPersistence, setPersistence, initializeAuth, updateCurrentUser, getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import { addDoc, collection, deleteDoc, doc, getDocs, getFirestore, limit, orderBy, query, serverTimestamp, where } from 'firebase/firestore/lite';
 import { isPresetValues, type PresetKind, type PresetValues } from './mixPreset';
 
@@ -16,19 +16,33 @@ const presets = (uid: string) => collection(db,'studioUsers',uid,'mixPresets');
 
 export async function acceptHandoff(code: string) {
   if (location.origin !== 'https://studio.jamaldrenthe.com' || !/^[a-f0-9]{64}$/.test(code)) throw Error('Invalid handoff');
-  const response = await fetch('/api/studio/handoff', {
-    method:'POST', credentials:'same-origin', headers:{'X-Studio-Handoff':code},
-    redirect:'error', cache:'no-store', signal:AbortSignal.timeout(10000),
-  });
-  if (!response.ok) throw Error('Handoff unavailable');
-  const {customToken,remember} = await response.json() as {customToken?:string; remember?:boolean};
-  if (!customToken || typeof customToken !== 'string' || typeof remember !== 'boolean') throw Error('Invalid exchange');
-  await auth.authStateReady();
-  await setPersistence(auth,remember ? browserLocalPersistence : browserSessionPersistence);
-  const {user} = await signInWithCustomToken(auth,customToken);
-  if (!user.email?.endsWith('@users.studio285.app')) {
-    await signOut(auth);
-    throw Error('Unexpected account');
+  // The fragment is a challenge, never a credential. Both tab state and
+  // the server-issued host cookie are required before installing a user.
+  const key = 'studio285.pending';
+  const pending = JSON.parse(sessionStorage.getItem(key) || 'null');
+  sessionStorage.removeItem(key);
+  const transfer = initializeApp(app.options, 'studio-transfer');
+  const staged = initializeAuth(transfer, {persistence:browserSessionPersistence});
+  try {
+    if (pending?.code !== code || !Number.isFinite(pending.expires) || pending.expires < Date.now()) throw Error('Expired transfer');
+    const response = await fetch('/api/studio/handoff', {
+      method:'POST', credentials:'same-origin', headers:{'X-Studio-Handoff':code},
+      redirect:'error', cache:'no-store', signal:AbortSignal.timeout(10000),
+    });
+    if (!response.ok) throw Error('Handoff unavailable');
+    const {uid,remember} = await response.json() as {uid?:string; remember?:boolean};
+    await Promise.all([auth.authStateReady(),staged.authStateReady()]);
+    const user = staged.currentUser;
+    if (!user || !uid || user.uid !== uid || !user.email?.endsWith('@users.studio285.app') ||
+        typeof remember !== 'boolean' || (await user.getIdTokenResult()).signInProvider !== 'password') {
+      throw Error('Unexpected account');
+    }
+    await setPersistence(auth,remember ? browserLocalPersistence : browserSessionPersistence);
+    await updateCurrentUser(auth,user);
+    if (auth.currentUser?.uid !== uid) throw Error('Account changed');
+  } finally {
+    await signOut(staged).catch(()=>{});
+    await deleteApp(transfer);
   }
 }
 
