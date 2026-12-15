@@ -7,12 +7,12 @@ const project = 'demo-studio285';
 const root = `http://${host}/v1/projects/${project}/databases/(default)/documents`;
 const id = 'TestPresetFixture001';
 const path = `studioUsers/alice/mixPresets/${id}`;
-const jwt = (uid, provider='google.com') => {
+const jwt = (uid, provider='google.com', overrides={}) => {
   const b64=value=>Buffer.from(JSON.stringify(value)).toString('base64url');
-  return `${b64({alg:'none',typ:'JWT'})}.${b64({sub:uid,user_id:uid,aud:project,iss:'https://securetoken.google.com/'+project,iat:Math.floor(Date.now()/1000),exp:Math.floor(Date.now()/1000)+3600,firebase:{sign_in_provider:provider}})}.`;
+  return `${b64({alg:'none',typ:'JWT'})}.${b64({sub:uid,user_id:uid,aud:project,iss:'https://securetoken.google.com/'+project,iat:Math.floor(Date.now()/1000),exp:Math.floor(Date.now()/1000)+3600,email:uid==='alice'?'info@jamaldrenthe.com':uid+'@example.test',email_verified:true,...overrides,firebase:{sign_in_provider:provider}})}.`;
 };
-const execute = (suffix,{uid,provider,method='GET',body}={}) => fetch(root+suffix,{
-  method,headers:{'Content-Type':'application/json',...(uid?{Authorization:'Bearer '+jwt(uid,provider)}:{})},...(body?{body:JSON.stringify(body)}:{})
+const execute = (suffix,{uid,provider,claims,method='GET',body}={}) => fetch(root+suffix,{
+  method,headers:{'Content-Type':'application/json',...(uid?{Authorization:'Bearer '+jwt(uid,provider,claims)}:{})},...(body?{body:JSON.stringify(body)}:{})
 });
 const fields = {
   schema:{integerValue:'1'}, name:{stringValue:'Synthetic preset'}, kind:{stringValue:'master'},
@@ -26,9 +26,11 @@ function list(limit) {
   return {structuredQuery:{from:[{collectionId:'mixPresets'}],orderBy:[{field:{fieldPath:'createdAt'},direction:'DESCENDING'}],...(limit?{limit}:{})}};
 }
 async function status(r,wanted) {assert.equal(r.status,wanted,await r.text());}
-test('Only the Google-authenticated owner may create, read, list and delete bounded presets', async () => {
+test('The verified Google Studio owner may create and manage bounded presets', async () => {
   await status(await execute(':commit',{uid:'bob',method:'POST',body:create()}),403);
   await status(await execute(':commit',{uid:'alice',provider:'password',method:'POST',body:create()}),403);
+  await status(await execute(':commit',{uid:'alice',claims:{email_verified:false},method:'POST',body:create()}),403);
+  await status(await execute(':commit',{uid:'alice',claims:{email:'alice@example.test'},method:'POST',body:create()}),403);
   await status(await execute(':commit',{uid:'alice',method:'POST',body:create({...fields,script:{stringValue:'untrusted code'}})}),403);
   await status(await execute(':commit',{uid:'alice',method:'POST',body:create({...fields,values:{mapValue:{fields:{masterDb:{doubleValue:900}}}}})}),403);
   await status(await execute(':commit',{uid:'alice',method:'POST',body:create()}),200);

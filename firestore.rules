@@ -137,6 +137,50 @@ service cloud.firestore {
       allow delete: if request.auth != null && request.auth.uid == uid &&
         !existsAfter(/databases/$(database)/documents/usernames/$(resource.data.username));
     }
+    function studioOwner() {
+      return request.auth != null &&
+        request.auth.token.email == 'info@jamaldrenthe.com' &&
+        request.auth.token.email_verified == true &&
+        request.auth.token.firebase.sign_in_provider == 'google.com';
+    }
+    function membershipPath(uid) {
+      return /databases/$(database)/documents/studioUsers/$(uid)/access/membership;
+    }
+    function enabledMembership(m) {
+      return m.decision == 'approved' && m.subscription == 'active' && m.expiresAt > request.time;
+    }
+    function canSaveToStudio(uid, needsPresets) {
+      return own(uid) && (studioOwner() ||
+        (exists(membershipPath(uid)) && enabledMembership(get(membershipPath(uid)).data) &&
+          (!needsPresets || get(membershipPath(uid)).data.plan in ['pro','studio'])));
+    }
+    function validMembership(data, uid) {
+      return data.keys().hasAll(['decision','plan','subscription','expiresAt','updatedAt','updatedBy','auditId']) &&
+        data.keys().hasOnly(['decision','plan','subscription','expiresAt','updatedAt','updatedBy','auditId']) &&
+        exists(/databases/$(database)/documents/studioUsers/$(uid)/profile/account) &&
+        data.decision in ['pending','approved','rejected'] &&
+        data.updatedAt == request.time && data.updatedBy == request.auth.uid &&
+        data.auditId is string && data.auditId.matches('^[A-Za-z0-9]{20}$') &&
+        ((data.subscription == 'none' && data.plan == null && data.expiresAt == null) ||
+          (data.decision == 'approved' && data.subscription in ['active','suspended'] &&
+           data.plan in ['starter','pro','studio'] && data.expiresAt is timestamp &&
+           (data.subscription == 'suspended' || data.expiresAt > request.time)));
+    }
+    // A bounded collection-group query shows existing and new registrations.
+    match /{parent=**}/profile/{document} {
+      allow list: if studioOwner() && request.query.limit <= 20;
+    }
+    match /studioUsers/{uid}/access/membership {
+      allow get: if own(uid) || studioOwner();
+      allow create, update: if studioOwner() && validMembership(request.resource.data,uid) &&
+        !exists(/databases/$(database)/documents/studioUsers/$(uid)/membershipHistory/$(request.resource.data.auditId)) &&
+        getAfter(/databases/$(database)/documents/studioUsers/$(uid)/membershipHistory/$(request.resource.data.auditId)).data == request.resource.data;
+    }
+    match /studioUsers/{uid}/membershipHistory/{event} {
+      allow list: if studioOwner() && request.query.limit <= 15;
+      allow create: if studioOwner() && validMembership(request.resource.data,uid) &&
+        event == request.resource.data.auditId && getAfter(membershipPath(uid)).data == request.resource.data;
+    }
     function bounded(n, lo, hi) {
       return n is number && n >= lo && n <= hi;
     }
@@ -158,7 +202,7 @@ service cloud.firestore {
     match /studioUsers/{uid}/vocalV2/{id} {
       allow get, delete: if own(uid);
       allow list: if own(uid) && request.query.limit <= 25;
-      allow create: if own(uid) && id.matches('[a-zA-Z0-9]{20}')
+      allow create: if canSaveToStudio(uid, request.resource.data.kind == 'preset') && id.matches('[a-zA-Z0-9]{20}')
         && request.resource.data.keys().hasOnly(['schema','kind','name','payload','createdAt'])
         && request.resource.data.schema == 2 && request.resource.data.kind in ['session','preset']
         && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 64
@@ -168,7 +212,7 @@ service cloud.firestore {
     match /studioUsers/{uid}/mixPresets/{presetId} {
       allow get, delete: if own(uid);
       allow list: if own(uid) && request.query.limit <= 25;
-      allow create: if own(uid) && presetId.matches('[a-zA-Z0-9]{20}') && valid(request.resource.data);
+      allow create: if canSaveToStudio(uid, true) && presetId.matches('[a-zA-Z0-9]{20}') && valid(request.resource.data);
     }
   }
 }
