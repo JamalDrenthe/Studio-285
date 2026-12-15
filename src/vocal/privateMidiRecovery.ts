@@ -24,6 +24,7 @@ function sameLineage(local: Session, backup: Session): boolean {
 export function recoverMidiMetadata(local:Session, docs:readonly VocalDocument[]): Session | null {
   if (local.midiOverlays!==undefined || !local.clips.length) return null;
   let found:Session['midiOverlays'];
+  let originalGridBpm:number|undefined;
   for (const doc of docs) {
     if (doc.kind!=='session' || doc.name!==midiBackupName(local.name) || doc.payload.length>180000) continue;
     try {
@@ -31,11 +32,12 @@ export function recoverMidiMetadata(local:Session, docs:readonly VocalDocument[]
       checkSession(p);
       if (p.name!==local.name || !p.midiOverlays?.length || !sameLineage(local,p) ||
           !Array.isArray(files) || p.clips.some(c=>!files.some(f=>f.asset===c.asset&&Array.isArray(f.parts)&&f.parts.length))) continue;
-      if (found && JSON.stringify(found)!==JSON.stringify(p.midiOverlays)) return null;
+      if (found && (JSON.stringify(found)!==JSON.stringify(p.midiOverlays)||originalGridBpm!==(p.midiGridBpm??p.bpm))) return null;
       found=p.midiOverlays;
+      originalGridBpm=p.midiGridBpm??p.bpm;
     } catch { /* An invalid legacy record cannot change a local arrangement. */ }
   }
-  return found?{...local,midiOverlays:found}:null;
+  return found?{...local,midiOverlays:found,midiGridBpm:originalGridBpm}:null;
 }
 
 export function readMidiRecovery(uid:string, name:string):Promise<VocalDocument[]> {

@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { dawAudioEngine } from '../../audio/DawAudioEngine';
 import { useDawStore } from '../../store/useDawStore';
-import { formatProjectFilename, MAX_PROJECT_NAME_LENGTH } from '../../utils/projectStorage';
+import { exportProjectJson, formatProjectFilename, MAX_PROJECT_NAME_LENGTH } from '../../utils/projectStorage';
 
 function formatSavedTime(iso: string): string {
   try {
@@ -208,6 +208,14 @@ export const ProjectManagerModal: React.FC = () => {
 
         {/* Save / Name Form */}
         <div className="px-5 py-4 bg-[#101624] border-b border-white/10 space-y-3 shrink-0">
+          {activeProjectId&&<button type="button" className="mr-3 rounded bg-slate-800 px-2 py-1 text-xs text-teal-100"
+            onClick={()=>{
+              const record=savedProjects.find(p=>p.id===activeProjectId);
+              if(!record)return;
+              const url=URL.createObjectURL(new Blob([exportProjectJson(record)],{type:'application/json'}));
+              const link=document.createElement('a');link.href=url;link.download=record.name+'.json';
+              document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
+            }}>Export saved project JSON</button>}
           <label className="inline-flex items-center gap-2 text-xs text-cyan-200">
             <FolderOpen size={14}/> Open ZIP (WAV + MIDI)
             <input type="file" accept=".zip,application/zip" disabled={loadingStarter}

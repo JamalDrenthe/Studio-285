@@ -1,3 +1,5 @@
+import { clampBpm, DEFAULT_TIME_SIGNATURE, validateTempoAutomation, validateTimeSignature, type TempoAutomation, type TempoSegment, type TimeSignature } from '../tempo/tempoMap';
+import { barTick, fitAudio, getTempoMap, initClipTempo, normalizeProjectTempo, sourceSeconds, type StretchMode } from '../tempo/projectTempo';
 import { create } from 'zustand';
 import { DAW_BRAND } from '../config/brand';
 import { STARTER_TITLE } from '../data/starterBeat';
@@ -68,6 +70,34 @@ export interface LyriaStatusState {
   lastError: string | null;
 }
 
+type TempoEdit = Pick<DawState,'bpm'|'tempoAutomation'|'tempoMap'|'timeSignature'|'playlistClips'>;
+const tempoEdit=(s:DawState):TempoEdit=>({bpm:s.bpm,tempoAutomation:s.tempoAutomation,tempoMap:s.tempoMap,
+  timeSignature:s.timeSignature,playlistClips:s.playlistClips});
+const sameTempo=(a:TempoEdit,b:TempoEdit)=>a.bpm===b.bpm&&a.tempoAutomation===b.tempoAutomation&&a.tempoMap===b.tempoMap
+  &&a.timeSignature===b.timeSignature&&a.playlistClips===b.playlistClips;
+const historyPatch=(s:DawState,patch:Partial<TempoEdit>):Partial<DawState>=>{
+ const next={...tempoEdit(s),...patch};
+ if(sameTempo(tempoEdit(s),next))return {};
+ if(s.tempoGesture)return patch;
+ const past=[...s.tempoPast.slice(-49),tempoEdit(s)];
+ return {...patch,tempoPast:past,tempoFuture:[],tempoUndoCount:past.length,tempoRedoCount:0};
+};
+// Tempo undo does not remove other clips, move clips, or undo a user's unrelated mute/edit.
+const restoreTempo=(s:DawState,edit:TempoEdit):TempoEdit=>{
+ const {playlistClips:then,...fields}=edit;
+ const lookup=new Map(then.map(c=>[c.id,c]));
+ const playlistClips=s.playlistClips.map(c=>{
+   const old=lookup.get(c.id);
+   if(!old||c.type!=='audio'||old.audioAssetId!==c.audioAssetId)return c;
+   const sourceChanged=old.sourceBpm!==c.sourceBpm||old.stretchMode!==c.stretchMode;
+   return {...c,stretchMode:old.stretchMode,sourceBpm:old.sourceBpm,
+     ...(sourceChanged?{lengthBars:old.lengthBars,sourceDurationSeconds:old.sourceDurationSeconds,
+       sourceOffsetSeconds:old.sourceOffsetSeconds}:{})};
+ });
+ return {...fields,playlistClips};
+};
+const tempoState=(snapshot: DawProjectSnapshot)=>({...normalizeProjectTempo(snapshot),automatedBpm:undefined,elapsedSeconds:undefined,
+  globalStretch:false,tempoPast:[],tempoFuture:[],tempoGesture:null,tempoUndoCount:0,tempoRedoCount:0});
 interface DawState {
   activeView: WorkspaceView;
   activeModal: QuickActionModalType;
@@ -76,6 +106,18 @@ interface DawState {
   loopEnabled: boolean;
   transportMode: TransportMode;
   bpm: number;
+  automatedBpm?: number;
+  elapsedSeconds?:number;
+  tempoAutomation?:TempoAutomation;
+  tempoMap?:TempoSegment[];
+  timeSignature:TimeSignature;
+  metronomeEnabled:boolean;
+  globalStretch:boolean;
+  tempoPast:TempoEdit[];
+  tempoFuture:TempoEdit[];
+  tempoGesture:TempoEdit|null;
+  tempoUndoCount:number;
+  tempoRedoCount:number;
   swing: number;
   currentBar: number;
   currentStep: number;
@@ -144,6 +186,17 @@ interface DawState {
   toggleLoop: () => void;
   setTransportMode: (mode: TransportMode) => void;
   setBpm: (bpm: number) => void;
+  beginTempoGesture:()=>void;
+  endTempoGesture:()=>void;
+  undoTempo:()=>void;
+  redoTempo:()=>void;
+  createTempoAutomation:()=>void;
+  setTempoAutomation:(automation:TempoAutomation|undefined)=>void;
+  setMetronomeEnabled:(enabled:boolean)=>void;
+  setTimeSignature:(signature:TimeSignature)=>void;
+  setGlobalStretch:(enabled:boolean)=>void;
+  setClipStretchMode:(id:string,mode:StretchMode)=>void;
+  fitClipTempo:(id:string,sourceBpm?:number)=>void;
   setSwing: (swing: number) => void;
   setCurrentBar: (bar: number) => void;
   setCurrentStep: (step: number) => void;
@@ -238,6 +291,10 @@ export const useDawStore = create<DawState>((set, get) => ({
   loopEnabled: true,
   transportMode: 'song',
   bpm: starter.bpm,
+  automatedBpm:undefined,elapsedSeconds:undefined,
+  timeSignature:{...DEFAULT_TIME_SIGNATURE},
+  metronomeEnabled:false,globalStretch:false,
+  tempoPast:[],tempoFuture:[],tempoGesture:null,tempoUndoCount:0,tempoRedoCount:0,
   swing: 52,
   currentBar: starter.loopStartBar,
   currentStep: 0,
@@ -335,7 +392,53 @@ export const useDawStore = create<DawState>((set, get) => ({
   toggleRecording: () => set((s) => ({ isRecording: !s.isRecording })),
   toggleLoop: () => set((s) => ({ loopEnabled: !s.loopEnabled })),
   setTransportMode: (transportMode) => set({ transportMode }),
-  setBpm: (bpm) => set({ bpm: Math.max(60, Math.min(220, bpm)) }),
+  setBpm: (value) => {
+    const bpm=clampBpm(value);if(bpm===undefined)return;
+    set(s=>{
+      if(s.bpm===bpm)return {};
+      const clips=s.playlistClips.some(c=>c.type==='audio'&&c.sourceDurationSeconds===undefined)
+        ?s.playlistClips.map(c=>c.sourceDurationSeconds===undefined?initClipTempo({...c,stretchMode:c.stretchMode??'none'},s.bpm):c):s.playlistClips;
+      return historyPatch(s,{bpm,playlistClips:clips});
+    });
+  },
+  beginTempoGesture:()=>set(s=>s.tempoGesture?{}:{tempoGesture:tempoEdit(s)}),
+  endTempoGesture:()=>set(s=>{
+    if(!s.tempoGesture)return {};
+    if(sameTempo(s.tempoGesture,tempoEdit(s)))return {tempoGesture:null};
+    const past=[...s.tempoPast.slice(-49),s.tempoGesture];
+    return {tempoGesture:null,tempoPast:past,tempoFuture:[],tempoUndoCount:past.length,tempoRedoCount:0};
+  }),
+  undoTempo:()=>set(s=>{
+    const edit=s.tempoPast.at(-1);if(!edit||s.tempoGesture)return {};
+    const past=s.tempoPast.slice(0,-1),future=[...s.tempoFuture,tempoEdit(s)];
+    return {...restoreTempo(s,edit),tempoPast:past,tempoFuture:future,tempoUndoCount:past.length,tempoRedoCount:future.length};
+  }),
+  redoTempo:()=>set(s=>{
+    const edit=s.tempoFuture.at(-1);if(!edit||s.tempoGesture)return {};
+    const future=s.tempoFuture.slice(0,-1),past=[...s.tempoPast,tempoEdit(s)];
+    return {...restoreTempo(s,edit),tempoPast:past,tempoFuture:future,tempoUndoCount:past.length,tempoRedoCount:future.length};
+  }),
+  createTempoAutomation:()=>set(s=>{
+    if(s.tempoAutomation)return {activeView:'playlist'};
+    const min=Math.max(10,s.bpm-30),max=Math.min(522,s.bpm+30);
+    const value=(s.bpm-min)/(max-min);
+    return {...historyPatch(s,{tempoMap:undefined,tempoAutomation:{minBpm:min,maxBpm:max,
+      points:[{tick:0,value},{tick:Math.round(barTick(5)),value}]}}),activeView:'playlist'};
+  }),
+  setTempoAutomation:(value)=>set(s=>{
+    const a=validateTempoAutomation(value);
+    if(value&&!a)return {};
+    return historyPatch(s,{tempoAutomation:a,tempoMap:undefined,
+      playlistClips:s.playlistClips.some(c=>c.type==='audio'&&c.sourceDurationSeconds===undefined)
+        ?s.playlistClips.map(c=>c.sourceDurationSeconds===undefined?initClipTempo({...c,stretchMode:c.stretchMode??'none'},s.bpm):c):s.playlistClips});
+  }),
+  setMetronomeEnabled:(metronomeEnabled)=>set({metronomeEnabled}),
+  setTimeSignature:(value)=>set(s=>{const timeSignature=validateTimeSignature(value);return timeSignature?historyPatch(s,{timeSignature}):{};}),
+  setGlobalStretch:(globalStretch)=>set({globalStretch}),
+  setClipStretchMode:(id,stretchMode)=>set(s=>historyPatch(s,{playlistClips:s.playlistClips.map(c=>
+    c.type==='audio'&&c.id===id?{...initClipTempo(c,s.bpm),stretchMode}:c)})),
+  fitClipTempo:(id,bpm)=>set(s=>historyPatch(s,{playlistClips:s.playlistClips.map(c=>
+    c.type==='audio'&&c.id===id?fitAudio(c,getTempoMap(s),s.bpm,bpm):c)})),
   setSwing: (swing) => set({ swing: Math.max(0, Math.min(100, Math.round(swing))) }),
   setCurrentBar: (currentBar) => set({ currentBar: Math.max(1, Math.min(93, currentBar)) }),
   setCurrentStep: (currentStep) => set({ currentStep: ((currentStep % 32) + 32) % 32 }),
@@ -347,11 +450,12 @@ export const useDawStore = create<DawState>((set, get) => ({
         : s.pianoRollNotes;
       return { quantumQuantizeActive: next, pianoRollNotes: quantizedNotes };
     }),
-  setTimeWarpRatio: (ratio) =>
-    set({
-      timeWarpRatio: Math.max(0.5, Math.min(1.5, ratio)),
-      bpm: Math.round(DAW_BRAND.defaultBpm * Math.max(0.5, Math.min(1.5, ratio))),
-    }),
+  setTimeWarpRatio: (ratio) => {
+    if(!Number.isFinite(ratio)) return;
+    const timeWarpRatio=Math.max(.5,Math.min(1.5,ratio));
+    get().setBpm(Math.round(DAW_BRAND.defaultBpm*timeWarpRatio));
+    set({timeWarpRatio});
+  },
 
   setPlaylistTool: (playlistTool) => set({ playlistTool }),
   setPlaylistZoom: (playlistZoom) => set({ playlistZoom: Math.max(0.6, Math.min(2.4, playlistZoom)) }),
@@ -364,7 +468,7 @@ export const useDawStore = create<DawState>((set, get) => ({
     set((s) => ({
       playlistTracks: s.playlistTracks.map((t) => (t.id === trackId ? { ...t, solo: !t.solo } : t)),
     })),
-  addPlaylistClip: (clip) => set((s) => ({ playlistClips: [...s.playlistClips, clip] })),
+  addPlaylistClip: (clip) => set((s) => ({ playlistClips: [...s.playlistClips, initClipTempo(clip,s.bpm)] })),
   movePlaylistClip: (clipId, trackId, startBar) =>
     set((s) => ({
       playlistClips: s.playlistClips.map((c) =>
@@ -374,7 +478,9 @@ export const useDawStore = create<DawState>((set, get) => ({
   resizePlaylistClip: (clipId, lengthBars) =>
     set((s) => ({
       playlistClips: s.playlistClips.map((c) =>
-        c.id === clipId ? { ...c, lengthBars: Math.max(1, Math.round(lengthBars)) } : c
+        c.id === clipId ? { ...c, lengthBars: Math.max(1, Math.round(lengthBars)),
+          ...(c.type==='audio'?{sourceDurationSeconds:sourceSeconds(c,s.bpm)*Math.max(1,Math.round(lengthBars))/c.lengthBars}:{}),
+        } : c
       ),
     })),
   toggleClipMute: (clipId) =>
@@ -737,7 +843,7 @@ export const useDawStore = create<DawState>((set, get) => ({
         isPlaying: false,
         currentBar: snap.loopStartBar,
         currentStep: 0,
-        bpm: snap.bpm,
+        ...tempoState(snap),
         swing: snap.swing,
         loopEnabled: snap.loopEnabled,
         loopStartBar: snap.loopStartBar,
@@ -781,6 +887,10 @@ export const useDawStore = create<DawState>((set, get) => ({
     const snapshot: DawProjectSnapshot = {
       version: 1,
       bpm: s.bpm,
+      tempoAutomation:s.tempoAutomation,
+      tempoMap:getTempoMap(s).toJSON(),
+      timeSignature:s.timeSignature,
+      metronomeEnabled:s.metronomeEnabled,
       swing: s.swing,
       loopEnabled: s.loopEnabled,
       loopStartBar: s.loopStartBar,
@@ -857,7 +967,7 @@ export const useDawStore = create<DawState>((set, get) => ({
       isPlaying: false,
       currentBar: snap.loopStartBar,
       currentStep: 0,
-      bpm: snap.bpm,
+      ...tempoState(snap),
       swing: snap.swing,
       loopEnabled: snap.loopEnabled,
       loopStartBar: snap.loopStartBar,
@@ -966,7 +1076,7 @@ export const useDawStore = create<DawState>((set, get) => ({
       isPlaying: false,
       currentBar: 1,
       currentStep: 0,
-      bpm: blank.bpm,
+      ...tempoState(blank),
       swing: blank.swing,
       loopEnabled: blank.loopEnabled,
       loopStartBar: blank.loopStartBar,
@@ -1011,7 +1121,7 @@ export const useDawStore = create<DawState>((set, get) => ({
       isPlaying: false,
       currentBar: demo.loopStartBar,
       currentStep: 0,
-      bpm: demo.bpm,
+      ...tempoState(demo),
       swing: demo.swing,
       loopEnabled: demo.loopEnabled,
       loopStartBar: demo.loopStartBar,

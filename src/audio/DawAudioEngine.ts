@@ -1,3 +1,7 @@
+import { TempoMap, TICKS_PER_STEP } from '../tempo/tempoMap';
+import { audioMode, barTick, clipRefBpm, getTempoMap, gridBar, metronomeBeatTicks, offsetSeconds, sourceSeconds, tickFromStep } from '../tempo/projectTempo';
+import { Transport } from '../tempo/transport';
+import { createClipTimeStretch, prepareClipTimeStretch } from './clipTimeStretch';
 import { STARTER_ASSET_ID, STARTER_AUDIO_URL } from '../data/starterBeat';
 import { useDawStore } from '../store/useDawStore';
 import type { LowLightSource, MixerChannel, PlaylistClip } from '../types/daw';
@@ -67,13 +71,19 @@ class DawAudioEngine {
   private rackDecoded = new Map<string, AudioBuffer>();
   private playbackSession = 0;
   private activeBufferSources = new Set<AudioBufferSourceNode>();
-  private playlistGates = new Map<AudioBufferSourceNode, {
-    clipId: string; trackId: number; gate: GainNode; audible: boolean;
+  private playlistGates = new Map<AudioBufferSourceNode|GainNode, {
+    clipId: string; trackId: number; gate: GainNode; audible: boolean; finish:number; stopAt:(at:number)=>void;
   }>();
 
   private midiGates = new Map<string,{trackId:number;node:GainNode;audible:boolean}>();
   private schedulerTimer: number | null = null;
-  private nextStepTime = 0;
+  private transport=new Transport();
+  private mapFloor=0;
+  private stretchChange=0;
+  private queuedNotes=new Set<{at:number;until:number;node:GainNode}>();
+  private tempoVoices=new Set<{at:number;key:string;set:(ratio:number,at:number)=>void;cancel:(at:number)=>void;
+    stop:(at?:number)=>void;sourceBpm:number}>();
+  private queuedAudio=new Set<{at:number;key:string;stop:()=>void}>();
   private currentSixteenth = 0;
   private resumeActiveClips = false;
   private lastPlayedClipTriggers = new Set<string>();
@@ -347,6 +357,37 @@ class DawAudioEngine {
       (track.solo || !state.playlistTracks.some(t => t.solo && !t.isAutomation));
   }
 
+  public async refreshClipStretch(state:DawState,previous:DawState) {
+    const ctx=this.ctx;
+    if(!ctx||!state.isPlaying||state.transportMode!=='song'||!this.transport.running)return;
+    const before=new Map(previous.playlistClips.filter(c=>c.type==='audio').map(c=>[c.id,c]));
+    const targets=new Set(state.playlistClips.filter(c=>{
+      const old=before.get(c.id);
+      return c.type==='audio'&&old&&(audioMode(c,state.globalStretch)!==audioMode(old,previous.globalStretch)||
+        c.sourceBpm!==old.sourceBpm&&audioMode(c,state.globalStretch)!=='none');
+    }).map(c=>c.id));
+    if(!targets.size)return;
+    const change=++this.stretchChange, playback=this.playbackSession;
+    if(state.playlistClips.some(c=>targets.has(c.id)&&['stretch','slice'].includes(audioMode(c,state.globalStretch))))
+      await prepareClipTimeStretch(ctx);
+    if(change!==this.stretchChange||playback!==this.playbackSession||!this.transport.running)return;
+    const atTime=ctx.currentTime+.016;
+    const live=useDawStore.getState();
+    const tick=this.transport.tickAt(atTime);
+    for(const entry of this.queuedAudio)if(targets.has(entry.key)){
+      entry.stop();this.queuedAudio.delete(entry);
+    }
+    for(const entry of this.playlistGates.values())if(targets.has(entry.clipId)){
+      entry.gate.gain.setTargetAtTime(0,atTime,.009);
+      entry.audible=false;
+      entry.stopAt(atTime+.044);
+    }
+    targets.forEach(id=>this.lastPlayedClipTriggers.delete(id));
+    const map=this.transport.tempo(),step=Math.floor(tick/TICKS_PER_STEP);
+    this.scheduleStep(step,this.transport.timeAtTick(tickFromStep(step)),0,live,true,true,map,
+      position=>this.transport.timeAtTick(position),tick,targets);
+  }
+
   public syncPlaylistGates(state: DawState): void {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
@@ -373,7 +414,9 @@ class DawAudioEngine {
 
     const state = useDawStore.getState();
     const session = ++this.playbackSession;
-    this.currentSixteenth = state.transportMode === 'pat' ? 0 : Math.max(0, Math.floor((state.currentBar - 1) * 16));
+    this.mapFloor=barTick(state.currentBar);
+    this.currentSixteenth=Math.floor(this.mapFloor/TICKS_PER_STEP);
+    if(state.transportMode==='pat' && this.currentSixteenth>=32){this.mapFloor=0;this.currentSixteenth=0;}
     this.lastPlayedClipTriggers.clear();
     this.resumeActiveClips = true;
     useDawStore.setState({ isPlaying: true, samplePlaybackWarning: null });
@@ -404,8 +447,12 @@ class DawAudioEngine {
       if (missing > 0) useDawStore.setState({
         samplePlaybackWarning: `${missing} audio file(s) could not be loaded. Those clips or channels will be silent.`,
       });
-      this.nextStepTime = ctx.currentTime + 0.04;
-      this.schedulerTimer = window.setInterval(() => this.schedulerTick(), 22);
+      const live=useDawStore.getState();
+      if(live.playlistClips.some(c=>c.type==='audio'&&['stretch','slice'].includes(audioMode(c,live.globalStretch)))) await prepareClipTimeStretch(ctx);
+      if(session!==this.playbackSession||!useDawStore.getState().isPlaying)return;
+      this.transport.start(getTempoMap(live,live.transportMode==='pat'),ctx.currentTime+.045,this.mapFloor);
+      this.schedulerTick();
+      this.schedulerTimer = window.setInterval(() => this.schedulerTick(), 23);
     })();
   }
 
@@ -423,8 +470,14 @@ class DawAudioEngine {
     }
   }
 
-  public stop(): void {
+  public stop(rewind=false): void {
     ++this.playbackSession;
+    this.transport.stop();
+    this.queuedNotes.forEach(entry=>entry.node.disconnect());
+    this.queuedNotes.clear();
+    this.tempoVoices.forEach(entry=>entry.stop());
+    this.tempoVoices.clear();
+    this.queuedAudio.clear();
     if (this.schedulerTimer !== null) {
       window.clearInterval(this.schedulerTimer);
       this.schedulerTimer = null;
@@ -440,7 +493,9 @@ class DawAudioEngine {
     this.playlistGates.clear();
     for (const entry of this.midiGates.values()) entry.node.disconnect();
     this.midiGates.clear();
-    useDawStore.getState().setIsPlaying(false);
+    const state=useDawStore.getState();
+    useDawStore.setState({isPlaying:false,automatedBpm:undefined,
+      ...(rewind?{currentBar:state.transportMode==='pat'?1:state.loopStartBar,currentStep:0}:{})});
   }
 
   public switchLowLightSource(source: LowLightSource): void {
@@ -493,36 +548,84 @@ class DawAudioEngine {
     });
   }
 
+  public seek(bar:number) {
+    const s=useDawStore.getState();
+    if(s.isPlaying)this.stop();
+    useDawStore.setState({currentBar:bar,currentStep:Math.floor((bar-1)*16)%32});
+    if(s.isPlaying)this.start();
+  }
+
+  public tempoChanged(state:DawState):void {
+    const ctx=this.ctx;
+    if(!ctx||!this.transport.running||!state.isPlaying)return;
+    const now=ctx.currentTime;
+    const tick=this.transport.updateMap(getTempoMap(state,state.transportMode==='pat'),now+.004);
+    this.mapFloor=tick;
+    this.currentSixteenth=Math.floor(tick/TICKS_PER_STEP);
+    this.resumeActiveClips=false;
+    for(const entry of this.queuedNotes) if(entry.at>now+.004) {
+      entry.node.disconnect();this.queuedNotes.delete(entry);
+    }
+    for(const entry of this.queuedAudio) if(entry.at>now+.004){
+      entry.stop();this.queuedAudio.delete(entry);this.lastPlayedClipTriggers.delete(entry.key);
+    }
+    this.tempoVoices.forEach(entry=>{
+      entry.cancel(now+.004);
+      if(entry.at<=now+.004)entry.set(this.transport.tempo().bpmAtTick(tick)/entry.sourceBpm,now+.004);
+    });
+    this.schedulerTick();
+  }
+
+  private routeScheduled(output:AudioNode, at:number, duration:number, realtime:boolean):AudioNode {
+    if(!realtime||!this.ctx)return output;
+    const node=this.ctx.createGain();
+    node.connect(output);
+    this.queuedNotes.add({at,until:at+duration+.25,node});
+    return node;
+  }
+
   private schedulerTick(): void {
-    if (!this.ctx) return;
+    if (!this.ctx||!this.transport.running) return;
     const state = useDawStore.getState();
     if (!state.isPlaying) return;
-
-    const sixteenthSec = 60 / state.bpm / 4;
-    while (this.nextStepTime < this.ctx.currentTime + 0.11) {
-      this.scheduleStep(this.currentSixteenth, this.nextStepTime, sixteenthSec, state, true, this.resumeActiveClips);
-      this.resumeActiveClips = false;
-      this.nextStepTime += sixteenthSec;
-      this.currentSixteenth++;
-
-      if (state.transportMode === 'pat') {
-        if (this.currentSixteenth % 32 === 0) this.currentSixteenth -= 32;
-      } else if (state.loopEnabled) {
-        const loopEndSixteenth = (state.loopEndBar - 1) * 16;
-        const loopStartSixteenth = (state.loopStartBar - 1) * 16;
-        if (this.currentSixteenth >= loopEndSixteenth) {
-          this.currentSixteenth = loopStartSixteenth;
-          this.resumeActiveClips = true;
-          this.lastPlayedClipTriggers.clear();
+    const now=this.ctx.currentTime;
+    const tickNow=this.transport.tickAt(now);
+    if(this.transport.timeAtTick(tickFromStep(this.currentSixteenth)) < now-.045){
+      this.currentSixteenth=Math.floor(tickNow/TICKS_PER_STEP);
+      this.mapFloor=tickNow;this.resumeActiveClips=true;
+    }
+    const map=this.transport.tempo();
+    useDawStore.setState({currentBar:gridBar(tickNow),currentStep:Math.floor(tickNow/TICKS_PER_STEP)%32,
+      automatedBpm:Math.round(map.bpmAtTick(tickNow)*100)/100,elapsedSeconds:map.ticksToSeconds(tickNow)});
+    for(const entry of this.queuedNotes)if(entry.until<=now){entry.node.disconnect();this.queuedNotes.delete(entry);}
+    for(const entry of this.queuedAudio)if(entry.at<=now)this.queuedAudio.delete(entry);
+    const cycleStart=state.transportMode==='pat'?0:state.loopEnabled?(state.loopStartBar-1)*16:0;
+    const cycleEnd=state.transportMode==='pat'?32:state.loopEnabled?Math.max(cycleStart+1,(state.loopEndBar-1)*16):89*16;
+    for(let i=0;i<64;i++){
+      if(this.currentSixteenth>=cycleEnd){
+        const wrapAt=this.transport.timeAtTick(tickFromStep(cycleEnd));
+        if(wrapAt>=now+.17)break;
+        this.currentSixteenth=cycleStart;this.mapFloor=tickFromStep(cycleStart);
+        this.transport.wrap(wrapAt,this.mapFloor);this.resumeActiveClips=true;this.lastPlayedClipTriggers.clear();
+        // Keep normal clip tails, but stop overlapping sources at the loop boundary.
+        for(const entry of this.playlistGates.values()){
+          if(entry.finish>wrapAt)entry.stopAt(wrapAt);
         }
-      } else if (this.currentSixteenth >= 89 * 16) {
-        this.currentSixteenth = 0;
-        this.lastPlayedClipTriggers.clear();
       }
+      const current=tickFromStep(this.currentSixteenth);
+      const time=this.transport.timeAtTick(current);
+      if(time>=now+.17)break;
+      const stepSec=map.ticksToSeconds(current+TICKS_PER_STEP)-map.ticksToSeconds(current);
+      const floor=this.mapFloor;
+      const at=(tick:number)=>time+map.ticksToSeconds(tick)-map.ticksToSeconds(current);
+      this.scheduleStep(this.currentSixteenth,time,stepSec,state,true,this.resumeActiveClips,map,at,floor);
+      this.resumeActiveClips=false;
+      this.currentSixteenth++;
     }
   }
 
-  private scheduleStep(globalStep: number, rawTime: number, sixteenthSec: number, state: DawState, realtime: boolean, resumeActiveClips = false): void {
+  private scheduleStep(globalStep: number, rawTime: number, sixteenthSec: number, state: DawState, realtime: boolean,
+    resumeActiveClips = false, map=getTempoMap(state), at=(tick:number)=>map.ticksToSeconds(tick), floor=0, audioOnly?:Set<string>): void {
     if (!this.ctx) return;
     const stepIn32 = ((globalStep % 32) + 32) % 32;
     const stepIn64 = ((globalStep % 64) + 64) % 64;
@@ -531,19 +634,16 @@ class DawAudioEngine {
     const swingOffset = stepTimeWithSwing(stepIn32, sixteenthSec, state.swing) - stepIn32 * sixteenthSec;
     const t = rawTime + swingOffset;
 
-    const delayMs = Math.max(0, (t - this.ctx.currentTime) * 1000);
-    if (realtime) window.setTimeout(() => {
-      if (useDawStore.getState().isPlaying) {
-        useDawStore.getState().setCurrentStep(stepIn32);
-        useDawStore.getState().setCurrentBar(barPos);
-      }
-    }, delayMs);
-
-    this.applyAutomationAtBar(barPos, t, state);
+    const tick=tickFromStep(globalStep), hasWholeStep=tick>=floor-1e-6;
+    if(!audioOnly){
+    if(hasWholeStep) this.applyAutomationAtBar(barPos, t, state);
+    if(state.metronomeEnabled && realtime) this.metronome(tick,state,at,floor);
+    for(const voice of this.tempoVoices) if(voice.at<=rawTime&&hasWholeStep)
+      voice.set(map.bpmAtTick(tick)/voice.sourceBpm,Math.max(this.ctx.currentTime,rawTime));
 
     const kickTrackActive = !state.playlistTracks[0]?.muted;
     const percTrackActive = !state.playlistTracks[1]?.muted;
-    if (state.transportMode === 'pat' || (state.legacyRackInSong && state.lowLightSource !== 'original')) state.stepRows.forEach((row) => {
+    if (hasWholeStep && (state.transportMode === 'pat' || (state.legacyRackInSong && state.lowLightSource !== 'original'))) state.stepRows.forEach((row) => {
       if (row.muted) return;
       if (state.transportMode === 'song' && row.category === 'drums' && !kickTrackActive && !percTrackActive) {
         return;
@@ -551,15 +651,15 @@ class DawAudioEngine {
       if (row.steps[stepIn32]) {
         const ch = this.channels.get(row.mixerInsert) ?? this.channels.get(1);
         if (ch && this.ctx) {
-          this.playRackRow(row, ch.input, t, row.velocities[stepIn32] ?? 0.8, row.pitches[stepIn32] ?? 0);
+          this.playRackRow(row, this.routeScheduled(ch.input,t,this.rackVoiceSeconds(row,row.pitches[stepIn32]??0),realtime), t, row.velocities[stepIn32] ?? 0.8, row.pitches[stepIn32] ?? 0);
         }
       }
     });
 
-    if (state.transportMode === 'song' && state.lowLightSource !== 'original') {
+    if (hasWholeStep && state.transportMode === 'song' && state.lowLightSource !== 'original') {
       for (const { row, step } of getPatternHits(globalStep, state.playlistClips, state.playlistTracks, state.stepPatterns)) {
         const channel = this.channels.get(row.mixerInsert) ?? this.channels.get(1);
-        if (channel) this.playRackRow(row, channel.input, t, row.velocities[step] ?? 0.8, row.pitches[step] ?? 0);
+        if (channel) this.playRackRow(row, this.routeScheduled(channel.input,t,this.rackVoiceSeconds(row,row.pitches[step]??0),realtime), t, row.velocities[step] ?? 0.8, row.pitches[step] ?? 0);
       }
     }
 
@@ -578,79 +678,101 @@ class DawAudioEngine {
           pianoSteps.push((relative + (clip.patternOffsetSteps ?? 0)) % 64);
       }
     }
-    if (pianoSteps.length && (state.transportMode === 'pat' || state.lowLightSource !== 'original')) state.pianoRollNotes.forEach((note) => {
+    if (hasWholeStep && pianoSteps.length && (state.transportMode === 'pat' || state.lowLightSource !== 'original')) state.pianoRollNotes.forEach((note) => {
         if (note.midiClipId || note.muted || !pianoSteps.includes(Math.round(note.startStep))) return;
         const ch = this.channels.get(note.voice === 'sub' ? 5 : note.chordLabel || note.voice === 'keys' ? 7 : 9) ?? this.channels.get(9);
         if (!ch || !this.ctx) return;
         const strumDelay = note.chordLabel ? state.strumAmount * 0.03 * (note.pitch % 5) : 0;
-        const durSec = Math.max(0.08, note.durationSteps * sixteenthSec * (0.6 + note.release * 0.5));
-        triggerSynthVoice(this.ctx, ch.input, note.pitch, t + strumDelay, durSec, note.velocity * 0.65,
+        const durSec = Math.max(0.08,(at(tick+note.durationSteps*TICKS_PER_STEP)-at(tick))*(0.6+note.release*0.5));
+        triggerSynthVoice(this.ctx, this.routeScheduled(ch.input,t+strumDelay,durSec+.6,realtime), note.pitch, t + strumDelay, durSec, note.velocity * 0.65,
           note.voice ?? (note.chordLabel ? 'chord' : 'lead'), note.slideTo);
     });
 
-    if (state.transportMode === 'song') this.scheduleMidi(globalStep, rawTime, sixteenthSec, state, realtime);
+    if (state.transportMode === 'song') this.scheduleMidi(globalStep, state, realtime, at, floor);
+    }
 
     if (state.transportMode === 'song') {
       state.playlistClips.forEach((clip) => {
+        if (audioOnly&&!audioOnly.has(clip.id))return;
         if (!clip.audioAssetId || !lowLightClipInSource(clip,state.lowLightSource)) return;
         const audible = this.playlistClipAudible(state, clip);
         if (!realtime && !audible) return;
-        const exactStart = (clip.startBar - 1) * 16;
-        const clipStartSixteenth = Math.floor(exactStart + 1e-8);
-        const trigKey = `${clip.id}_${Math.floor(barPos)}`;
-        const elapsed = globalStep - clipStartSixteenth;
-        if ((elapsed === 0 || (resumeActiveClips && elapsed > 0 && elapsed < 16 * clip.lengthBars))
-          && !this.lastPlayedClipTriggers.has(trigKey)) {
-          this.lastPlayedClipTriggers.add(trigKey);
-          const buf = this.decodedAssets.get(clip.audioAssetId)??this.rackDecoded.get(clip.audioAssetId);
-          if (buf && this.ctx) {
-            const track = state.playlistTracks.find((tr) => tr.id === clip.trackId);
-            if (track) {
-              const ch = this.channels.get(track.mixerInsert) ?? this.channels.get(18);
-              if (ch) {
-                const sinceStart = Math.max(0, globalStep - exactStart) * sixteenthSec;
-                const when = t + Math.max(0, exactStart - globalStep) * sixteenthSec;
-                const offset = (clip.audioOffsetBars ?? 0) * 16 * sixteenthSec + sinceStart;
-                const clipSeconds = clip.lengthBars * 16 * sixteenthSec;
-                const remaining = Math.min(buf.duration - offset, clipSeconds - sinceStart);
-                if (remaining <= 0) return;
-                const src = this.ctx.createBufferSource();
-                src.buffer = buf;
-                const gate = this.ctx.createGain();
-                gate.gain.value = audible ? 1 : 0;
-                gate.connect(ch.input);
-                let envelope: GainNode | undefined;
-                if (clip.audioTrimDb || clip.audioFadeInSeconds || clip.audioFadeOutSeconds) {
-                  const gain = envelope = this.ctx.createGain();
-                  const level = Math.pow(10, (clip.audioTrimDb ?? 0) / 20);
-                  const fadeIn = Math.min(clip.audioFadeInSeconds ?? 0, clipSeconds / 2);
-                  const fadeOut = Math.min(clip.audioFadeOutSeconds ?? 0, clipSeconds / 2);
-                  const outStart = clipSeconds - fadeOut;
-                  const initial = fadeIn > 0 && sinceStart < fadeIn ? sinceStart / fadeIn :
-                    fadeOut > 0 && sinceStart > outStart ? (clipSeconds - sinceStart) / fadeOut : 1;
-                  gain.gain.setValueAtTime(level * initial, when);
-                  if (fadeIn > sinceStart) gain.gain.linearRampToValueAtTime(level, when + fadeIn - sinceStart);
-                  if (fadeOut > 0) {
-                    if (outStart > sinceStart) gain.gain.setValueAtTime(level, when + outStart - sinceStart);
-                    gain.gain.linearRampToValueAtTime(0, when + clipSeconds - sinceStart);
-                  }
-                  src.connect(gain).connect(gate);
-                } else {
-                  src.connect(gate);
-                }
-                src.onended = () => {
-                  this.playlistGates.delete(src);
-                  this.activeBufferSources.delete(src);
-                  src.disconnect();
-                  envelope?.disconnect();
-                  gate.disconnect();
-                };
-                src.start(when, offset, remaining);
-                this.activeBufferSources.add(src);
-                if (realtime) this.playlistGates.set(src, { clipId: clip.id, trackId: track.id, gate, audible });
-              }
-            }
-          }
+        const start=barTick(clip.startBar), mode=audioMode(clip,state.globalStretch);
+        const trigKey=clip.id;
+        const position=resumeActiveClips?Math.max(floor,tick):tick;
+        const nowSong=map.ticksToSeconds(position);
+        const startSong=map.ticksToSeconds(start);
+        const nominalEnd=start+clip.lengthBars*16*TICKS_PER_STEP;
+        const duration=sourceSeconds(clip,state.bpm);
+        const endSong=mode==='none'?startSong+duration:map.ticksToSeconds(nominalEnd);
+        const startsWithin=start>=floor-1e-6&&start>=tick-1e-6&&start<tick+TICKS_PER_STEP-1e-6;
+        if(!startsWithin&&!(resumeActiveClips&&start<position&&endSong>nowSong))return;
+        if(this.lastPlayedClipTriggers.has(trigKey))return;
+        const buf=this.decodedAssets.get(clip.audioAssetId)??this.rackDecoded.get(clip.audioAssetId);
+        const track=state.playlistTracks.find(tr=>tr.id===clip.trackId);
+        const out=track&&(this.channels.get(track.mixerInsert)??this.channels.get(18));
+        const ctx=this.ctx;
+        if(!buf||!track||!out||!ctx)return;
+        const beginTick=Math.max(position,start), when=at(beginTick);
+        const ref=clipRefBpm(clip,state.bpm);
+        const elapsedOutput=Math.max(0,map.ticksToSeconds(beginTick)-startSong);
+        const elapsedSource=mode==='none'?elapsedOutput:(beginTick-start)*60/(960*ref);
+        const offset=offsetSeconds(clip,state.bpm)+elapsedSource;
+        const remaining=Math.min(buf.duration-offset,duration-elapsedSource);
+        if(remaining<=0)return;
+        this.lastPlayedClipTriggers.add(trigKey);
+        const gate=ctx.createGain(), envelope=ctx.createGain();
+        gate.gain.value=audioOnly?0:audible?1:0;
+        if(audioOnly&&audible)gate.gain.setTargetAtTime(1,when,.009);
+        envelope.connect(gate).connect(out.input);
+        const level=Math.pow(10,(clip.audioTrimDb??0)/20);
+        const timing=Math.max(0,endSong-startSong);
+        const fadeIn=Math.min(clip.audioFadeInSeconds??0,timing/2);
+        const fadeOut=Math.min(clip.audioFadeOutSeconds??0,timing/2);
+        const endOffset=timing-fadeOut;
+        const initial=fadeIn>0&&elapsedOutput<fadeIn?elapsedOutput/fadeIn:
+          fadeOut>0&&elapsedOutput>endOffset?Math.max(0,(timing-elapsedOutput)/fadeOut):1;
+        envelope.gain.setValueAtTime(level*initial,when);
+        if(fadeIn>elapsedOutput)envelope.gain.linearRampToValueAtTime(level,when+fadeIn-elapsedOutput);
+        if(fadeOut>0){
+          if(endOffset>elapsedOutput)envelope.gain.setValueAtTime(level,when+endOffset-elapsedOutput);
+          envelope.gain.linearRampToValueAtTime(0,when+timing-elapsedOutput);
+        }
+        let source:AudioBufferSourceNode|undefined;
+        const stretch=mode==='stretch'||mode==='slice'?createClipTimeStretch(ctx,buf,mode,envelope):null;
+        if(!realtime&&!stretch&&(mode==='stretch'||mode==='slice')){
+          envelope.disconnect();gate.disconnect();
+          throw Error('This clip cannot be exported with pitch-preserving stretch. Choose Resample or split the source first.');
+        }
+        let token:AudioBufferSourceNode|GainNode=gate;
+        const entry={at:when,key:trigKey,sourceBpm:ref,stop:(time?:number)=>{
+          try{if(stretch)stretch.stop(time);else source?.stop(time);}catch{}
+        },set:(ratio:number,time:number)=>{
+          if(stretch)stretch.setRateAtTime(ratio,time);else source?.playbackRate.setValueAtTime(ratio,time);
+        },cancel:(time:number)=>{
+          if(stretch)stretch.cancelRateAutomationFrom(time);else source?.playbackRate.cancelScheduledValues(time);
+        }};
+        const clean=()=>{
+          this.playlistGates.delete(token);
+          this.tempoVoices.delete(entry);
+          if(source){this.activeBufferSources.delete(source);source.disconnect();}
+          envelope.disconnect();gate.disconnect();
+        };
+        if(stretch){
+          stretch.onended=clean;entry.set(map.bpmAtTick(beginTick)/ref,when);stretch.start(when,offset,remaining);
+        }else{
+          source=ctx.createBufferSource();token=source;source.buffer=buf;
+          if(mode!=='none')entry.set(map.bpmAtTick(beginTick)/ref,when);
+          if((mode==='stretch'||mode==='slice')&&realtime&&useDawStore.getState().samplePlaybackWarning===null)
+            useDawStore.setState({samplePlaybackWarning:'Pitch-preserving stretch is unavailable for one or more clips. Resample fallback is active.'});
+          source.connect(envelope);source.onended=clean;source.start(when,offset,remaining);
+          this.activeBufferSources.add(source);
+        }
+        if(mode!=='none')this.tempoVoices.add(entry);
+        if(realtime){
+          this.playlistGates.set(token,{clipId:clip.id,trackId:track.id,gate,audible,finish:when+timing-elapsedOutput,stopAt:entry.stop});
+          const queued={at:when,key:trigKey,stop:()=>{entry.stop();clean();}};
+          this.queuedAudio.add(queued);
         }
       });
     }
@@ -660,7 +782,7 @@ class DawAudioEngine {
     return clips.flatMap(c=>c.midi ? [...(c.midi.sampleId ? [c.midi.sampleId] : []), ...Object.values(c.midi.drums??{}).map(v=>v.id)] : []);
   }
 
-  private scheduleMidi(step: number, when: number, stepSeconds: number, s: DawState, realtime:boolean) {
+  private scheduleMidi(step:number,s:DawState,realtime:boolean,at:(tick:number)=>number,floor:number) {
     const solo = s.playlistTracks.some(t=>t.solo&&!t.isAutomation);
     for(const clip of s.playlistClips) {
       if(!clip.midi||clip.muted) continue;
@@ -681,10 +803,11 @@ class DawAudioEngine {
       const offset=clip.patternOffsetSteps??0, start=(clip.startBar-1)*16;
       for(const note of s.pianoRollNotes) {
         if(note.midiClipId!==clip.id||note.muted||note.startStep<offset) continue;
-        const at=start+note.startStep-offset;
-        if(Math.floor(at+1e-8)!==step||at>=start+clip.lengthBars*16) continue;
-        this.playMidiNote(clip,note,output,when+Math.max(0,at-step)*stepSeconds,
-          Math.min(note.durationSteps,start+clip.lengthBars*16-at)*stepSeconds);
+        const position=start+note.startStep-offset;
+        const midiTick=tickFromStep(position);
+        if(Math.floor(position+1e-8)!==step||position>=start+clip.lengthBars*16||midiTick<floor-1e-6) continue;
+        const when=at(midiTick),duration=at(tickFromStep(position+Math.min(note.durationSteps,start+clip.lengthBars*16-position)))-when;
+        this.playMidiNote(clip,note,this.routeScheduled(output,when,duration+1,realtime),when,duration);
       }
     }
   }
@@ -723,6 +846,22 @@ class DawAudioEngine {
     else play();
   }
 
+  private metronome(tick:number,state:DawState,at:(tick:number)=>number,floor:number) {
+    const ctx=this.ctx;
+    if(!ctx)return;
+    const unit=metronomeBeatTicks(state.timeSignature),measure=unit*state.timeSignature.numerator;
+    for(let beat=Math.ceil((Math.max(tick,floor)-1e-6)/unit)*unit;beat<tick+TICKS_PER_STEP-1e-6;beat+=unit){
+      const when=at(beat),osc=ctx.createOscillator(),env=ctx.createGain();
+      const accented=beat%measure===0;
+      osc.frequency.value=accented?1550:1040;
+      env.gain.setValueAtTime(accented?.115:.065,when);
+      env.gain.exponentialRampToValueAtTime(.0001,when+.035);
+      osc.connect(env).connect(this.routeScheduled(ctx.destination,when,.06,true));
+      osc.start(when);osc.stop(when+.045);
+      osc.onended=()=>{osc.disconnect();env.disconnect();};
+    }
+  }
+
   private applyAutomationAtBar(bar: number, time: number, state: DawState): void {
     if (!this.ctx) return;
     if (state.lowLightSource === 'original' && state.transportMode === 'song') {
@@ -759,6 +898,7 @@ class DawAudioEngine {
     const clips = state.playlistClips.filter((clip) =>
       !clip.muted && lowLightClipInSource(clip,state.lowLightSource) && state.playlistTracks.some((track) => track.id === clip.trackId && !track.muted));
     const stepsPerBar = 16;
+    const tempo=getTempoMap(state);
     const stepSeconds = 60 / state.bpm / 4;
     if (!Number.isFinite(stepSeconds) || stepSeconds <= 0) throw new Error('Choose a valid tempo.');
     const steps = Math.max(stepsPerBar, state.legacyRackInSong ? 64 : 0,
@@ -773,7 +913,7 @@ class DawAudioEngine {
     const sampleRate = 44100;
     const decoder = new OfflineAudioContext(2, 1, sampleRate);
     const offline = new DawAudioEngine();
-    let end = steps * stepSeconds;
+    let end = tempo.ticksToSeconds(tickFromStep(steps));
     for (const id of rackIds) {
       let buffer = this.rackDecoded.get(id);
       if (!buffer) {
@@ -813,13 +953,20 @@ class DawAudioEngine {
       if (!buffer) throw new Error('An audio clip is not loaded. Load or preview it before exporting.');
       if (buffer.duration > MAX_PLAYLIST_SAMPLE_SECONDS || buffer.numberOfChannels > 2) throw new Error('This playlist sample is too long or has more than two channels.');
       offline.decodedAssets.set(clip.audioAssetId, buffer);
-      end = Math.max(end, (clip.startBar - 1) * stepsPerBar * stepSeconds + buffer.duration);
+      end = Math.max(end, tempo.ticksToSeconds(barTick(clip.startBar)) + (audioMode(clip,state.globalStretch)==='none'?sourceSeconds(clip,state.bpm):0));
     }
     const duration = end + 4; // Includes compressor release and normal reverb/delay tails.
     if (!Number.isFinite(duration) || duration > 240) throw new Error('WAV export is limited to four minutes including effects.');
     const ctx = new OfflineAudioContext(2, Math.ceil(duration * sampleRate), sampleRate);
+    if(clips.some(c=>c.type==='audio'&&['stretch','slice'].includes(audioMode(c,state.globalStretch)))) {
+      if(!await prepareClipTimeStretch(ctx))throw Error('WAV export cannot preserve pitch on this browser. Choose Resample explicitly.');
+    }
     offline.buildGraph(ctx, state, false);
-    for (let i = 0; i < steps; i++) offline.scheduleStep(i, i * stepSeconds, stepSeconds, state, false);
+    const at=(tick:number)=>tempo.ticksToSeconds(tick);
+    for (let i=0;i<steps;i++){
+      const now=at(tickFromStep(i));
+      offline.scheduleStep(i,now,at(tickFromStep(i+1))-now,state,false,false,tempo,at);
+    }
     return encodeStereoWav(await ctx.startRendering());
   }
 
@@ -907,6 +1054,11 @@ class DawAudioEngine {
     } catch {
       return false;
     }
+  }
+
+  private rackVoiceSeconds(row:StepSequencerRow,pitch:number):number{
+    const audio=row.audioAssetId&&this.rackDecoded.get(row.audioAssetId);
+    return audio?audio.duration/Math.pow(2,pitch/12):2.5;
   }
 
   private playRackRow(row: StepSequencerRow, output: AudioNode, time: number, velocity: number, pitch: number): void {
@@ -1008,6 +1160,12 @@ export const dawAudioEngine = new DawAudioEngine();
 
 // Audio state must not depend on which panel happens to be mounted.
 useDawStore.subscribe((state, previous) => {
+  if(state.bpm!==previous.bpm||state.tempoAutomation!==previous.tempoAutomation||
+     state.tempoMap!==previous.tempoMap||state.timeSignature!==previous.timeSignature||
+     state.metronomeEnabled!==previous.metronomeEnabled||state.transportMode!==previous.transportMode) dawAudioEngine.tempoChanged(state);
+
+  if(state.globalStretch!==previous.globalStretch||state.playlistClips!==previous.playlistClips)
+    void dawAudioEngine.refreshClipStretch(state,previous);
   if (state.playlistTracks !== previous.playlistTracks ||
       state.playlistClips !== previous.playlistClips ||
       state.lowLightSource !== previous.lowLightSource) dawAudioEngine.syncPlaylistGates(state);

@@ -1,4 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { TempoLane, TempoLaneHeader, TEMPO_LANE_HEIGHT } from './TempoLane';
+import { audioMode, barTick, getTempoMap, offsetSeconds, sourceSeconds, visualAudioLength, type StretchMode } from '../../tempo/projectTempo';
+import { clampBpm } from '../../tempo/tempoMap';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AudioWaveform,
   Box,
@@ -69,8 +72,8 @@ function ClipWaveform({ clip, width, bpm }: { clip: PlaylistClip; width: number;
   if (!peaks?.length) return <span className="text-[8px] text-slate-400 truncate">Audio</span>;
   const source = clip.waveformSourceSeconds;
   const bins = Math.max(1, Math.min(512, Math.floor(width / 2)));
-  const start = source ? (clip.audioOffsetBars ?? 0) * 240 / bpm / source : 0;
-  const length = source ? clip.lengthBars * 240 / bpm / source : 1;
+  const start = source ? offsetSeconds(clip,bpm) / source : 0;
+  const length = source ? sourceSeconds(clip,bpm) / source : 1;
   const envelopePeak = Math.max(.12, ...peaks);
   const segments = Array.from({ length: bins }, (_, i) => {
     const a = Math.floor((start + i * length / bins) * peaks.length);
@@ -101,6 +104,21 @@ export const PlaylistView: React.FC = () => {
   const hasStarter = clips.some((clip) => clip.audioAssetId === STARTER_ASSET_ID || clip.id.startsWith('low-light-private-') || clip.id.startsWith('low-light-native-') || clip.lowLightOriginal);
   const currentBar = useDawStore((s) => s.currentBar);
   const bpm = useDawStore((s) => s.bpm);
+  const tempoAutomation=useDawStore(s=>s.tempoAutomation);
+  const tempoMap=useDawStore(s=>s.tempoMap);
+  const map=useMemo(()=>getTempoMap({bpm,tempoAutomation,tempoMap}),[bpm,tempoAutomation,tempoMap]);
+  const globalStretch=useDawStore(s=>s.globalStretch);
+  const signature=useDawStore(s=>s.timeSignature);
+  const rulerMeasure=signature.numerator/signature.denominator;
+  const [stretchMenu,setStretchMenu]=useState<{id:string;x:number;y:number}|null>(null);
+  const [clipBpm,setClipBpm]=useState('');
+  const chosenAudio=stretchMenu?clips.find(c=>c.id===stretchMenu.id):undefined;
+  useEffect(()=>{
+    if(!stretchMenu)return;
+    const close=(e:KeyboardEvent)=>{if(e.key==='Escape')setStretchMenu(null);};
+    document.addEventListener('keydown',close);
+    return ()=>document.removeEventListener('keydown',close);
+  },[stretchMenu]);
   const loopEnabled = useDawStore((s) => s.loopEnabled);
   const loopStartBar = useDawStore((s) => s.loopStartBar);
   const loopEndBar = useDawStore((s) => s.loopEndBar);
@@ -114,7 +132,6 @@ export const PlaylistView: React.FC = () => {
   const setPlaylistZoom = useDawStore((s) => s.setPlaylistZoom);
   const setSelectedPickerCategory = useDawStore((s) => s.setSelectedPickerCategory);
   const toggleTrackMute = useDawStore((s) => s.toggleTrackMute);
-  const setCurrentBar = useDawStore((s) => s.setCurrentBar);
   const addPlaylistClip = useDawStore((s) => s.addPlaylistClip);
   const movePlaylistClip = useDawStore((s) => s.movePlaylistClip);
   const resizePlaylistClip = useDawStore((s) => s.resizePlaylistClip);
@@ -196,7 +213,7 @@ export const PlaylistView: React.FC = () => {
     const rect = e.currentTarget.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const bar = Math.max(1, Math.min(TOTAL_BARS, 1 + x / barWidth));
-    setCurrentBar(bar);
+    dawAudioEngine.seek(bar);
   };
 
   const handleDropPickerItem = (item: (typeof PICKER_ITEMS)[number]) => {
@@ -232,7 +249,7 @@ export const PlaylistView: React.FC = () => {
       const trackIndex = tracks.findIndex((t) => t.id === draggingAuto.trackId);
       if (trackIndex < 0) return;
       const x = e.clientX - rect.left + scrollLeft;
-      const trackTop = 36 + trackIndex * ROW_HEIGHT;
+      const trackTop = 36 + trackIndex * ROW_HEIGHT + (tempoAutomation?TEMPO_LANE_HEIGHT:0);
       const yInTrack = e.clientY - rect.top + timelineRef.current.scrollTop - trackTop;
       const bar = Math.max(1, Math.min(89, 1 + x / barWidth));
       const val = Math.max(0.05, Math.min(0.98, 1 - yInTrack / ROW_HEIGHT));
@@ -250,13 +267,23 @@ export const PlaylistView: React.FC = () => {
     if (playlistTool === 'mute') {
       toggleClipMute(clip.id);
     } else if (playlistTool === 'slice' && clip.lengthBars >= 2) {
-      const half = Math.floor(clip.lengthBars / 2);
+      const visualLength=visualAudioLength(clip,map,globalStretch);
+      const half=Math.floor(visualLength/2);
+      if(half<1)return;
+      const sourceSplit=clip.type==='audio'?
+        (audioMode(clip,globalStretch)==='none'?
+          map.ticksToSeconds(barTick(clip.startBar+half))-map.ticksToSeconds(barTick(clip.startBar)):
+          sourceSeconds(clip,bpm)*half/clip.lengthBars):0;
       resizePlaylistClip(clip.id, half);
+      if(clip.type==='audio'){
+        useDawStore.setState(s=>({playlistClips:s.playlistClips.map(c=>c.id===clip.id?{...c,sourceDurationSeconds:sourceSplit}:c)}));
+      }
       addPlaylistClip({
         ...clip,
         id: `${clip.id}_s_${Date.now()}`,
         startBar: clip.startBar + half,
-        lengthBars: clip.lengthBars - half,
+        lengthBars: visualLength - half,
+        ...(clip.type==='audio'?{sourceDurationSeconds:Math.max(.001,sourceSeconds(clip,bpm)-sourceSplit),sourceOffsetSeconds:offsetSeconds(clip,bpm)+sourceSplit}:{}),
         audioOffsetBars: clip.audioAssetId ? (clip.audioOffsetBars ?? 0) + half : undefined,
         patternOffsetSteps: (clip.patternId || clip.pianoRoll) ? (clip.patternOffsetSteps ?? 0) + half * 16 : undefined,
       });
@@ -484,6 +511,9 @@ export const PlaylistView: React.FC = () => {
                     <Icon className="w-3.5 h-3.5" />
                   </button>
                 ))}
+                <button type="button" aria-pressed={globalStretch} aria-label="Stretch all audio clips"
+                  onClick={()=>useDawStore.getState().setGlobalStretch(!globalStretch)}
+                  className={`rounded px-1.5 text-[10px] focus-visible:outline ${globalStretch?'bg-teal-400 text-slate-950':'text-teal-200'}`}>Stretch</button>
                 <div className="w-px h-4 bg-white/10 mx-1" />
                 <button
                   type="button"
@@ -516,6 +546,7 @@ export const PlaylistView: React.FC = () => {
                   <span className="sm:hidden">Sporen</span><span className="hidden sm:inline">{tracks.length} Tracks</span>
                 </div>
                 <div ref={trackScrollRef} onScroll={(e) => syncRows(e.currentTarget, timelineRef.current)} className="flex-1 overflow-y-auto">
+                  {tempoAutomation&&<TempoLaneHeader automation={tempoAutomation}/>}
                   {tracks.map((track) => {
                     const lvl = Math.min(1, meterLevels[track.mixerInsert] || 0);
                     return (
@@ -581,19 +612,19 @@ export const PlaylistView: React.FC = () => {
                 onPointerLeave={handleTimelinePointerUp}
                 className="flex-1 overflow-auto relative bg-[#0c111b]"
               >
-                <div style={{ width: timelineWidth, minHeight: 36 + tracks.length * ROW_HEIGHT }} className="relative">
+                <div style={{ width: timelineWidth, minHeight: 36 + tracks.length * ROW_HEIGHT + (tempoAutomation?TEMPO_LANE_HEIGHT:0) }} className="relative">
                   {/* Bar Ruler & Section Markers */}
                   <div
                     onClick={handleRulerSeek}
                     className="sticky top-0 z-20 h-9 bg-[#121928]/95 border-b border-white/10 cursor-pointer select-none"
                   >
                     {/* Bar numbers every 4 bars */}
-                    {Array.from({ length: Math.ceil(TOTAL_BARS / 4) }).map((_, i) => {
+                    {Array.from({ length: Math.ceil(TOTAL_BARS / (4*rulerMeasure)) }).map((_, i) => {
                       const bar = i * 4 + 1;
                       return (
                         <div
                           key={bar}
-                          style={{ left: (bar - 1) * barWidth }}
+                          style={{ left: (bar - 1) * barWidth * rulerMeasure }}
                           className="absolute top-0.5 text-[9px] font-mono-tabular text-slate-400 pl-1 border-l border-white/10 h-4"
                         >
                           {bar}
@@ -617,10 +648,10 @@ export const PlaylistView: React.FC = () => {
 
                   {/* Vertical Bar Grid Lines */}
                   <div className="absolute inset-0 top-9 pointer-events-none">
-                    {Array.from({ length: TOTAL_BARS }).map((_, idx) => (
+                    {Array.from({ length: Math.ceil(TOTAL_BARS/rulerMeasure) }).map((_, idx) => (
                       <div
                         key={idx}
-                        style={{ left: idx * barWidth }}
+                        style={{ left: idx * barWidth * rulerMeasure }}
                         className={`absolute top-0 bottom-0 border-l ${
                           idx % 4 === 0 ? 'border-white/[0.08]' : 'border-white/[0.03]'
                         }`}
@@ -628,6 +659,7 @@ export const PlaylistView: React.FC = () => {
                     ))}
                   </div>
 
+                  {tempoAutomation&&<TempoLane automation={tempoAutomation} width={timelineWidth} barWidth={barWidth}/>}
                   {/* Track Lanes & Clips */}
                   {tracks.map((track) => {
                     const rowClips = clips.filter((c) => c.trackId === track.id);
@@ -642,12 +674,25 @@ export const PlaylistView: React.FC = () => {
                         {track.isAutomation && renderAutomationTrack(track)}
                         {rowClips.map((clip) => {
                           const left = (clip.startBar - 1) * barWidth;
-                          const width = Math.max(barWidth, clip.lengthBars * barWidth - 2);
+                          const clipBars=visualAudioLength(clip,map,globalStretch);
+                          const width = Math.max(12, clipBars * barWidth - 2);
+                          const mode=audioMode(clip,globalStretch);
+                          const showMenu=(x:number,y:number)=>{
+                            setClipBpm(clip.sourceBpm===undefined?'':String(Math.round(clip.sourceBpm*100)/100));
+                            setStretchMenu({id:clip.id,x:Math.max(4,Math.min(window.innerWidth-226,x)),y:Math.max(4,Math.min(window.innerHeight-225,y))});
+                          };
                           return (
                             <div
                               key={clip.id}
                               data-playlist-clip={clip.id}
                               onClick={(e) => handleClipClick(e, clip)}
+                              tabIndex={clip.type==='audio'?0:undefined}
+                              onContextMenu={clip.type==='audio'?e=>{e.preventDefault();e.stopPropagation();showMenu(e.clientX,e.clientY);}:undefined}
+                              onKeyDown={clip.type==='audio'?e=>{
+                                if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10')){
+                                  e.preventDefault();e.stopPropagation();const r=e.currentTarget.getBoundingClientRect();showMenu(r.left,r.bottom);
+                                }
+                              }:undefined}
                               onDoubleClick={(e) => {
                                 if (playlistTool !== 'draw' && playlistTool !== 'select') return;
                                 e.stopPropagation();
@@ -662,14 +707,14 @@ export const PlaylistView: React.FC = () => {
                                 else if (clip.patternId && state.loadStepPattern(clip.patternId)) state.setActiveView('channelRack');
                               }}
                               onPointerDown={(e) => {
-                                if (playlistTool !== 'draw' && playlistTool !== 'select') return;
+                                if (e.button!==0 || (playlistTool !== 'draw' && playlistTool !== 'select')) return;
                                 e.stopPropagation();
                                 setDraggingClip({
                                   clipId: clip.id,
                                   mode: 'move',
                                   startX: e.clientX,
                                   origBar: clip.startBar,
-                                  origLen: clip.lengthBars,
+                                  origLen: clipBars,
                                   origTrackId: clip.trackId,
                                 });
                               }}
@@ -690,7 +735,13 @@ export const PlaylistView: React.FC = () => {
                                 className="h-[11px] px-1 flex items-center text-[7.5px] font-bold tracking-wide text-white truncate"
                                 style={{ backgroundColor: `${clip.color}66` }}
                               >
-                                {clip.name}
+                                <span className="truncate">{clip.name}</span>
+                                {clip.type==='audio'&&<button type="button" className="ml-auto pl-1 shrink-0 focus-visible:outline"
+                                  aria-label={`Tempo options for ${clip.name}`} title="Audio sync mode" data-stretch-mode={mode}
+                                  onPointerDown={e=>e.stopPropagation()}
+                                  onClick={e=>{e.stopPropagation();const r=e.currentTarget.getBoundingClientRect();showMenu(r.left,r.bottom);}}>
+                                  {mode==='none'?'Free':mode==='resample'?'Resample':mode==='slice'?'Slices':'Stretch'}
+                                </button>}
                               </div>
                               {/* Clip Content: Waveform or Pattern bars */}
                               <div className="h-[18px] px-0.5 flex items-center gap-[1px] overflow-hidden">
@@ -722,7 +773,7 @@ export const PlaylistView: React.FC = () => {
                                     mode: 'resize',
                                     startX: e.clientX,
                                     origBar: clip.startBar,
-                                    origLen: clip.lengthBars,
+                                    origLen: clipBars,
                                     origTrackId: clip.trackId,
                                   });
                                 }}
@@ -766,6 +817,24 @@ export const PlaylistView: React.FC = () => {
           </div>
         </div>
       </div>
+      {stretchMenu&&chosenAudio&&<div className="fixed inset-0 z-[70]" onPointerDown={()=>setStretchMenu(null)}>
+        <div role="dialog" aria-label="Audio clip tempo" onPointerDown={e=>e.stopPropagation()}
+          className="fixed w-52 space-y-1 rounded-lg border border-teal-500/60 bg-slate-950 p-2 text-sm text-slate-100 shadow-xl"
+          style={{left:stretchMenu.x,top:stretchMenu.y}}>
+          <label className="flex justify-between gap-2 text-xs">Source BPM
+            <input autoFocus aria-label="Audio source BPM" type="number" min={10} max={522} step="any" value={clipBpm}
+              onChange={e=>setClipBpm(e.currentTarget.value)} className="w-20 rounded bg-slate-800 px-1"/>
+          </label>
+          <button type="button" className="block rounded bg-teal-800 px-2 py-1 text-left" onClick={()=>{
+            if(clipBpm.trim()&&clampBpm(clipBpm)===undefined)return;
+            useDawStore.getState().fitClipTempo(chosenAudio.id,clampBpm(clipBpm));setStretchMenu(null);
+          }}>Fit to tempo</button>
+          {([['none','Free · fixed duration'],['resample','Resample · pitch follows'],['stretch','Stretch · preserve pitch'],['slice','Slice Stretch']] as const).map(([m,label])=>
+            <button type="button" key={m} className="block rounded px-2 py-1 text-left hover:bg-teal-900 focus-visible:outline"
+              aria-pressed={(chosenAudio.stretchMode??'none')===m}
+              onClick={()=>{useDawStore.getState().setClipStretchMode(chosenAudio.id,m as StretchMode);setStretchMenu(null);}}>{label}</button>)}
+        </div>
+      </div>}
     </div>
   );
 };

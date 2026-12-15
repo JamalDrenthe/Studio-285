@@ -1,3 +1,5 @@
+import { useMemo } from 'react';
+import { barTick, getTempoMap } from '../../tempo/projectTempo';
 import { JdBrandMark } from './JdBrandMark';
 import React, { useEffect, useRef } from 'react';
 import {
@@ -10,6 +12,7 @@ import {
   Layers,
   Magnet,
   Piano,
+  Pause,
   Play,
   Radio,
   Repeat,
@@ -19,6 +22,8 @@ import {
 } from 'lucide-react';
 import { StudioRecordings } from './StudioRecordings';
 import { StudioAccountCenter } from './StudioAccountCenter';
+import { TempoControls } from './TempoControls';
+import { useShallow } from 'zustand/react/shallow';
 import { dawAudioEngine } from '../../audio/DawAudioEngine';
 import { DAW_BRAND } from '../../config/brand';
 import { useDawStore } from '../../store/useDawStore';
@@ -53,6 +58,11 @@ export const TopTransportBar: React.FC<{vocal:()=>void}> = ({vocal}) => {
   const loopEnabled = useDawStore((s) => s.loopEnabled);
   const transportMode = useDawStore((s) => s.transportMode);
   const bpm = useDawStore((s) => s.bpm);
+  const automation = useDawStore(s=>s.tempoAutomation);
+  const tempoMap = useDawStore(s=>s.tempoMap);
+  const soundingTempo = useDawStore(s=>s.automatedBpm);
+  const elapsed = useDawStore(s=>s.elapsedSeconds);
+  const score = useMemo(()=>getTempoMap({bpm,tempoAutomation:automation,tempoMap}),[bpm,automation,tempoMap]);
   const currentBar = useDawStore((s) => s.currentBar);
   const quantumQuantizeActive = useDawStore((s) => s.quantumQuantizeActive);
   const telemetry = useDawStore((s) => s.telemetry);
@@ -66,7 +76,15 @@ export const TopTransportBar: React.FC<{vocal:()=>void}> = ({vocal}) => {
 
   const toggleLoop = useDawStore((s) => s.toggleLoop);
   const setTransportMode = useDawStore((s) => s.setTransportMode);
-  const setBpm = useDawStore((s) => s.setBpm);
+  const tempo = useDawStore(useShallow((s) => ({
+    bpm: s.bpm, setBpm: s.setBpm,
+    beginTempoGesture: s.beginTempoGesture, endTempoGesture: s.endTempoGesture,
+    undoTempo: s.undoTempo, redoTempo: s.redoTempo,
+    tempoUndoCount: s.tempoUndoCount, tempoRedoCount: s.tempoRedoCount,
+    createTempoAutomation: s.createTempoAutomation,
+    metronomeEnabled: s.metronomeEnabled, setMetronomeEnabled: s.setMetronomeEnabled,
+    timeSignature: s.timeSignature, setTimeSignature: s.setTimeSignature,
+  })));
   const toggleQuantumQuantize = useDawStore((s) => s.toggleQuantumQuantize);
 
   const oscCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -197,7 +215,7 @@ export const TopTransportBar: React.FC<{vocal:()=>void}> = ({vocal}) => {
     return () => cancelAnimationFrame(rafId);
   }, []);
 
-  const { timecode, barLabel } = formatDawTimecode(currentBar, bpm);
+  const { timecode, barLabel } = formatDawTimecode(currentBar, bpm, (isPlaying?elapsed:undefined)??score.ticksToSeconds(barTick(currentBar)), tempo.timeSignature);
 
   const quickActions: Array<{
     id: QuickActionModalType | 'quantize';
@@ -250,9 +268,9 @@ export const TopTransportBar: React.FC<{vocal:()=>void}> = ({vocal}) => {
 
   return (
     <header className="w-full shrink-0 px-2 pt-1.5 pb-1 bg-[#0b0f17] border-b border-white/10">
-      <div className="flex items-stretch gap-1.5 h-[72px]">
+      <div className="flex flex-wrap lg:flex-nowrap items-stretch gap-1.5 lg:h-[72px]">
         {/* Left Brand Block */}
-        <div className="daw-panel rounded-lg px-2 py-1.5 flex items-center gap-2 w-[324px] shrink-0">
+        <div className="daw-panel rounded-lg px-2 py-1.5 flex items-center gap-2 w-full lg:w-[282px] xl:w-[324px] h-[72px] lg:h-auto shrink-0">
           <JdBrandMark />
           <div className="min-w-0 flex-1 flex flex-col justify-between h-full">
             <div className="flex items-baseline justify-between gap-1">
@@ -280,7 +298,7 @@ export const TopTransportBar: React.FC<{vocal:()=>void}> = ({vocal}) => {
               onClick={() => setActiveModal('projects')}
               aria-label={`Open Project Manager (${formatProjectFilename(activeProjectName)})`}
               title="Save, load, or manage browser-saved project arrangements (Ctrl+S)"
-              className="text-left text-[9px] text-slate-300/90 hover:text-cyan-200 truncate leading-tight flex items-center gap-1 group cursor-pointer"
+              className="shrink-0 min-h-3 text-left text-[9px] text-slate-300/90 hover:text-cyan-200 truncate leading-tight flex items-center gap-1 group cursor-pointer"
             >
               <FolderOpen className="w-2.5 h-2.5 text-cyan-400/80 group-hover:text-cyan-300 shrink-0" />
               <span className="truncate">
@@ -300,7 +318,7 @@ export const TopTransportBar: React.FC<{vocal:()=>void}> = ({vocal}) => {
         </div>
 
         {/* Center Transport & Telemetry Cluster */}
-        <div className="daw-panel rounded-lg px-2 py-1.5 flex-1 flex items-center justify-between gap-1.5 min-w-0">
+        <div className="daw-panel rounded-lg px-2 py-1.5 flex-1 basis-full lg:basis-auto flex items-center justify-between gap-1.5 min-w-0 h-[68px] lg:h-auto">
           {/* Play/Stop/Rec/Loop/Pat-Song */}
           <div className="flex flex-col gap-1 shrink-0">
             <div className="flex items-center gap-1">
@@ -314,12 +332,12 @@ export const TopTransportBar: React.FC<{vocal:()=>void}> = ({vocal}) => {
                     : 'text-slate-100'
                 }`}
               >
-                <Play className="w-3.5 h-3.5 fill-current" />
+                {isPlaying ? <Pause className="w-3.5 h-3.5 fill-current" /> : <Play className="w-3.5 h-3.5 fill-current" />}
               </button>
               <button
                 type="button"
                 aria-label="Stop playback"
-                onClick={() => dawAudioEngine.stop()}
+                onClick={() => dawAudioEngine.stop(true)}
                 className="daw-bevel-btn w-7 h-7 rounded flex items-center justify-center text-slate-200 cursor-pointer"
               >
                 <Square className="w-3 h-3 fill-current" />
@@ -364,36 +382,15 @@ export const TopTransportBar: React.FC<{vocal:()=>void}> = ({vocal}) => {
           </div>
 
           {/* BPM + Dual Color Oscilloscope */}
-          <div className="daw-recessed rounded-md px-2 py-1 flex flex-col justify-between h-full w-[108px] shrink-0">
-            <div className="flex items-baseline justify-between gap-0.5">
-              <button
-                type="button"
-                aria-label="Decrease BPM"
-                onClick={() => setBpm(useDawStore.getState().bpm - 1)}
-                className="text-[10px] text-slate-400 hover:text-white px-0.5 cursor-pointer"
-              >
-                −
-              </button>
-              <span className="font-mono-tabular text-[13.5px] font-bold text-slate-100 leading-none">
-                {bpm.toFixed(3)}
-              </span>
-              <button
-                type="button"
-                aria-label="Increase BPM"
-                onClick={() => setBpm(useDawStore.getState().bpm + 1)}
-                className="text-[10px] text-slate-400 hover:text-white px-0.5 cursor-pointer"
-              >
-                +
-              </button>
-            </div>
-            <span className="text-[7px] tracking-wider text-slate-400 text-center uppercase whitespace-nowrap">
-              DYNAMIC NEURAL SYNC
-            </span>
-            <canvas ref={oscCanvasRef} width={96} height={16} className="w-full h-[16px]" />
+          <div className="daw-recessed rounded-md px-1.5 py-1 flex flex-col justify-between h-full w-[132px] shrink-0">
+            <TempoControls {...tempo} />
+            {isPlaying&&automation&&soundingTempo!==undefined&&<span className="text-[8px] text-teal-300"
+              title="Live tempo from automation; edit the curve to change it">{soundingTempo.toFixed(1)} BPM live</span>}
+            <canvas ref={oscCanvasRef} width={96} height={16} className="w-full h-[14px]" />
           </div>
 
           {/* Timecode + Cyan Waveform */}
-          <div className="daw-recessed rounded-md px-2 py-1 flex flex-col justify-between h-full w-[106px] shrink-0">
+          <div className="daw-recessed rounded-md px-2 py-1 flex flex-col justify-between h-full w-[83px] sm:w-[106px] shrink-0">
             <div className="font-mono-tabular text-[13px] font-semibold text-slate-100 leading-none text-center">
               {timecode}
             </div>
@@ -404,7 +401,7 @@ export const TopTransportBar: React.FC<{vocal:()=>void}> = ({vocal}) => {
           </div>
 
           {/* 3D Glowing Neural Sphere */}
-          <div className="shrink-0 flex items-center justify-center w-[52px] h-[52px]">
+          <div className="hidden xl:flex shrink-0 items-center justify-center w-[52px] h-[52px]">
             <canvas
               ref={orbCanvasRef}
               width={56}
@@ -418,7 +415,7 @@ export const TopTransportBar: React.FC<{vocal:()=>void}> = ({vocal}) => {
           <button
             type="button"
             onClick={() => setActiveModal('copilot')}
-            className="daw-recessed rounded-md px-2 py-1 h-full w-[114px] shrink-0 text-left flex flex-col justify-between hover:border-cyan-400/40 transition-colors cursor-pointer"
+            className="daw-recessed rounded-md px-2 py-1 h-full w-[114px] shrink-0 text-left hidden xl:flex flex-col justify-between hover:border-cyan-400/40 transition-colors cursor-pointer"
           >
             <div className="font-mono-tabular text-[10.5px] font-semibold text-slate-200 leading-none">
               QPU: <span className="text-cyan-300">{telemetry.qpuLoad.toFixed(1)}%</span>
@@ -469,7 +466,7 @@ export const TopTransportBar: React.FC<{vocal:()=>void}> = ({vocal}) => {
         </div>
 
         {/* Right Quick Action Bar (6 Icon Buttons) */}
-        <div className="daw-panel rounded-lg px-1.5 py-1 flex items-center gap-1 shrink-0">
+        <div className="daw-panel rounded-lg px-1.5 py-1 flex items-center gap-1 shrink-0 w-full lg:w-auto h-[40px] lg:h-auto overflow-x-auto">
           {quickActions.map((qa) => (
             <button
               key={qa.label}

@@ -199,6 +199,11 @@ test('Vocal session · ' + target, { timeout: 90000 }, async () => {
       await btn('Stop take').waitFor();
       const starts = await page.evaluate(() => window.liveStarts);
       assert.ok(starts > 0);
+      const bpm = page.getByRole('spinbutton',{name:'BPM',exact:true});
+      await bpm.fill('137');
+      await bpm.press('Enter');
+      assert.equal(await bpm.inputValue(),'137');
+      assert.ok(await btn('Stop take').isVisible());
       await page.getByLabel('Mix preset').selectOption('Rap Focus');
       await btn('B · Mix').click();
       await btn('A · Dry').click();

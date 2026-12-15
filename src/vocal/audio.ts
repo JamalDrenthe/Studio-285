@@ -1,3 +1,7 @@
+import { createClipTimeStretch, prepareClipTimeStretch, type ClipTimeStretch } from '../audio/clipTimeStretch';
+import { GRID_BAR_TICKS } from '../tempo/projectTempo';
+import { DEFAULT_TIME_SIGNATURE, PPQN } from '../tempo/tempoMap';
+import { getTempoMap, metronomeBeatTicks } from '../tempo/projectTempo';
 import { fetchMidiWaves, midiSessionEnd, prepareMidiPlayback } from './midiPlayback';
 import { equalizer } from './equalizer';
 import { gain, clamp, stages, type Clip, type Session, type Track } from './model';
@@ -5,7 +9,14 @@ import { encodeStereoWav } from '../audio/wavExport';
 
 const moduleURL = '/worklets/vocal.js?v=3';
 export type Library = Map<string, AudioBuffer>;
-export const end = (p: Session) => Math.max(midiSessionEnd(p.midiOverlays), ...p.clips.map((c) => c.start + c.length));
+const timingOf=(p:Session)=>({map:getTempoMap({...p.productionTempo,bpm:p.bpm}),
+  gridBpm:p.midiGridBpm??p.bpm,signature:p.productionTempo?.timeSignature??DEFAULT_TIME_SIGNATURE,
+  click:!!p.productionTempo?.metronomeEnabled});
+const midiEnd=(p:Session)=>{
+ const timing=timingOf(p);
+ return timing.map.ticksToSeconds(midiSessionEnd(p.midiOverlays)*timing.gridBpm*PPQN/60);
+};
+export const end = (p: Session) => Math.max(midiEnd(p), ...p.clips.map((c) => c.start + c.length));
 export const channelData = (b: AudioBuffer) =>
   Array.from({ length: b.numberOfChannels }, (_, i) => b.getChannelData(i));
 export function buffer(channels: Float32Array[], sampleRate: number) {
@@ -190,7 +201,11 @@ export class VocalAudio {
   ready?: Promise<void>;
   graph?: ReturnType<typeof mixGraph>;
   sources: AudioBufferSourceNode[] = [];
-  stopMidi?:()=>void;
+  private backingStretch=new Set<ClipTimeStretch>();
+  public stretchFallback=false;
+  midiTransport?:ReturnType<typeof prepareMidiPlayback>;
+  private tempoState?:{bpm:number;meta:Session['productionTempo']};
+  private minimumEnd=0;
   mic?: MediaStreamAudioSourceNode;
   input?: AnalyserNode;
   capture?: AudioWorkletNode;
@@ -286,20 +301,56 @@ export class VocalAudio {
   schedule(ctx: BaseAudioContext, p: Session, buffers: Library, at: number, from: number) {
     const graph = mixGraph(ctx, p, at, from);
     const sources: AudioBufferSourceNode[] = [];
+    const score=timingOf(p).map;
     for (const c of p.clips) {
       const b = buffers.get(c.id);
-      if (!b || c.start + b.duration <= from) continue;
-      const src = ctx.createBufferSource();
-      src.buffer = b;
-      src.connect(graph.strips[p.tracks.findIndex((t) => t.id === c.track)].input);
-      src.start(at + Math.max(0, c.start - from), Math.max(0, from - c.start));
+      if (!b) continue;
+      const out=graph.strips[p.tracks.findIndex(t=>t.id===c.track)]?.input;
+      if(!out)continue;
+      const set=c.productionTiming;
+      if(set&&set.mode!=='none'){
+        const first=score.secondsToTicks(c.start);
+        const last=first+set.lengthBars*GRID_BAR_TICKS;
+        const end=score.ticksToSeconds(last);
+        if(end<=from)continue;
+        const start=Math.max(c.start,from), actual=score.secondsToTicks(start);
+        const offset=(actual-first)*60/(set.sourceBpm*PPQN);
+        const when=at+start-from;
+        const stretch=set.mode==='stretch'||set.mode==='slice'?createClipTimeStretch(ctx,b,set.mode,out):null;
+        let rate:(value:number,where:number)=>void;
+        if(stretch){
+          stretch.onended=()=>this.backingStretch.delete(stretch);
+          this.backingStretch.add(stretch);
+          rate=(value,where)=>stretch.setRateAtTime(value,where);
+          rate(score.bpmAtTick(actual)/set.sourceBpm,when);
+          stretch.start(when,offset,b.duration-offset);
+        }else{
+          if(set.mode==='stretch'||set.mode==='slice')this.stretchFallback=true;
+          const source=ctx.createBufferSource();source.buffer=b;source.connect(out);
+          rate=(value,where)=>source.playbackRate.setValueAtTime(value,where);
+          rate(score.bpmAtTick(actual)/set.sourceBpm,when);
+          source.start(when,offset);sources.push(source);
+        }
+        // Automation at score subdivisions; the start and clip anchor stay in ticks.
+        for(let point=Math.floor(actual/240)*240+240;point<last;point+=240)
+          rate(score.bpmAtTick(point)/set.sourceBpm,at+score.ticksToSeconds(point)-from);
+        continue;
+      }
+      if(c.start+b.duration<=from)continue;
+      const src=ctx.createBufferSource();src.buffer=b;src.connect(out);
+      src.start(at+Math.max(0,c.start-from),Math.max(0,from-c.start));
       sources.push(src);
     }
     return { graph, sources };
   }
   duration(p: Session, b: Library) {
     const tail = Math.max(2, (45 / p.bpm) * 7);
-    return Math.max(midiSessionEnd(p.midiOverlays), ...p.clips.map((c) => (b.has(c.id) ? c.start + b.get(c.id)!.duration : 0))) + tail;
+    const score=timingOf(p).map;
+    return Math.max(midiEnd(p),...p.clips.map(c=>{
+      if(!b.has(c.id))return 0;
+      const set=c.productionTiming;
+      return set&&set.mode!=='none'?score.ticksToSeconds(score.secondsToTicks(c.start)+set.lengthBars*GRID_BAR_TICKS):c.start+b.get(c.id)!.duration;
+    }))+tail;
   }
   async export(p: Session) {
     const buffers = await this.prepare(p, 0);
@@ -308,9 +359,12 @@ export class VocalAudio {
     if (duration > 1200) throw Error('Mix exceeds 20 minutes');
     const ctx = new OfflineAudioContext(2, Math.ceil(duration * 48000), 48000);
     await ctx.audioWorklet.addModule(moduleURL);
+    if(p.clips.some(c=>c.productionTiming?.mode==='stretch'||c.productionTiming?.mode==='slice')) await prepareClipTimeStretch(ctx);
+    this.stretchFallback=false;
     const {graph}=this.schedule(ctx, p, buffers, 0, 0);
+    if(this.stretchFallback)throw Error('This export cannot preserve pitch for a clip. Choose Resample in Production or split the source.');
     const midi=await fetchMidiWaves(p.midiOverlays??[],ctx,false);
-    prepareMidiPlayback(ctx,p.midiOverlays??[],midi,graph.midiGains,0,0,false);
+    prepareMidiPlayback(ctx,p.midiOverlays??[],midi,graph.midiGains,0,0,false,timingOf(p));
     this.progress('Mixdown · 48 kHz');
     return encodeStereoWav(await ctx.startRendering());
   }
@@ -341,6 +395,8 @@ export class VocalAudio {
     record?: { track: Track; monitor: boolean; device: string; leadIn: number },
   ) {
     const ctx = await this.init();
+    this.stretchFallback=false;
+    if(p.clips.some(c=>c.productionTiming?.mode==='stretch'||c.productionTiming?.mode==='slice'))await prepareClipTimeStretch(ctx);
     const playback = record
       ? { ...p, clips: p.clips.filter((c) => c.track !== record.track.id || c.start + c.length <= from) }
       : p;
@@ -360,15 +416,19 @@ export class VocalAudio {
     const { graph, sources } = this.schedule(ctx, p, buffers, this.at, from);
     this.sources = sources;
     this.graph = graph;
-    this.stopMidi=prepareMidiPlayback(ctx,p.midiOverlays??[],midi,graph.midiGains,this.at,from,true);
+    const timing=timingOf(p);
+    this.midiTransport=prepareMidiPlayback(ctx,p.midiOverlays??[],midi,graph.midiGains,this.at,from,true,timing);
+    this.tempoState={bpm:p.bpm,meta:p.productionTempo};
+    this.minimumEnd=this.duration({...p,midiOverlays:undefined},buffers);
     if (record) {
       if (record.monitor)
         this.mic!.connect(graph.strips[p.tracks.findIndex((t) => t.id === record.track.id)].input);
       if (record.leadIn) {
-        for (let i = 0; i < 4; i++) {
+        const beats=timing.signature.numerator;
+        for (let i = 0; i < beats; i++) {
           const click = ctx.createOscillator(),
             env = ctx.createGain(),
-            time = this.at - (record.leadIn * (4 - i)) / 4;
+            time = this.at - (record.leadIn * (beats - i)) / beats;
           click.frequency.value = i ? 880 : 1320;
           env.gain.setValueAtTime(0.12, time);
           env.gain.exponentialRampToValueAtTime(0.0001, time + 0.045);
@@ -405,9 +465,19 @@ export class VocalAudio {
   position() {
     return this.ctx ? this.ctx.currentTime - this.at + this.from : 0;
   }
+  sync(p:Session){
+    this.graph?.sync(p);
+    if(this.midiTransport&&(this.tempoState?.bpm!==p.bpm||this.tempoState?.meta!==p.productionTempo)){
+      this.tempoState={bpm:p.bpm,meta:p.productionTempo};
+      this.midiTransport.update(timingOf(p));
+      this.until=Math.max(this.minimumEnd,this.from+this.midiTransport.endTime()-this.at+2);
+    }
+  }
   async stop() {
-    this.stopMidi?.();
-    this.stopMidi=undefined;
+    this.midiTransport?.stop();
+    this.midiTransport=undefined;
+    this.backingStretch.forEach(voice=>voice.stop());
+    this.backingStretch.clear();
     this.graph?.close();
     this.graph = undefined;
     this.sources.forEach((s) => s.stop());
