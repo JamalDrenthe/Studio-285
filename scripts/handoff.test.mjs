@@ -17,7 +17,7 @@ const id=async (patch={})=>new SignJWT({
 const req=(origin,headers={},method='POST')=>new Request(url,{method,headers:{Origin:origin,...headers}});
 const token=await id();
 const auth={Authorization:'Bearer '+token};
-const handle=createHandoffHandler(keys,async()=>Response.json({fields:{uid:{stringValue:'tester'}}}));
+const handle=createHandoffHandler(keys);
 test('exact CORS, host and method',async()=>{
   const pre=await handle(req(landing,{},'OPTIONS'));
   assert.equal(pre.status,204);
@@ -48,12 +48,8 @@ test('wrong provider, project, time, identity and signature fail closed',async()
     assert.ok([401,403].includes((await handle(req(landing,{Authorization:'Bearer '+jwt}))).status));
 
   }
-  const offline=createHandoffHandler(keys,async()=>new Response(null,{status:503}));
-  assert.equal((await offline(req(landing,auth))).status,503);
 });
-test('a different username owner is rejected and admin access remains Google only',async()=>{
-  const mismatch=createHandoffHandler(keys,async()=>Response.json({fields:{uid:{stringValue:'other'}}}));
-  assert.equal((await mismatch(req(landing,auth))).status,403);
+test('admin access remains Google only',async()=>{
   for(const provider of ['password','custom','google.com']){
     const jwt=await id({email:'info@jamaldrenthe.com',email_verified:true,firebase:{sign_in_provider:provider}});
     const r=await createAdminHandler(keys)(new Request(studio+'/api/studio/admin',{headers:{Authorization:'Bearer '+jwt}}));

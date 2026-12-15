@@ -10,7 +10,7 @@ Regression tests: `node --import tsx --test src/utils/*.test.ts scripts/studio-a
 
 ## Username sessions
 
-The Cloudflare production build of the landing site must copy firebase-auth.js. Studio accepts only the production landing origin for cross-origin requests. Its Pages Function verifies the password ID token. It checks the public username mapping against the signed UID before issuing a random nonce paired with a host-only HttpOnly cookie. The client clears the fragment before rendering and redeems the matching pair on the Studio origin.
+The Cloudflare production build of the landing site must copy firebase-auth.js. Studio accepts only the production landing origin for cross-origin requests. Its Pages Function verifies the password ID token. The frame checks the public username mapping during login. Pages verifies the signed UID before issuing a random nonce paired with a host-only HttpOnly cookie. The client clears the fragment before rendering and redeems the matching pair on the Studio origin.
 
 The Studio transfer frame accepts a single private message channel from the top-level landing origin. Firebase signs in there once using a dedicated tab-scoped Auth instance. The password goes to Firebase directly from this frame. Studio consumes the matching tab marker once, checks the UID and password provider, copies the authenticated user through Firebase updateCurrentUser, then clears the staging instance. The 60 second transfer requires no service account or billing upgrade. A password session has no owner privileges. Keep the two sites on the same HTTPS parent domain.
 
