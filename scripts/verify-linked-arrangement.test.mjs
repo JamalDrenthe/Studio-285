@@ -13,8 +13,8 @@ function multitrack() {
   p.bpm = 128;
   p.tracks = Array.from({length:11}, (_, i) => track('Stem ' + (i+1), i, 'Flat'));
   p.clips = p.tracks.map((t,i) => ({id:'clip-'+i,asset:'tone-'+i, track:t.id,name:t.name,
-    start:0,offset:0,length:0.4,fadeIn:0,fadeOut:0,trim:0,muted:false}));
-  const rate=48000,frames=19200;
+    start:0,offset:0,length:5,fadeIn:0,fadeOut:0,trim:0,muted:false}));
+  const rate=48000,frames=240000;
   const files=p.clips.map(c => ({asset:c.asset,channels:1,rate,frames}));
   const header=Buffer.alloc(8);
   const manifest=Buffer.from(JSON.stringify({p,files}));
@@ -41,7 +41,7 @@ test('Eleven linked audio tracks survive Production to Vocal Studio and back', {
       window.linkedStarts=0;
       const start=AudioBufferSourceNode.prototype.start;
       AudioBufferSourceNode.prototype.start=function(...args){
-        if(this.buffer?.length>=19200 && this.context instanceof AudioContext) window.linkedStarts++;
+        if(this.buffer?.length>=240000 && this.context instanceof AudioContext) window.linkedStarts++;
         return start.apply(this,args);
       };
     });
@@ -54,8 +54,33 @@ test('Eleven linked audio tracks survive Production to Vocal Studio and back', {
     await page.waitForFunction(()=>document.querySelectorAll('.v-clip').length===11);
     await button('Production').click();
     await page.waitForFunction(()=>document.querySelectorAll('[data-playlist-clip]').length===11);
+    assert.equal(await page.locator('[data-audio-waveform]').count(), 11);
+    assert.ok((await page.locator('[data-audio-waveform] path').first().getAttribute('d')).includes(' V'));
     await button('Play arrangement').click();
     await page.waitForFunction(()=>window.linkedStarts>=11);
+    await page.evaluate(async () => {
+      const { dawAudioEngine } = await import('/src/audio/DawAudioEngine.ts');
+      const { useDawStore } = await import('/src/store/useDawStore.ts');
+      window.stemLevel = i => {
+        const id = useDawStore.getState().playlistTracks[i].mixerInsert;
+        const engine = dawAudioEngine;
+        const ch = engine.channels.get(id);
+        const data = new Float32Array(ch.analyser.fftSize);
+        ch.analyser.getFloatTimeDomainData(data);
+        return Math.max(...data.map(Math.abs));
+      };
+    });
+    await page.waitForFunction(() => window.stemLevel(0) > .003 && window.stemLevel(1) > .003);
+    await button('Mute Stem 1').click();
+    assert.equal(await button('Mute Stem 1').getAttribute('aria-pressed'), 'true');
+    await page.waitForFunction(() => window.stemLevel(0) < .0002 && window.stemLevel(1) > .003);
+    await button('Mute Stem 1').click();
+    await page.waitForFunction(() => window.stemLevel(0) > .003 && window.linkedStarts === 11);
+    await button('Mute clip').click();
+    await page.locator('[data-playlist-clip="clip-0"]').click();
+    await page.waitForFunction(() => window.stemLevel(0) < .0002 && window.stemLevel(1) > .003);
+    await page.locator('[data-playlist-clip="clip-0"]').click();
+    await page.waitForFunction(() => window.stemLevel(0) > .003 && window.linkedStarts === 11);
     await button('Stop playback').click();
     await button('Increase BPM').click();
     await button('Mute Stem 1').click();

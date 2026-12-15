@@ -66,6 +66,9 @@ class DawAudioEngine {
   private rackDecoded = new Map<string, AudioBuffer>();
   private playbackSession = 0;
   private activeBufferSources = new Set<AudioBufferSourceNode>();
+  private playlistGates = new Map<AudioBufferSourceNode, {
+    clipId: string; trackId: number; gate: GainNode; audible: boolean;
+  }>();
 
   private schedulerTimer: number | null = null;
   private nextStepTime = 0;
@@ -336,6 +339,24 @@ class DawAudioEngine {
     });
   }
 
+  private playlistClipAudible(state: DawState, clip: PlaylistClip): boolean {
+    const track = state.playlistTracks.find(t => t.id === clip.trackId);
+    return !!track && !clip.muted && !track.muted && lowLightClipInSource(clip, state.lowLightSource) &&
+      (track.solo || !state.playlistTracks.some(t => t.solo && !t.isAutomation));
+  }
+
+  public syncPlaylistGates(state: DawState): void {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    for (const entry of this.playlistGates.values()) {
+      const clip = state.playlistClips.find(c => c.id === entry.clipId && c.trackId === entry.trackId);
+      const audible = !!clip && this.playlistClipAudible(state, clip);
+      if (audible === entry.audible) continue;
+      entry.audible = audible;
+      entry.gate.gain.setTargetAtTime(audible ? 1 : 0, now, 0.006);
+    }
+  }
+
   public start(): void {
     const ctx = this.init();
     this.syncMixerState();
@@ -398,6 +419,7 @@ class DawAudioEngine {
       }
     });
     this.activeBufferSources.clear();
+    this.playlistGates.clear();
     useDawStore.getState().setIsPlaying(false);
   }
 
@@ -548,7 +570,9 @@ class DawAudioEngine {
 
     if (state.transportMode === 'song') {
       state.playlistClips.forEach((clip) => {
-        if (clip.muted || !clip.audioAssetId || !lowLightClipInSource(clip,state.lowLightSource)) return;
+        if (!clip.audioAssetId || !lowLightClipInSource(clip,state.lowLightSource)) return;
+        const audible = this.playlistClipAudible(state, clip);
+        if (!realtime && !audible) return;
         const exactStart = (clip.startBar - 1) * 16;
         const clipStartSixteenth = Math.floor(exactStart + 1e-8);
         const trigKey = `${clip.id}_${Math.floor(barPos)}`;
@@ -559,7 +583,7 @@ class DawAudioEngine {
           const buf = this.decodedAssets.get(clip.audioAssetId)??this.rackDecoded.get(clip.audioAssetId);
           if (buf && this.ctx) {
             const track = state.playlistTracks.find((tr) => tr.id === clip.trackId);
-            if (track && !track.muted && (track.solo || !state.playlistTracks.some(t=>t.solo))) {
+            if (track) {
               const ch = this.channels.get(track.mixerInsert) ?? this.channels.get(18);
               if (ch) {
                 const sinceStart = Math.max(0, globalStep - exactStart) * sixteenthSec;
@@ -570,8 +594,12 @@ class DawAudioEngine {
                 if (remaining <= 0) return;
                 const src = this.ctx.createBufferSource();
                 src.buffer = buf;
+                const gate = this.ctx.createGain();
+                gate.gain.value = audible ? 1 : 0;
+                gate.connect(ch.input);
+                let envelope: GainNode | undefined;
                 if (clip.audioTrimDb || clip.audioFadeInSeconds || clip.audioFadeOutSeconds) {
-                  const gain = this.ctx.createGain();
+                  const gain = envelope = this.ctx.createGain();
                   const level = Math.pow(10, (clip.audioTrimDb ?? 0) / 20);
                   const fadeIn = Math.min(clip.audioFadeInSeconds ?? 0, clipSeconds / 2);
                   const fadeOut = Math.min(clip.audioFadeOutSeconds ?? 0, clipSeconds / 2);
@@ -584,14 +612,20 @@ class DawAudioEngine {
                     if (outStart > sinceStart) gain.gain.setValueAtTime(level, when + outStart - sinceStart);
                     gain.gain.linearRampToValueAtTime(0, when + clipSeconds - sinceStart);
                   }
-                  src.connect(gain); gain.connect(ch.input);
-                  src.onended = () => { gain.disconnect(); this.activeBufferSources.delete(src); };
+                  src.connect(gain).connect(gate);
                 } else {
-                  src.connect(ch.input);
-                  src.onended = () => this.activeBufferSources.delete(src);
+                  src.connect(gate);
                 }
+                src.onended = () => {
+                  this.playlistGates.delete(src);
+                  this.activeBufferSources.delete(src);
+                  src.disconnect();
+                  envelope?.disconnect();
+                  gate.disconnect();
+                };
                 src.start(when, offset, remaining);
                 this.activeBufferSources.add(src);
+                if (realtime) this.playlistGates.set(src, { clipId: clip.id, trackId: track.id, gate, audible });
               }
             }
           }
@@ -871,3 +905,13 @@ class DawAudioEngine {
 }
 
 export const dawAudioEngine = new DawAudioEngine();
+
+// Audio state must not depend on which panel happens to be mounted.
+useDawStore.subscribe((state, previous) => {
+  if (state.playlistTracks !== previous.playlistTracks ||
+      state.playlistClips !== previous.playlistClips ||
+      state.lowLightSource !== previous.lowLightSource) dawAudioEngine.syncPlaylistGates(state);
+  if (state.mixerChannels !== previous.mixerChannels || state.masterMuted !== previous.masterMuted ||
+      state.masterVolumeDb !== previous.masterVolumeDb || state.lowLightSource !== previous.lowLightSource ||
+      state.bpm !== previous.bpm || state.transportMode !== previous.transportMode) dawAudioEngine.syncMixerState(state);
+});

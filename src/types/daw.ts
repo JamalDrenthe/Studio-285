@@ -29,6 +29,7 @@ export interface PlaylistClip {
   audioFadeOutSeconds?: number;
   audioAssetId?: string;
   waveformPeaks?: number[];
+  waveformSourceSeconds?: number;
   muted?: boolean;
   points?: AutomationPoint[];
 }

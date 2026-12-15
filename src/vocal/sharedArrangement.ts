@@ -58,12 +58,13 @@ export function vocalToProduction(session: Session, previous?: DawProjectSnapsho
     const end = (c.start + c.length) / seconds;
     const trackId = byId.get(c.track);
     if (!trackId || end > 90) throw Error('A clip runs beyond the 90-bar Production playlist.');
+    const prev = previous?.playlistClips.find(old => old.id === c.id && old.audioAssetId === toProductionAsset(c.asset));
     return {
       id: c.id, type:'audio' as const, trackId, name:c.name, startBar:1 + c.start / seconds,
       lengthBars:c.length / seconds, audioOffsetBars:c.offset / seconds, muted:c.muted,
       audioAssetId:toProductionAsset(c.asset), color:session.tracks.find(t=>t.id===c.track)!.color,
       audioTrimDb:c.trim, audioFadeInSeconds:c.fadeIn, audioFadeOutSeconds:c.fadeOut,
-      waveformPeaks:previous?.playlistClips.find(old=>old.id===c.id)?.waveformPeaks,
+      waveformPeaks:prev?.waveformPeaks, waveformSourceSeconds:prev?.waveformSourceSeconds,
     };
   });
   const end = Math.max(1, ...audio.map(c => c.startBar + c.lengthBars));
