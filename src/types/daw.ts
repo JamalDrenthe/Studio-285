@@ -32,6 +32,7 @@ export interface PlaylistClip {
   audioFadeOutSeconds?: number;
   audioAssetId?: string;
   stretchMode?: StretchMode;
+  stretchReset?: {lengthBars:number;mode:StretchMode;sourceBpm?:number};
   sourceBpm?: number;
   sourceDurationSeconds?: number;
   sourceOffsetSeconds?: number;
@@ -71,6 +72,7 @@ export interface StepSequencerRow {
   category: 'drums' | 'synths' | 'audio';
   mixerInsert: number;
   muted: boolean;
+  solo?: boolean;
   volume: number; // 0..1
   pan: number; // -1..1
   icon: string;

@@ -27,6 +27,30 @@ export function audioMode(c:PlaylistClip,globalStretch=false):StretchMode {
 }
 export const clipRefBpm=(c:PlaylistClip,fallback:number)=>clampBpm(c.sourceBpm)??clampBpm(fallback)??120;
 export const sourceSeconds=(c:PlaylistClip,fallback:number)=>c.sourceDurationSeconds??c.lengthBars*240/clipRefBpm(c,fallback);
+// The source BPM is metadata; a manually stretched clip plays its entire
+// source window across its target musical length, even under a tempo ramp.
+export const clipPlaybackBpm=(c:PlaylistClip,fallback:number)=>{
+ const duration=sourceSeconds(c,fallback);
+ return duration>0&&c.lengthBars>0?c.lengthBars*240/duration:clipRefBpm(c,fallback);
+};
+export function stretchClipBars(origin:number, pixels:number, barWidth:number, startBar:number, unsnapped=false){
+ if(!Number.isFinite(pixels)||!Number.isFinite(barWidth)||barWidth<=0)return origin;
+ const unit=unsnapped?1/64:1/4;
+ const next=origin+Math.round(pixels/barWidth/unit)*unit;
+ return Math.max(Math.min(unit,91-startBar),Math.min(91-startBar,next));
+}
+export function stretchAudio(c:PlaylistClip,bpm:number,lengthBars:number):PlaylistClip{
+ if(c.type!=='audio'||!Number.isFinite(lengthBars)||lengthBars<=0)return c;
+ const initialized=initClipTempo(c,bpm);
+ const mode=c.stretchMode??'none';
+ if(mode!=='none'&&c.lengthBars===lengthBars)return c;
+ return {...initialized,lengthBars,stretchMode:mode==='none'?'stretch':mode,
+   stretchReset:c.stretchReset??{lengthBars:c.lengthBars,mode,sourceBpm:c.sourceBpm}};
+}
+export function resetAudioStretch(c:PlaylistClip):PlaylistClip{
+ if(!c.stretchReset)return c;
+ return {...c,lengthBars:c.stretchReset.lengthBars,stretchMode:c.stretchReset.mode,sourceBpm:c.stretchReset.sourceBpm,stretchReset:undefined};
+}
 export const offsetSeconds=(c:PlaylistClip,fallback:number)=>c.sourceOffsetSeconds??(c.audioOffsetBars??0)*240/clipRefBpm(c,fallback);
 export function initClipTempo(c:PlaylistClip,bpm:number):PlaylistClip {
   if(c.type!=='audio')return c;
@@ -49,5 +73,5 @@ export function fitAudio(c:PlaylistClip,map:TempoMap,bpm:number,knownSourceBpm?:
   const inferredBars=sourceDuration*(detected??bpm)/240;
   const musicalLength=detected!==undefined?inferredBars:Math.max(.25,Math.round(inferredBars*4)/4);
   return {...initClipTempo(c,map.baseBpm),stretchMode:c.stretchMode==='none'||!c.stretchMode?'stretch':c.stretchMode,
-    sourceBpm:detected??Math.max(10,Math.min(522,musicalLength*240/sourceDuration)),lengthBars:musicalLength};
+    sourceBpm:detected??Math.max(10,Math.min(522,musicalLength*240/sourceDuration)),lengthBars:musicalLength,stretchReset:c.stretchReset??{lengthBars:c.lengthBars,mode:c.stretchMode??'none',sourceBpm:c.sourceBpm}};
 }

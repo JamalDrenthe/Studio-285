@@ -17,6 +17,8 @@ import {
 } from 'lucide-react';
 import { dawAudioEngine } from '../../audio/DawAudioEngine';
 import { useDawStore } from '../../store/useDawStore';
+import { acceptsPaneKey,paneCode } from '../../utils/paneShortcuts';
+import { copyStepRows } from '../../utils/stepPatterns';
 import { RotaryKnob } from '../shared/RotaryKnob';
 
 export const ChannelRackView: React.FC = () => {
@@ -76,6 +78,55 @@ export const ChannelRackView: React.FC = () => {
   const visibleRows = stepRows.filter((r) => filterCat === 'all' || r.category === filterCat);
   const selectedRow = stepRows.find((r) => r.id === selectedRowId) ?? stepRows[0];
 
+  useEffect(()=>{
+    function shortcut(event:KeyboardEvent){
+      if(!acceptsPaneKey(event,'channel-rack'))return;
+      const key=paneCode(event);
+      const state=useDawStore.getState();
+      const rows=state.stepRows.filter(r=>state.stepFilterCategory==='all'||r.category===state.stepFilterCategory);
+      const current=rows.findIndex(r=>r.id===state.selectedStepRowId);
+      const row=rows[current];
+      const match=/^(mod\+)?([0-9])$/.exec(key);
+      if(!match&&!['arrowup','arrowdown','alt+c','alt+delete','mod+l'].includes(key))return;
+      if(match&&!rows[(Number(match[2])+9)%10]||!match&&!rows.length)return;
+      event.preventDefault();event.stopPropagation();
+      if(match){
+        if(event.repeat)return;
+        const id=rows[(Number(match[2])+9)%10].id;
+        if(!match[1])state.toggleStepRowMute(id);
+        else useDawStore.setState({stepRows:state.stepRows.map(r=>r.id===id?{...r,solo:!r.solo}:r)});
+        return;
+      }
+      if(key==='arrowup'||key==='arrowdown'){
+        const target=current<0?(key==='arrowup'?rows.length-1:0):Math.max(0,Math.min(rows.length-1,current+(key==='arrowdown'?1:-1)));
+        state.selectStepRow(rows[target].id);return;
+      }
+      if(!row||event.repeat)return;
+      if(key==='alt+delete'){
+        const next=rows[current+1]??rows[current-1];
+        useDawStore.setState({stepRows:state.stepRows.filter(r=>r.id!==row.id),selectedStepRowId:next?.id??''});
+        setOpenPads(items=>items.filter(id=>id!==row.id));setPatternMessage('Channel removed from the rack; saved patterns are unchanged.');return;
+      }
+      if(key==='alt+c'){
+        if(state.stepRows.length>=40){setPatternMessage('The rack has reached its channel limit.');return;}
+        const id=crypto.randomUUID();
+        const clone={...copyStepRows([row])[0],id,name:(row.name+' Copy').slice(0,64),solo:false};
+        const index=state.stepRows.indexOf(row)+1;
+        useDawStore.setState({stepRows:[...state.stepRows.slice(0,index),clone,...state.stepRows.slice(index)],selectedStepRowId:id});
+        return;
+      }
+      const occupied=new Set([...state.stepRows.map(r=>r.mixerInsert),...state.playlistTracks.map(t=>t.mixerInsert),
+        ...state.stepPatterns.flatMap(p=>p.rows.map(r=>r.mixerInsert))]);
+      const insert=state.mixerChannels.find(ch=>ch.id>0&&!occupied.has(ch.id));
+      if(!insert){setPatternMessage('No unused Mixer insert is available.');return;}
+      useDawStore.setState({stepRows:state.stepRows.map(r=>r.id===row.id?{...r,mixerInsert:insert.id}:r),
+        selectedMixerChannelId:insert.id});
+      setPatternMessage(`Routed ${row.name} to Insert ${insert.id}.`);
+    }
+    window.addEventListener('keydown',shortcut,true);
+    return ()=>window.removeEventListener('keydown',shortcut,true);
+  },[]);
+
   const pads = stepRows.map((row, i) => ({ id: row.id, color: row.color, name: row.name, number: i + 1 }));
   const togglePadEditor = (id: string) => setOpenPads(items => items.includes(id) ? items.filter(x => x !== id) : [...items, id]);
   const handlePadTrigger = (e: React.MouseEvent<HTMLButtonElement>, pad: (typeof pads)[number]) => {
@@ -88,7 +139,9 @@ export const ChannelRackView: React.FC = () => {
   };
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 bg-[#0d121d] px-2 pb-1.5 pt-1">
+    <div data-studio-shortcuts="channel-rack" tabIndex={0} aria-label="Channel Rack editor"
+      onPointerDown={e=>{if(e.target instanceof Element&&!e.target.closest('button,input,textarea,select,[tabindex],a'))e.currentTarget.focus({preventScroll:true});}}
+      className="flex-1 flex flex-col min-h-0 bg-[#0d121d] px-2 pb-1.5 pt-1 focus-visible:outline focus-visible:outline-cyan-400">
       <div className="flex-1 flex flex-col min-h-0 daw-panel rounded-lg overflow-hidden">
         {/* Window Header */}
         <div className="h-7 px-3 bg-[#151d2e] border-b border-white/10 flex items-center justify-between shrink-0">
@@ -385,6 +438,10 @@ export const ChannelRackView: React.FC = () => {
                         >
                           {row.name}
                         </button>
+                        <button type="button" aria-label={`Solo ${row.name}`} aria-pressed={!!row.solo}
+                          title="Solo channel"
+                          onClick={e=>{e.stopPropagation();useDawStore.setState(s=>({stepRows:s.stepRows.map(r=>r.id===row.id?{...r,solo:!r.solo}:r)}));}}
+                          className={`shrink-0 rounded px-1 text-[9px] ${row.solo?'bg-cyan-500/25 text-cyan-200':'text-slate-400 hover:text-white'}`}>S</button>
                         <div className="w-5 h-4 flex items-end gap-[1px] shrink-0">
                           {[0.3, 0.6, 0.85, 1].map((thresh, idx) => (
                             <div

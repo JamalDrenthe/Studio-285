@@ -18,6 +18,7 @@ import {
   isPitchInScale,
   midiToNoteName,
 } from '../../utils/musicTheory';
+import { acceptsPaneKey, editSelectedNotes, paneCode, pianoCommand } from '../../utils/paneShortcuts';
 import { buildMidiRows, matchMidiOverlays, readMidiOverlays } from '../../utils/midiRows';
 import { PrivateSamplePacks } from '../shared/PrivateSamplePacks';
 import { RotaryKnob } from '../shared/RotaryKnob';
@@ -106,6 +107,37 @@ export const PianoRollView: React.FC = () => {
   const applyMelodyMorph = useDawStore((s) => s.applyMelodyMorph);
   const insertChordFromWheel = useDawStore((s) => s.insertChordFromWheel);
 
+  const [selection,setSelection]=useState<Set<string>>(()=>new Set());
+  useEffect(()=>setSelection(new Set()),[projectId,activeMidi?.id]);
+  useEffect(()=>{
+    function shortcut(event:KeyboardEvent){
+      if(!acceptsPaneKey(event,'piano-roll'))return;
+      const key=paneCode(event);
+      const command=pianoCommand(key);
+      const selected=new Set(notes.filter(n=>selection.has(n.id)).map(n=>n.id));
+      if(key==='mod+a'){event.preventDefault();event.stopPropagation();setSelection(new Set(notes.map(n=>n.id)));return;}
+      if(key==='escape'&&selected.size){event.preventDefault();event.stopPropagation();setSelection(new Set());return;}
+      if(!command||!selected.size)return;
+      event.preventDefault();event.stopPropagation();
+      if(event.repeat&&['chop','legato','mute','unmute','quantize'].includes(command))return;
+      const state=useDawStore.getState();
+      const grid=snap==='1/4 step'?.25:snap==='1/2 step'?.5:1;
+      const result=editSelectedNotes(state.pianoRollNotes,selected,command,grid,steps);
+      if(result.notes!==state.pianoRollNotes)useDawStore.setState({pianoRollNotes:result.notes});
+      setSelection(result.selection);
+    }
+    window.addEventListener('keydown',shortcut,true);
+    return ()=>window.removeEventListener('keydown',shortcut,true);
+  },[notes,selection,snap,steps]);
+  function selectNote(id:string|undefined, extend:boolean){
+    if(!id){if(!extend)setSelection(new Set());return;}
+    setSelection(previous=>{
+      const next=new Set(extend?previous:[]);
+      if(extend&&next.has(id))next.delete(id);else next.add(id);
+      return next;
+    });
+  }
+
   const [voice, setVoice] = useState<'keys'|'sub'>('keys');
   useEffect(()=>{setDrumPitch('');setStatus('');},[projectId]);
   const gridScroller = useRef<HTMLDivElement>(null);
@@ -140,6 +172,11 @@ export const PianoRollView: React.FC = () => {
     const step = Math.max(0, Math.min(steps - 1, Math.floor(x / STEP_WIDTH)));
     const rowIdx = Math.max(0, Math.min(pitches.length - 1, Math.floor(y / ROW_H)));
     const pitch = pitches[rowIdx];
+    if(tool==='select'||e.ctrlKey||e.metaKey||e.shiftKey){
+      const position=x/STEP_WIDTH;
+      const found=[...notes].reverse().find(n=>n.pitch===pitch&&position>=n.startStep&&position<n.startStep+n.durationSteps);
+      selectNote(found?.id,e.ctrlKey||e.metaKey||e.shiftKey);return;
+    }
     toggleNote(pitch, step, 2, isLowLight && !activeMidi ? voice : undefined,activeMidi?.id);
     if(activeMidi) dawAudioEngine.auditionMidi(activeMidi,pitch,percussion.includes(pitch)?9:undefined);
     else dawAudioEngine.triggerPianoKey(pitch, 0.78, isLowLight ? voice : undefined);
@@ -158,7 +195,9 @@ export const PianoRollView: React.FC = () => {
   };
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 bg-[#0d121d] px-2 pb-1.5 pt-1">
+    <div data-studio-shortcuts="piano-roll" tabIndex={0} aria-label="Piano Roll editor"
+      onPointerDown={e=>{if(e.target instanceof Element&&!e.target.closest('button,input,textarea,select,[tabindex],a'))e.currentTarget.focus({preventScroll:true});}}
+      className="flex-1 flex flex-col min-h-0 bg-[#0d121d] px-2 pb-1.5 pt-1 focus-visible:outline focus-visible:outline-cyan-400">
       <div className="flex-1 flex flex-col min-h-0 daw-panel rounded-lg overflow-hidden">
         {/* Window Header */}
         <div className="h-7 px-3 bg-[#151d2e] border-b border-white/10 flex items-center justify-between shrink-0">
@@ -167,7 +206,7 @@ export const PianoRollView: React.FC = () => {
             <span>{activeMidi ? 'Piano Roll • '+activeMidi.name : isLowLight ? 'Piano Roll • Low Light 92 • Keys + Sub' : 'Piano Roll • Polyphonic Grid'}</span>
           </div>
           <div className="text-[10px] font-mono-tabular text-slate-400">
-            {notes.length} Notes{activeMidi ? ' • '+(activeMidi.midi?.sampleName??'MIDI') : ' • Polyphonic Synth Active'}
+            {notes.length} Notes{notes.some(n=>selection.has(n.id)) ? ` · ${notes.filter(n=>selection.has(n.id)).length} selected` : ''}{activeMidi ? ' • '+(activeMidi.midi?.sampleName??'MIDI') : ' • Polyphonic Synth Active'}
           </div>
         </div>
 
@@ -396,14 +435,15 @@ export const PianoRollView: React.FC = () => {
                       <div
                         key={n.id}
                         data-piano-note={n.id}
+                        data-piano-selected={selection.has(n.id) || undefined}
                         style={{
                           top,
                           left,
                           width,
                           height: ROW_H - 2,
                           backgroundColor: n.muted ? 'rgba(100,116,139,0.22)' : `${n.color}38`,
-                          borderColor: n.muted ? 'rgba(148,163,184,0.35)' : n.color,
-                          boxShadow: n.muted ? 'none' : `0 0 8px ${n.color}66, inset 0 0 6px ${n.color}40`,
+                          borderColor: selection.has(n.id) ? '#f8fafc' : n.muted ? 'rgba(148,163,184,0.35)' : n.color,
+                          boxShadow: selection.has(n.id) ? '0 0 0 1px #fff,0 0 8px #fff6' : n.muted ? 'none' : `0 0 8px ${n.color}66, inset 0 0 6px ${n.color}40`,
                         }}
                         className="absolute rounded-[3px] border px-1 flex items-center overflow-hidden pointer-events-none"
                       >

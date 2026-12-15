@@ -31,6 +31,7 @@ function formatSavedTime(iso: string): string {
 
 export const ProjectManagerModal: React.FC = () => {
   const activeModal = useDawStore((s) => s.activeModal);
+  const saveAsRequested = useDawStore(s=>s.projectSaveAsRequested);
   const setActiveModal = useDawStore((s) => s.setActiveModal);
 
   const activeProjectId = useDawStore((s) => s.activeProjectId);
@@ -66,7 +67,8 @@ export const ProjectManagerModal: React.FC = () => {
       setConfirmDeleteId(null);
       clearProjectStorageError();
     }
-  }, [activeModal, activeProjectName, clearProjectStorageError]);
+    else if(saveAsRequested)useDawStore.setState({projectSaveAsRequested:false});
+  }, [activeModal, activeProjectName, clearProjectStorageError, saveAsRequested]);
 
   if (activeModal !== 'projects') return null;
 
@@ -238,7 +240,7 @@ export const ProjectManagerModal: React.FC = () => {
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              handleSave(false);
+              void handleSave(saveAsRequested);
             }}
             className="flex flex-col sm:flex-row items-stretch sm:items-end gap-2.5"
           >
@@ -269,7 +271,7 @@ export const ProjectManagerModal: React.FC = () => {
                 className="h-9 px-3.5 rounded-md bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/60 text-cyan-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
               >
                 <Save className="w-3.5 h-3.5" />
-                {activeProjectId ? 'Save' : 'Save Project'}
+                {saveAsRequested ? 'Save a copy' : activeProjectId ? 'Save' : 'Save Project'}
               </button>
               <button
                 type="button"

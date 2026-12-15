@@ -1,3 +1,5 @@
+import { useCallback } from 'react';
+import { ProductionShortcuts } from './components/shared/ProductionShortcuts';
 import { AiCommandModal } from './components/ai/AiCommandModal';
 import { ChannelRackView } from './components/channelRack/ChannelRackView';
 import { MixerView } from './components/mixer/MixerView';
@@ -8,15 +10,19 @@ import { BottomStatusBar } from './components/shared/BottomStatusBar';
 import { TopTransportBar } from './components/shared/TopTransportBar';
 import { useDawStore } from './store/useDawStore';
 
-export default function Production({ vocal }: { vocal: () => void }) {
+export default function Production({ vocal }: { vocal: (command?:'record'|'input'|'count') => void }) {
   const samplePlaybackWarning = useDawStore((s) => s.samplePlaybackWarning);
   const activeView = useDawStore((s) => s.activeView);
+  const showVocal=useCallback(()=>vocal(),[vocal]);
   return (
     <div
       data-active-view={activeView}
+      data-studio-production
+      tabIndex={-1}
       className="h-screen w-screen flex flex-col bg-[#0b0f17] text-slate-100 overflow-hidden"
     >
-      <TopTransportBar vocal={vocal} />
+      <TopTransportBar vocal={showVocal} />
+      <ProductionShortcuts vocal={vocal}/>
       {samplePlaybackWarning && (
         <p role="status" className="shrink-0 bg-amber-950/60 px-3 py-1 text-[11px] text-amber-200">
           {samplePlaybackWarning}

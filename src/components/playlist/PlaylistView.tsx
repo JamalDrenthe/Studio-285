@@ -1,9 +1,10 @@
 import { TempoLane, TempoLaneHeader, TEMPO_LANE_HEIGHT } from './TempoLane';
-import { audioMode, barTick, getTempoMap, offsetSeconds, sourceSeconds, visualAudioLength, type StretchMode } from '../../tempo/projectTempo';
+import { audioMode, barTick, getTempoMap, offsetSeconds, sourceSeconds, stretchClipBars, visualAudioLength, type StretchMode } from '../../tempo/projectTempo';
 import { clampBpm } from '../../tempo/tempoMap';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AudioWaveform,
+  MoveHorizontal,
   Box,
   Cpu,
   Disc3,
@@ -32,6 +33,7 @@ import { PICKER_ITEMS, SECTION_MARKERS } from '../../data/demoProject';
 import { STARTER_ASSET_ID, STARTER_MARKERS, STARTER_TITLE } from '../../data/starterBeat';
 import { useDawStore } from '../../store/useDawStore';
 import type { PlaylistClip, PlaylistTrack } from '../../types/daw';
+import { capturePlaylist, movePlaylistSelection, pastePlaylist, slidePlaylistAudio, type PlaylistClipboard } from '../../utils/playlistKeys';
 import { generateDeterministicPeaks } from '../../utils/musicTheory';
 
 const PICKER_CATEGORIES = ['Patterns', 'Audio', 'Automation', 'AI Generative Stems', 'Spatial 3D', 'Spliced'];
@@ -110,6 +112,15 @@ export const PlaylistView: React.FC = () => {
   const globalStretch=useDawStore(s=>s.globalStretch);
   const signature=useDawStore(s=>s.timeSignature);
   const rulerMeasure=signature.numerator/signature.denominator;
+  const [stretchTool,setStretchTool]=useState(false);
+  const stretchDrag=useRef<{id:string;pointer:number;x:number;length:number;changed:boolean}|null>(null);
+  const [slideTool,setSlideTool]=useState(false);
+  const [selectedIds,setSelectedIds]=useState<Set<string>>(()=>new Set());
+  const clipboard=useRef<PlaylistClipboard|null>(null);
+  const consolidating=useRef(false);
+  const pane=useRef<HTMLDivElement>(null);
+  const slideDrag=useRef<{clip:PlaylistClip;pointer:number;x:number;bpm:number;changed:boolean}|null>(null);
+  const [shortcutMessage,setShortcutMessage]=useState('');
   const [stretchMenu,setStretchMenu]=useState<{id:string;x:number;y:number}|null>(null);
   const [clipBpm,setClipBpm]=useState('');
   const chosenAudio=stretchMenu?clips.find(c=>c.id===stretchMenu.id):undefined;
@@ -186,6 +197,99 @@ export const PlaylistView: React.FC = () => {
 
   const barWidth = Math.round(13.2 * playlistZoom);
   const timelineWidth = TOTAL_BARS * barWidth;
+  useEffect(()=>{
+    function key(e:KeyboardEvent){
+      if(e.defaultPrevented||e.repeat||e.isComposing)return;
+      const target=e.target instanceof Element?e.target:null;
+      if(!target||target.closest('input, textarea, select, dialog, [role="dialog"], [contenteditable]:not([contenteditable=false]), [role="slider"]'))return;
+      const inside=target.closest('[data-studio-shortcuts="playlist"]')===pane.current;
+      if(!inside)return;
+      const consume=()=>{e.preventDefault();e.stopImmediatePropagation();};
+      const state=useDawStore.getState();
+      if(e.key==='Escape'&&(stretchDrag.current||slideDrag.current)){
+        consume();const slide=slideDrag.current;slideDrag.current=null;stretchDrag.current=null;
+        if(slide?.changed)useDawStore.setState(s=>({playlistClips:s.playlistClips.map(c=>c.id===slide.clip.id?slide.clip:c)}));
+        state.cancelTempoGesture();return;
+      }
+      const accelerator=e.ctrlKey||e.metaKey;
+      const k=e.key.toLowerCase();
+      if(e.shiftKey&&!accelerator&&!e.altKey&&(k==='m'||k==='s')){
+        consume();
+        if(k==='m'){setSlideTool(false);setStretchTool(x=>!x);}
+        else {setStretchTool(false);setSlideTool(x=>!x);}
+        return;
+      }
+      if(e.shiftKey&&!accelerator&&!e.altKey&&(k==='arrowup'||k==='arrowdown')){
+        if(!selectedIds.size)return;
+        consume();
+        const moved=movePlaylistSelection(state.playlistClips,state.playlistTracks,selectedIds,k==='arrowup'?-1:1);
+        if(moved)useDawStore.setState({playlistClips:moved});
+        else setShortcutMessage('The selection cannot move to that track.');
+        return;
+      }
+      if(accelerator&&e.altKey&&!e.shiftKey&&k==='r'){
+        consume();void dawAudioEngine.refreshAllClipStretch().then(()=>setShortcutMessage('Audio stretch refreshed; clip modes and lengths preserved.')).catch(()=>setShortcutMessage('Could not refresh audio stretch.'));
+        return;
+      }
+      if(accelerator&&e.altKey&&!e.shiftKey&&k==='c'){
+        if(!selectedIds.size||consolidating.current)return;
+        consume();consolidating.current=true;setShortcutMessage('Rendering selected audio…');
+        const expected=state.playlistClips;
+        void dawAudioEngine.consolidatePlaylistAudio(selectedIds).then(clip=>{
+          if(useDawStore.getState().historyEpoch!==state.historyEpoch||useDawStore.getState().playlistClips!==expected)throw Error('The project changed. No clips were replaced.');
+          useDawStore.setState(s=>({playlistClips:[...s.playlistClips.filter(c=>!selectedIds.has(c.id)),clip]}));
+          setSelectedIds(new Set([clip.id]));setShortcutMessage('Selected audio consolidated before mixer effects. Ctrl+Z restores the sources.');
+        }).catch(e=>setShortcutMessage(e instanceof Error?e.message:'Could not consolidate the selection.')).finally(()=>{consolidating.current=false;});
+        return;
+      }
+      if(!accelerator||!['a','b','c','d','v','x'].includes(k)||(e.altKey&&k!=='c'))return;
+      if(e.shiftKey&&k!=='c')return;
+      if(e.altKey)return;
+      if(k==='a'||k==='d'){
+        consume();setSelectedIds(k==='a'?new Set(state.playlistClips.map(c=>c.id)):new Set());return;
+      }
+      const data=capturePlaylist(state.playlistClips,state.pianoRollNotes,state.stepPatterns,selectedIds);
+      const projectTempo=getTempoMap(state);
+      const span=(c:PlaylistClip)=>visualAudioLength(c,projectTempo,state.globalStretch);
+      if(k==='v'){
+        if(!clipboard.current?.clips.length)return;
+        consume();
+        const source=clipboard.current;
+        const output=pastePlaylist(source,Math.max(1,Math.round((state.currentBar-1)*16)/16+1),span);
+        if(!output||source.clips.some(c=>!state.playlistTracks.some(t=>t.id===c.trackId))||
+            source.patterns.some(p=>!state.stepPatterns.some(active=>active.id===p.id))){
+          setShortcutMessage('Cannot paste: source tracks or patterns are missing, or the clips exceed the timeline.');return;
+        }
+        useDawStore.setState({playlistClips:[...state.playlistClips,...output.clips],pianoRollNotes:[...state.pianoRollNotes,...output.notes]});
+        setSelectedIds(new Set(output.clips.map(c=>c.id)));return;
+      }
+      if(!data.clips.length)return;
+      consume();
+      if(k==='b'||(k==='c'&&e.shiftKey)){
+        const source=e.shiftKey?{...data,clips:data.clips.filter(c=>c.patternId||c.midi)}:data;
+        if(!source.clips.length){setShortcutMessage('Select a Channel Rack or imported MIDI pattern to clone.');return;}
+        const accepted=new Set(source.clips.map(c=>c.id));
+        if(e.shiftKey){const links=new Set(source.clips.map(c=>c.patternId));source.patterns=source.patterns.filter(p=>links.has(p.id));}
+        source.notes=source.notes.filter(n=>accepted.has(n.midiClipId!));
+        const first=Math.max(...source.clips.map(c=>c.startBar+span(c)));
+        const output=pastePlaylist(source,first,span,e.shiftKey);
+        if(!output){setShortcutMessage('The duplicate does not fit on the timeline.');return;}
+        useDawStore.setState({playlistClips:[...state.playlistClips,...output.clips],pianoRollNotes:[...state.pianoRollNotes,...output.notes],
+          ...(output.patterns.length?{stepPatterns:[...state.stepPatterns,...output.patterns]}:{})});
+        setSelectedIds(new Set(output.clips.map(c=>c.id)));return;
+      }
+      clipboard.current=data;
+      if(k==='x'){
+        useDawStore.setState({playlistClips:state.playlistClips.filter(c=>!selectedIds.has(c.id)),
+          pianoRollNotes:state.pianoRollNotes.filter(n=>!n.midiClipId||!selectedIds.has(n.midiClipId))});
+        setSelectedIds(new Set());
+      }
+      setShortcutMessage(data.clips.length+' clip(s) '+(k==='x'?'cut':'copied')+'.');
+    }
+    window.addEventListener('keydown',key,true);
+    return ()=>window.removeEventListener('keydown',key,true);
+  },[selectedIds]);
+  useEffect(()=>()=>{if(stretchDrag.current||slideDrag.current)useDawStore.getState().cancelTempoGesture();},[]);
   const [sampleTarget, setSampleTarget] = useState<SplicedDropTarget | null>(null);
   function locateSampleTarget(clientX: number, clientY: number): SplicedDropTarget | null {
     const timeline = timelineRef.current;
@@ -357,7 +461,7 @@ export const PlaylistView: React.FC = () => {
   };
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 bg-[#0d121d] px-2 pb-1.5 pt-1">
+    <div ref={pane} data-studio-shortcuts="playlist" tabIndex={0} aria-label="Playlist workspace" className="flex-1 flex flex-col min-h-0 bg-[#0d121d] px-2 pb-1.5 pt-1">
       <div className="flex-1 flex flex-col min-h-0 daw-panel rounded-lg overflow-hidden">
         {/* Window Header */}
         <div className="h-7 px-3 bg-[#151d2e] border-b border-white/10 flex items-center justify-between shrink-0">
@@ -388,6 +492,7 @@ export const PlaylistView: React.FC = () => {
               className={'min-h-8 rounded px-2 ' + (lowLightSource === 'both' ? 'bg-teal-300/25 text-teal-100' : 'text-slate-300')}>Beide</button>
           </div>
         )}
+        {shortcutMessage&&<p role="status" className="px-3 py-1 text-[10px] text-slate-200">{shortcutMessage}</p>}
         {exportMessage && <p role="status" className="shrink-0 px-3 py-1 text-[10px] text-slate-200">{exportMessage}</p>}
 
         {/* Main Split: Picker Panel + Arrangement Canvas */}
@@ -501,7 +606,7 @@ export const PlaylistView: React.FC = () => {
                     key={id}
                     type="button"
                     aria-label={label}
-                    onClick={() => setPlaylistTool(id)}
+                    onClick={() => {setSlideTool(false);setStretchTool(false);setPlaylistTool(id);}}
                     className={`w-6 h-6 rounded flex items-center justify-center cursor-pointer transition-colors ${
                       playlistTool === id
                         ? 'bg-cyan-500/25 text-cyan-200 border border-cyan-400/60'
@@ -511,9 +616,17 @@ export const PlaylistView: React.FC = () => {
                     <Icon className="w-3.5 h-3.5" />
                   </button>
                 ))}
+                <button type="button" aria-pressed={stretchTool} aria-label="Stretch audio" title="Stretch audio · Shift+M"
+                  onClick={()=>{setSlideTool(false);setStretchTool(!stretchTool);}}
+                  className={`inline-flex h-6 items-center gap-1 rounded px-1.5 text-[10px] focus-visible:outline ${stretchTool?'bg-teal-400 text-slate-950':'text-teal-200 hover:bg-white/10'}`}>
+                  <MoveHorizontal size={13} aria-hidden="true"/>Stretch
+                </button>
+                <button type="button" aria-pressed={slideTool} aria-label="Slide clip content" title="Slide trimmed audio content · Shift+S"
+                  onClick={()=>{setStretchTool(false);setSlideTool(!slideTool);}}
+                  className={`rounded px-1.5 text-[10px] focus-visible:outline ${slideTool?'bg-teal-400 text-slate-950':'text-teal-200'}`}>Slide</button>
                 <button type="button" aria-pressed={globalStretch} aria-label="Stretch all audio clips"
                   onClick={()=>useDawStore.getState().setGlobalStretch(!globalStretch)}
-                  className={`rounded px-1.5 text-[10px] focus-visible:outline ${globalStretch?'bg-teal-400 text-slate-950':'text-teal-200'}`}>Stretch</button>
+                  className={`rounded px-1.5 text-[10px] focus-visible:outline ${globalStretch?'bg-teal-400 text-slate-950':'text-teal-200'}`} title="Global pitch-preserving override">Stretch all</button>
                 <div className="w-px h-4 bg-white/10 mx-1" />
                 <button
                   type="button"
@@ -606,6 +719,7 @@ export const PlaylistView: React.FC = () => {
               {/* Right Scrollable Timeline Grid */}
               <div
                 ref={timelineRef}
+                onPointerDown={(e)=>{if(e.target instanceof Element&&!e.target.closest('[data-playlist-clip], button, [role="slider"]')){pane.current?.focus({preventScroll:true});setSelectedIds(new Set());}}}
                 onScroll={(e) => syncRows(e.currentTarget, trackScrollRef.current)}
                 onPointerMove={handleTimelinePointerMove}
                 onPointerUp={handleTimelinePointerUp}
@@ -679,14 +793,16 @@ export const PlaylistView: React.FC = () => {
                           const mode=audioMode(clip,globalStretch);
                           const showMenu=(x:number,y:number)=>{
                             setClipBpm(clip.sourceBpm===undefined?'':String(Math.round(clip.sourceBpm*100)/100));
-                            setStretchMenu({id:clip.id,x:Math.max(4,Math.min(window.innerWidth-226,x)),y:Math.max(4,Math.min(window.innerHeight-225,y))});
+                            setStretchMenu({id:clip.id,x:Math.max(4,Math.min(window.innerWidth-226,x)),y:Math.max(4,Math.min(window.innerHeight-255,y))});
                           };
                           return (
                             <div
                               key={clip.id}
                               data-playlist-clip={clip.id}
-                              onClick={(e) => handleClipClick(e, clip)}
-                              tabIndex={clip.type==='audio'?0:undefined}
+                              onClick={(e) => {if(stretchTool||slideTool){e.stopPropagation();return;}handleClipClick(e, clip);}}
+                              tabIndex={0}
+                              aria-label={clip.name+(selectedIds.has(clip.id)?' · selected':'')}
+                              data-selected={selectedIds.has(clip.id)||undefined}
                               onContextMenu={clip.type==='audio'?e=>{e.preventDefault();e.stopPropagation();showMenu(e.clientX,e.clientY);}:undefined}
                               onKeyDown={clip.type==='audio'?e=>{
                                 if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10')){
@@ -694,7 +810,7 @@ export const PlaylistView: React.FC = () => {
                                 }
                               }:undefined}
                               onDoubleClick={(e) => {
-                                if (playlistTool !== 'draw' && playlistTool !== 'select') return;
+                                if (stretchTool || slideTool || (playlistTool !== 'draw' && playlistTool !== 'select')) return;
                                 e.stopPropagation();
                                 const state = useDawStore.getState();
                                 if (clip.midi) {
@@ -707,7 +823,18 @@ export const PlaylistView: React.FC = () => {
                                 else if (clip.patternId && state.loadStepPattern(clip.patternId)) state.setActiveView('channelRack');
                               }}
                               onPointerDown={(e) => {
-                                if (e.button!==0 || (playlistTool !== 'draw' && playlistTool !== 'select')) return;
+                                if (e.button!==0) return;
+                                e.currentTarget.focus({preventScroll:true});
+                                if(e.shiftKey){e.stopPropagation();setSelectedIds(ids=>{const next=new Set(ids);if(!next.delete(clip.id))next.add(clip.id);return next;});return;}
+                                if(!selectedIds.has(clip.id))setSelectedIds(new Set([clip.id]));
+                                if(slideTool&&clip.type==='audio'){
+                                  e.stopPropagation();
+                                  if(!clip.waveformSourceSeconds||clip.waveformSourceSeconds<=sourceSeconds(clip,bpm)+1e-8){setShortcutMessage('Trim this audio clip first to make room for sliding.');return;}
+                                  const state=useDawStore.getState();if(state.tempoGesture)return;
+                                  e.currentTarget.setPointerCapture(e.pointerId);
+                                  slideDrag.current={clip,pointer:e.pointerId,x:e.clientX,bpm,changed:false};state.beginTempoGesture();return;
+                                }
+                                if (stretchTool || slideTool || (playlistTool !== 'draw' && playlistTool !== 'select')) return;
                                 e.stopPropagation();
                                 setDraggingClip({
                                   clipId: clip.id,
@@ -718,6 +845,23 @@ export const PlaylistView: React.FC = () => {
                                   origTrackId: clip.trackId,
                                 });
                               }}
+                              onPointerMove={e=>{
+                                const g=slideDrag.current;if(!g||g.pointer!==e.pointerId||g.clip.id!==clip.id)return;
+                                e.stopPropagation();
+                                const bars=Math.round((e.clientX-g.x)/barWidth*16)/16;
+                                const next=slidePlaylistAudio(g.clip,g.bpm,bars);
+                                if(next===clip||(next===g.clip&&!g.changed))return;
+                                g.changed=true;useDawStore.setState(s=>({playlistClips:s.playlistClips.map(c=>c.id===next.id?next:c)}));
+                              }}
+                              onPointerUp={e=>{
+                                const g=slideDrag.current;if(!g||g.pointer!==e.pointerId)return;
+                                e.stopPropagation();slideDrag.current=null;useDawStore.getState().endTempoGesture();
+                              }}
+                              onLostPointerCapture={e=>{
+                                const g=slideDrag.current;if(!g||g.pointer!==e.pointerId)return;slideDrag.current=null;
+                                if(g.changed)useDawStore.setState(s=>({playlistClips:s.playlistClips.map(c=>c.id===g.clip.id?g.clip:c)}));
+                                useDawStore.getState().cancelTempoGesture();
+                              }}
                               style={{
                                 left,
                                 width,
@@ -727,7 +871,7 @@ export const PlaylistView: React.FC = () => {
                                 borderColor: clip.muted ? 'rgba(148,163,184,0.3)' : `${clip.color}cc`,
                                 boxShadow: clip.muted ? 'none' : `inset 0 0 12px ${clip.color}30`,
                               }}
-                              className={`absolute rounded-[4px] border overflow-hidden cursor-grab active:cursor-grabbing select-none ${
+                              className={`absolute rounded-[4px] border overflow-hidden cursor-grab active:cursor-grabbing select-none ${selectedIds.has(clip.id)?'z-10 ring-1 ring-cyan-100':''} ${
                                 (track.muted || clip.muted || !lowLightClipInSource(clip,lowLightSource)) ? 'opacity-40 grayscale' : ''
                               }`}
                             >
@@ -735,13 +879,13 @@ export const PlaylistView: React.FC = () => {
                                 className="h-[11px] px-1 flex items-center text-[7.5px] font-bold tracking-wide text-white truncate"
                                 style={{ backgroundColor: `${clip.color}66` }}
                               >
-                                <span className="truncate">{clip.name}</span>
-                                {clip.type==='audio'&&<button type="button" className="ml-auto pl-1 shrink-0 focus-visible:outline"
+                                {clip.type==='audio'&&<button type="button" className="inline-flex items-center gap-0.5 pr-1 shrink-0 focus-visible:outline"
                                   aria-label={`Tempo options for ${clip.name}`} title="Audio sync mode" data-stretch-mode={mode}
                                   onPointerDown={e=>e.stopPropagation()}
                                   onClick={e=>{e.stopPropagation();const r=e.currentTarget.getBoundingClientRect();showMenu(r.left,r.bottom);}}>
-                                  {mode==='none'?'Free':mode==='resample'?'Resample':mode==='slice'?'Slices':'Stretch'}
+                                  <AudioWaveform size={9} aria-hidden="true"/>{mode==='none'?'Free':mode==='resample'?'Resample':mode==='slice'?'Slices':'Stretch'}
                                 </button>}
+                                <span className="truncate">{clip.name}</span>
                               </div>
                               {/* Clip Content: Waveform or Pattern bars */}
                               <div className="h-[18px] px-0.5 flex items-center gap-[1px] overflow-hidden">
@@ -764,21 +908,52 @@ export const PlaylistView: React.FC = () => {
                                   </div>
                                 )}
                               </div>
-                              {/* Right Resize Handle */}
-                              <div
-                                onPointerDown={(e) => {
-                                  e.stopPropagation();
-                                  setDraggingClip({
-                                    clipId: clip.id,
-                                    mode: 'resize',
-                                    startX: e.clientX,
-                                    origBar: clip.startBar,
-                                    origLen: clipBars,
-                                    origTrackId: clip.trackId,
-                                  });
+                              {stretchTool&&clip.type==='audio'&&<span className="pointer-events-none absolute bottom-0 right-3 rounded-sm bg-slate-950/85 px-1 text-[8px] tabular-nums text-teal-200">
+                                {Number((clipBars*4).toFixed(2))} beats
+                              </span>}
+                              {/* Pointer capture keeps dragging alive over adjacent clips. */}
+                              {(!slideTool&&(!stretchTool || clip.type==='audio'))&&<div
+                                title={stretchTool?'Drag to stretch · Alt+right click to reset':'Resize clip'}
+                                onContextMenu={e=>{
+                                  if(clip.type!=='audio'||!e.altKey)return;
+                                  e.preventDefault();e.stopPropagation();useDawStore.getState().resetClipStretch(clip.id);
                                 }}
-                                className="absolute right-0 top-0 bottom-0 w-1.5 cursor-ew-resize hover:bg-white/40"
-                              />
+                                onClick={e=>e.stopPropagation()}
+                                onPointerDown={(e) => {
+                                  if(e.button!==0)return;
+                                  e.stopPropagation();
+                                  if(stretchTool){
+                                    const state=useDawStore.getState();
+                                    if(state.tempoGesture)return;
+                                    e.currentTarget.setPointerCapture(e.pointerId);
+                                    stretchDrag.current={id:clip.id,pointer:e.pointerId,x:e.clientX,length:clipBars,changed:false};
+                                    state.beginTempoGesture();return;
+                                  }
+                                  setDraggingClip({clipId:clip.id,mode:'resize',startX:e.clientX,origBar:clip.startBar,origLen:clipBars,origTrackId:clip.trackId});
+                                }}
+                                onPointerMove={e=>{
+                                  const g=stretchDrag.current;
+                                  if(!g||g.id!==clip.id||g.pointer!==e.pointerId)return;
+                                  e.stopPropagation();
+                                  const next=stretchClipBars(g.length,e.clientX-g.x,barWidth,clip.startBar,e.altKey);
+                                  if(!g.changed&&Math.abs(next-g.length)<1e-8)return;
+                                  g.changed=true;useDawStore.getState().stretchClip(g.id,next);
+                                }}
+                                onPointerUp={e=>{
+                                  const g=stretchDrag.current;
+                                  if(!g||g.pointer!==e.pointerId)return;
+                                  e.stopPropagation();stretchDrag.current=null;
+                                  const state=useDawStore.getState();
+                                  const current=state.playlistClips.find(c=>c.id===g.id);
+                                  if(!current||Math.abs(visualAudioLength(current,map,globalStretch)-g.length)<1e-8)state.cancelTempoGesture();
+                                  else state.endTempoGesture();
+                                }}
+                                onLostPointerCapture={e=>{
+                                  if(stretchDrag.current?.pointer!==e.pointerId)return;
+                                  stretchDrag.current=null;useDawStore.getState().cancelTempoGesture();
+                                }}
+                                className={`absolute inset-y-0 right-0 cursor-ew-resize hover:bg-white/40 ${stretchTool?'w-2.5 touch-none border-l border-teal-200/80 bg-teal-300/25':'w-1.5'}`}
+                              />}
                             </div>
                           );
                         })}
@@ -829,6 +1004,7 @@ export const PlaylistView: React.FC = () => {
             if(clipBpm.trim()&&clampBpm(clipBpm)===undefined)return;
             useDawStore.getState().fitClipTempo(chosenAudio.id,clampBpm(clipBpm));setStretchMenu(null);
           }}>Fit to tempo</button>
+          {chosenAudio.stretchReset&&<button type="button" className="block rounded px-2 py-1 text-left hover:bg-teal-900" onClick={()=>{useDawStore.getState().resetClipStretch(chosenAudio.id);setStretchMenu(null);}}>Reset stretch</button>}
           {([['none','Free · fixed duration'],['resample','Resample · pitch follows'],['stretch','Stretch · preserve pitch'],['slice','Slice Stretch']] as const).map(([m,label])=>
             <button type="button" key={m} className="block rounded px-2 py-1 text-left hover:bg-teal-900 focus-visible:outline"
               aria-pressed={(chosenAudio.stretchMode??'none')===m}

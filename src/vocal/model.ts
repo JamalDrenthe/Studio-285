@@ -173,7 +173,7 @@ export type Clip = {
   fadeOut: number;
   trim: number;
   muted: boolean;
-  productionTiming?:{mode:StretchMode; sourceBpm:number;lengthBars:number};
+  productionTiming?:{mode:StretchMode; sourceBpm:number;lengthBars:number;reset?:{lengthBars:number;mode:StretchMode;sourceBpm?:number}};
 };
 export type Session = {
   id:string; name:string; bpm:number; tracks:Track[]; clips:Clip[]; midiOverlays?:MidiOverlay[]; midiGridBpm?:number; productionTempo?:Omit<TempoProject,'bpm'>;

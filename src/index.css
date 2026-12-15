@@ -174,3 +174,6 @@ body,
   .jd-playlist-send { transition: none; }
   .jd-playlist-send:active { transform: none; }
 }
+
+[data-studio-production][data-timeline-layout="focus"] aside[aria-label="Panel Picker"] { display: none; }
+[data-studio-production]:focus { outline: none; }

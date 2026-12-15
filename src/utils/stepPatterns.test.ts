@@ -42,3 +42,10 @@ test('copying a pattern isolates editable rack steps, velocity and pitch', () =>
   assert.notEqual(clone[0].velocities[0], row.velocities[0]);
   assert.notEqual(clone[0].pitches[0], row.pitches[0]);
 });
+
+test('Rack row solo in a saved pattern does not change independent row mutes',()=>{
+  const rows=[row,{...row,id:'other',solo:true},{...row,id:'muted-solo',solo:true,muted:true}];
+  const result=getPatternHits(32,[clip],INITIAL_PLAYLIST_TRACKS,[{...pattern,rows}]);
+  assert.deepEqual(result.map(h=>h.row.id),['other']);
+  assert.equal(rows[0].muted,row.muted);
+});
