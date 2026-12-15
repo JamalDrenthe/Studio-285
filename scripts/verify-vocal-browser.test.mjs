@@ -191,7 +191,7 @@ test('Vocal session · ' + target, { timeout: 90000 }, async () => {
     await page.locator('.v-label').first().getByText('M', { exact: true }).click();
     assert.equal(peak(await exportWav()), 0);
     if (target === 'chromium') {
-      await page.locator('.v-label').nth(1).click();
+      await btn('Select Double').click();
       await btn('Studio menu').click();
       await btn('Instellingen').click();
       await btn('Mic check').click();
