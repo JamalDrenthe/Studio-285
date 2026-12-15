@@ -2,8 +2,140 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function own(uid) {
-      return request.auth != null && request.auth.uid == uid
-        && request.auth.token.firebase.sign_in_provider == 'google.com';
+      return request.auth != null && request.auth.uid == uid &&
+        (request.auth.token.firebase.sign_in_provider == 'google.com' ||
+          (request.auth.token.firebase.sign_in_provider in ['password','custom'] &&
+           request.auth.token.email.matches('^[a-z0-9._-]{3,24}@users[.]studio285[.]app$') &&
+           get(/databases/$(database)/documents/usernames/$(request.auth.token.email.split('@')[0])).data.uid == uid));
+    }
+    function usernameOwner(name) {
+      return request.auth != null && isValidUsername(name) &&
+        request.auth.token.firebase.sign_in_provider in ['password','custom'] &&
+        request.auth.token.email == name + '@users.studio285.app';
+    }
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidUsername(username) {
+      return username is string &&
+        username.matches('^[a-z0-9._-]{3,24}$') && !username.matches('^__.*__$') &&
+        !username.matches('^[.].*|.*[.]$|.*[.][.].*');
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() >= 3 &&
+        email.size() <= 254 &&
+        email.matches('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$');
+    }
+
+    function isValidOptionalString(data, field, minLen, maxLen) {
+      return !(field in data) ||
+        (data[field] is string &&
+         data[field].size() >= minLen &&
+         data[field].size() <= maxLen);
+    }
+
+    function isValidOptionalEnum(data, field, allowedValues) {
+      return !(field in data) ||
+        (data[field] is string && data[field] in allowedValues);
+    }
+
+    function isValidUsernameDoc(data) {
+      return hasOnlyAllowedFields(['uid', 'createdAt']) &&
+        hasRequiredFields(['uid', 'createdAt']) &&
+        data.uid is string &&
+        data.uid == request.auth.uid &&
+        data.createdAt == request.time;
+    }
+
+    function isValidAccountProfile(data) {
+      return hasOnlyAllowedFields([
+          'username',
+          'firstName',
+          'lastName',
+          'artistName',
+          'email',
+          'phone',
+          'plan',
+          'billingType',
+          'country',
+          'company',
+          'vat',
+          'role',
+          'genre',
+          'focus',
+          'goal',
+          'experience',
+          'notes',
+          'updatesOptIn',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        hasRequiredFields([
+          'username',
+          'firstName',
+          'lastName',
+          'email',
+          'plan',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidUsername(data.username) &&
+        data.firstName is string && data.firstName.size() >= 1 && data.firstName.size() <= 80 &&
+        data.lastName is string && data.lastName.size() >= 1 && data.lastName.size() <= 80 &&
+        isValidOptionalString(data, 'artistName', 0, 80) &&
+        isValidEmail(data.email) &&
+        isValidOptionalString(data, 'phone', 0, 40) &&
+        data.plan is string && data.plan in ['starter', 'pro', 'studio'] &&
+        isValidOptionalEnum(data, 'billingType', ['personal', 'business']) &&
+        isValidOptionalString(data, 'country', 0, 40) &&
+        isValidOptionalString(data, 'company', 0, 120) &&
+        isValidOptionalString(data, 'vat', 0, 40) &&
+        isValidOptionalEnum(data, 'role', ['vocalist', 'producer', 'songwriter', 'studio']) &&
+        isValidOptionalString(data, 'genre', 0, 60) &&
+        (!('focus' in data) ||
+          (data.focus is list &&
+           data.focus.size() <= 10 &&
+           data.focus.hasOnly(['vocal', 'production', 'hooks', 'releases']))) &&
+        isValidOptionalString(data, 'goal', 0, 80) &&
+        isValidOptionalString(data, 'experience', 0, 60) &&
+        isValidOptionalString(data, 'notes', 0, 1000) &&
+        (!('updatesOptIn' in data) || data.updatesOptIn is bool) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+
+    // Registration writes both documents in one batch. Never expose profile fields here.
+    match /usernames/{username} {
+      allow get: if isValidUsername(username);
+      allow list, update: if false;
+      allow create: if usernameOwner(username) && isValidUsernameDoc(request.resource.data)
+        && getAfter(/databases/$(database)/documents/studioUsers/$(request.auth.uid)/profile/account).data.username == username;
+      allow delete: if usernameOwner(username) && resource.data.uid == request.auth.uid &&
+        !existsAfter(/databases/$(database)/documents/studioUsers/$(request.auth.uid)/profile/account);
+    }
+    match /studioUsers/{uid}/profile/account {
+      allow get: if request.auth != null && request.auth.uid == uid;
+      allow list: if false;
+      allow create: if usernameOwner(request.resource.data.username) && request.auth.uid == uid
+        && isValidAccountProfile(request.resource.data)
+        && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time
+        && getAfter(/databases/$(database)/documents/usernames/$(request.resource.data.username)).data.uid == uid;
+      allow update: if own(uid) && isValidAccountProfile(request.resource.data)
+        && areImmutableFieldsUnchanged(['username','createdAt']) && request.resource.data.updatedAt == request.time;
+      allow delete: if request.auth != null && request.auth.uid == uid &&
+        !existsAfter(/databases/$(database)/documents/usernames/$(resource.data.username));
     }
     function bounded(n, lo, hi) {
       return n is number && n >= lo && n <= hi;

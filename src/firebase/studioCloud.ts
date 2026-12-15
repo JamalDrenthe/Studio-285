@@ -1,5 +1,5 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
+import { browserLocalPersistence, browserSessionPersistence, setPersistence, signInWithCustomToken, getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import { addDoc, collection, deleteDoc, doc, getDocs, getFirestore, limit, orderBy, query, serverTimestamp, where } from 'firebase/firestore/lite';
 import { isPresetValues, type PresetKind, type PresetValues } from './mixPreset';
 
@@ -13,6 +13,24 @@ const app = initializeApp({
 const auth = getAuth(app);
 const db = getFirestore(app);
 const presets = (uid: string) => collection(db,'studioUsers',uid,'mixPresets');
+
+export async function acceptHandoff(code: string) {
+  if (location.origin !== 'https://studio.jamaldrenthe.com' || !/^[a-f0-9]{64}$/.test(code)) throw Error('Invalid handoff');
+  const response = await fetch('/api/studio/handoff', {
+    method:'POST', credentials:'same-origin', headers:{'X-Studio-Handoff':code},
+    redirect:'error', cache:'no-store', signal:AbortSignal.timeout(10000),
+  });
+  if (!response.ok) throw Error('Handoff unavailable');
+  const {customToken,remember} = await response.json() as {customToken?:string; remember?:boolean};
+  if (!customToken || typeof customToken !== 'string' || typeof remember !== 'boolean') throw Error('Invalid exchange');
+  await auth.authStateReady();
+  await setPersistence(auth,remember ? browserLocalPersistence : browserSessionPersistence);
+  const {user} = await signInWithCustomToken(auth,customToken);
+  if (!user.email?.endsWith('@users.studio285.app')) {
+    await signOut(auth);
+    throw Error('Unexpected account');
+  }
+}
 
 export const watchStudioUser = (cb: (user: {uid:string; email:string|null}|null)=>void) => onAuthStateChanged(auth,cb);
 export const signInStudio = () => signInWithPopup(auth, new GoogleAuthProvider());

@@ -31,12 +31,14 @@ function AccountDetails({ account, cloud, signOut, busy }: { account: StudioAcco
     return () => controller.abort();
   }, [account.uid, cloud, check]);
 
+  const handle = account.email?.endsWith('@users.studio285.app') ? account.email.split('@')[0] : null;
+  const username = account.displayName === handle ? account.displayName : handle;
   const presetStatus = presetCount !== null ? 'Verbonden' : presetsUnavailable ? 'Niet bereikbaar' : 'Wordt gecontroleerd';
   return <>
     <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/5 p-3">
       <div className="min-w-0">
-        <p className="font-semibold">{account.displayName || 'Studio account'}</p>
-        <p className="break-all text-slate-300">{account.email}</p>
+        <p className="font-semibold">{username ? '@' + username : account.displayName || 'Studio account'}</p>
+        <p className="break-all text-slate-300">{username ? 'Studio 285' : account.email}</p>
       </div>
       <button type="button" className={button} disabled={busy} onClick={signOut}>Uitloggen</button>
     </div>
@@ -113,6 +115,7 @@ export function StudioAccountCenter({ compact = false }: { compact?: boolean } =
       {visible && account === undefined && !message && <p role="status">Aanmelding controleren…</p>}
       {visible && account === null && <div className="space-y-3">
         <p className="text-slate-300">Log in om je privépresets op te halen. Zonder account kun je lokaal blijven werken.</p>
+        <a className={button} href="https://studio285.jamaldrenthe.com/inloggen.html">Inloggen met gebruikersnaam</a>
         <button type="button" disabled={!cloud || busy} className={button} onClick={() => void authenticate(true)}><LogIn size={16}/> Inloggen met Google</button>
       </div>}
       {visible && account && cloud && <AccountDetails key={account.uid} account={account} cloud={cloud} signOut={() => void authenticate(false)} busy={busy}/>}
