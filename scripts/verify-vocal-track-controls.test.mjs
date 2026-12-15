@@ -45,6 +45,13 @@ test('Vocal track headers operate the mixer, arm the correct take, and route inp
       const lane = await page.locator('.v-track').nth(1).locator('.v-lane').boundingBox();
       assert.ok(bounds && fader && lane && fader.width >= 24 && bounds.x + bounds.width < width);
       assert.ok(Math.abs(bounds.x + bounds.width - lane.x) < 2);
+
+      const name = await header.locator('.v-track-select b').boundingBox();
+      const switches = header.locator('.v-track-switches button');
+      assert.deepEqual(await switches.allTextContents(), ['M','S','I','R']);
+      const positions = await Promise.all((await switches.all()).map(button => button.boundingBox()));
+      assert.ok(name && positions.every((box,i) => box && box.y >= name.y + name.height && (!i || box.x >= positions[i-1].x + positions[i-1].width)));
+      assert.ok(Math.abs(name.x - positions[0].x) < 3);
     }
     await page.setViewportSize({width:390,height:844});
     assert.equal(await button('Mute Double').getAttribute('aria-pressed'),'false');
