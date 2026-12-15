@@ -123,6 +123,9 @@ export default function Studio({ produce }: { produce: () => void }) {
   const midiRecovery = useRef<{uid:string; id:string; name:string; docs:ReturnType<typeof readMidiRecovery>} | null>(null);
   const currentOwner = useRef('');
   const appliedMidiRecoveries = useRef(new Set<string>());
+  const [midiSwitch, setMidiSwitch] = useState<'pending' | 'unavailable' | null>(null);
+  const midiSwitchDecision = useRef<((decision: 'without' | 'cancel') => void) | null>(null);
+  useEffect(() => () => midiSwitchDecision.current?.('cancel'), []);
   const requestMidiRecovery = (next:Session) => {
     const owner = currentOwner.current;
     const existing = midiRecovery.current;
@@ -637,15 +640,34 @@ export default function Studio({ produce }: { produce: () => void }) {
     let next = current.current;
     const owner=currentOwner.current;
     if(shouldRecoverMidi(next)) {
+      let choose: ((decision: 'without' | 'cancel') => void) | undefined;
+      const decision = new Promise<'without' | 'cancel'>(resolve => { choose = resolve; midiSwitchDecision.current = resolve; });
+      setMidiSwitch('pending');
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
-        const docs=await Promise.race([requestMidiRecovery(next),new Promise<[]>(resolve=>{timer=setTimeout(()=>resolve([]),2200);})]);
-        if(owner===currentOwner.current&&current.current===next&&shouldRecoverMidi(next)) {
-          const recovered=recoverMidiMetadata(next,docs);
-          if(recovered) { next=recovered; appliedMidiRecoveries.current.add(next.id); change(next); message('MIDI recovered from private backup.'); }
+        timer = setTimeout(() => setMidiSwitch('unavailable'), 12000);
+        const result = await Promise.race([
+          requestMidiRecovery(next).catch(() => {
+            if (midiSwitchDecision.current === choose) setMidiSwitch('unavailable');
+            return decision;
+          }),
+          decision,
+        ]);
+        if (result === 'cancel') return;
+        if (Array.isArray(result) && owner === currentOwner.current && current.current === next && shouldRecoverMidi(next)) {
+          const recovered = recoverMidiMetadata(next,result);
+          if (recovered) {
+            next = recovered;
+            appliedMidiRecoveries.current.add(next.id);
+            change(next);
+            message('MIDI recovered from private backup.');
+          }
         }
-      } catch { /* Production remains available offline. */ }
-      finally { if(timer!==undefined) clearTimeout(timer); }
+      } finally {
+        if (timer !== undefined) clearTimeout(timer);
+        midiSwitchDecision.current = null;
+        setMidiSwitch(null);
+      }
     }
     next=current.current;
     await save(next);
@@ -702,6 +724,13 @@ export default function Studio({ produce }: { produce: () => void }) {
           Export WAV
         </button>
       </header>
+      {midiSwitch && <div className="v-midi-switch">
+        <span role="status">{midiSwitch === 'pending' ? 'Looking for MIDI in your private backup…' : 'MIDI is not available yet. Your WAV clips are ready.'}</span>
+        <div>
+          <button type="button" onClick={() => midiSwitchDecision.current?.('cancel')}>Stay in Vocal Studio</button>
+          <button type="button" onClick={() => midiSwitchDecision.current?.('without')}>Open Production without MIDI</button>
+        </div>
+      </div>}
       <div className="v-transport">
         <div className="v-row">
           <button disabled={locked} title="Return to start" onClick={() => void stop(true)}>
