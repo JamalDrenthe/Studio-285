@@ -58,10 +58,14 @@ test('Studio transport supports direct BPM, drag undo, accessible automation and
     const metronome = page.getByRole('button', { name: 'Metronome', exact: true });
     await metronome.press('Space');
     assert.equal(await metronome.getAttribute('aria-pressed'), 'true');
+    const signature = page.getByRole('button', { name: 'Time signature', exact: true });
+    await signature.click();
     await page.getByLabel('Beats per measure', { exact: true }).selectOption('7');
     await page.getByLabel('Beat unit', { exact: true }).selectOption('8');
     assert.equal(await page.getByLabel('Beats per measure', { exact: true }).inputValue(), '7');
     assert.equal(await page.getByLabel('Beat unit', { exact: true }).inputValue(), '8');
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
+    assert.equal((await signature.innerText()).trim(), '7/8');
     await bpm.press('Shift+F10');
     await page.getByRole('menuitem', { name: 'Create automation clip' }).click();
     const state = await page.evaluate(async () => (await import('/src/store/useDawStore.ts')).useDawStore.getState().tempoAutomation);

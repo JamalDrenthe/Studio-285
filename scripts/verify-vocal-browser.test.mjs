@@ -247,7 +247,7 @@ test('Vocal session · ' + target, { timeout: 90000 }, async () => {
       assert.ok(peak(await download(btn('Export WAV'))) > 0);
     }
     await btn('Production').click();
-    await page.getByText('← Vocal Studio', { exact: true }).click();
+    await page.getByRole('button', { name: 'Vocal Studio', exact: true }).click();
     await clips.first().waitFor();
     if (target === 'chromium') {
       // Simulate a full audio store while smaller metadata writes can still succeed.

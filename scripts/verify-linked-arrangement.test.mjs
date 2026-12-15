@@ -84,7 +84,7 @@ test('Eleven linked audio tracks survive Production to Vocal Studio and back', {
     await button('Stop playback').click();
     await button('Increase BPM').click();
     await button('Mute Stem 1').click();
-    await button('← Vocal Studio').click();
+    await button('Vocal Studio').click();
     await page.waitForFunction(()=>document.querySelectorAll('.v-clip').length===11);
     const bpm = page.getByRole('spinbutton',{name:'BPM',exact:true});
     assert.equal(await bpm.inputValue(),'129');

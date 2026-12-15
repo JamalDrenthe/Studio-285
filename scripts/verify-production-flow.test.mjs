@@ -38,14 +38,14 @@ test('Channel Rack → pattern → Playlist → chord → vocal backing track', 
     await page.getByLabel('Pattern name').fill('Pulse');
     await btn('Save pattern').click();
     const mode = btn('Toggle Pattern or Song mode');
-    if ((await mode.innerText()).trim() === 'SONG') await mode.click();
+    if ((await mode.innerText()).trim().toUpperCase() === 'SONG') await mode.click();
     for (const name of ['PAT', 'SONG']) {
       if (name === 'SONG') {
         await tab(/Playlist/).click();
         await btn('Place pattern Pulse at playhead').click();
         await mode.click();
       }
-      assert.equal((await mode.innerText()).trim(), name);
+      assert.equal((await mode.innerText()).trim().toUpperCase(), name);
       await btn('Play arrangement').click();
       await page.evaluate(async () => {
         const store = (await import('/src/store/useDawStore.ts')).useDawStore;
@@ -76,7 +76,7 @@ test('Channel Rack → pattern → Playlist → chord → vocal backing track', 
       };
     });
     assert.ok(result.notes >= 3 && result.pattern && result.hit && result.swing === 100);
-    await btn('← Vocal Studio').click();
+    await btn('Vocal Studio').click();
     await btn('Midnight Session').click();
     await btn('Import Production playlist mix').click();
     await page.locator('.v-track').nth(4).locator('.v-clip canvas').waitFor();
