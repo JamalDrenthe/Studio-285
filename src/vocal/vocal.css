@@ -1133,3 +1133,221 @@
 }
 .v-midi-switch button:hover { background: #1d4352; }
 .v-midi-switch button:focus-visible { outline: 2px solid #7ae3ef; }
+
+/* Vocal Studio chrome: glass hardware rows, without styling Production. */
+.v-studio {
+  --v-chrome-border: #8ca4c33b;
+  --v-chrome-ink: #edf5ff;
+  --v-chrome-muted: #a7b7cb;
+  --v-chrome-mint: #63efcf;
+}
+.v-studio .v-head,
+.v-studio .v-transport {
+  display: flex;
+  padding: 11px 20px;
+  min-width: 0;
+  gap: 12px;
+  background: linear-gradient(104deg,#1d2b3c,#152030 58%,#101722);
+  border-bottom: 1px solid var(--v-chrome-border);
+  box-shadow: inset 0 1px #cddfff14, 0 8px 20px #0004;
+}
+.v-studio .v-head { position: relative; z-index: 20; }
+.v-studio .v-head > *,
+.v-studio .v-transport > * { min-width: 0; }
+.v-studio .v-head .v-brand {
+  flex: none;
+  color: #f5f8ff;
+  margin: 0 8px 0 0;
+  gap: 9px;
+  font-size: clamp(16px,1.3vw,23px);
+  font-weight: 780;
+  letter-spacing: .085em;
+  white-space: nowrap;
+}
+.v-brand strong { color: var(--v-chrome-mint); }
+.v-brand .jd-brand-mark img { height: 34px; }
+.v-studio .v-head .v-project {
+  flex: 0 1 270px;
+  margin: 0;
+  justify-content: flex-start;
+  min-height: 46px;
+  padding: 0 12px;
+  gap: 9px;
+  border: 1px solid #9db5d259;
+  border-radius: 12px;
+  background: linear-gradient(153deg,#94aace12,#111b29ad);
+  color: var(--v-chrome-ink);
+  text-align: left;
+  box-shadow: inset 0 1px #dceaff12;
+}
+.v-head .v-project > svg { flex: none; color: var(--v-chrome-muted); }
+.v-head .v-project > span { flex: 1; min-width: 0; max-width: none; font-size: 15px; }
+.v-history { display: flex; align-items: center; gap: 4px; flex: none; }
+.v-studio .v-history button,
+.v-studio .v-menu-toggle { width: 44px; height: 44px; padding: 0; color: var(--v-chrome-muted); border-radius: 11px; }
+.v-studio .v-menu-toggle[aria-expanded='true'] {
+  color: #b0fbe9;
+  border-color: #69e6ccaa;
+  background: #32766a42;
+  box-shadow: 0 0 0 3px #65e9c628;
+}
+.v-studio .v-production-link {
+  margin-left: auto;
+  min-height: 44px;
+  padding: 0 7px;
+  flex: none;
+  color: var(--v-chrome-ink);
+  font-size: 14px;
+}
+.v-production-link > svg { color: var(--v-chrome-muted); }
+.v-chrome-menu { position: relative; flex: none; }
+.v-menu-panel {
+  position: absolute;
+  z-index: 1;
+  top: calc(100% + 6px);
+  left: 0;
+  width: min(250px,calc(100vw - 22px));
+  padding: 6px;
+  color: #eff5ff;
+  background: linear-gradient(150deg,#1b2939fa,#101924fa 62%,#111b29fc);
+  border: 1px solid #809ab34d;
+  border-radius: 13px;
+  box-shadow: inset 0 1px #c4ddff21, 0 14px 34px #010711b8;
+  backdrop-filter: blur(20px);
+}
+.v-menu-panel[hidden], .v-menu-options[hidden] { display: none; }
+.v-studio .v-menu-panel > button,
+.v-studio .v-menu-options > button {
+  width: 100%;
+  min-height: 44px;
+  justify-content: flex-start;
+  padding: 8px 10px;
+  gap: 11px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 650;
+}
+.v-menu-panel > button:first-child { background: #7eb3e01a; }
+.v-menu-panel :is(button,.v-device) > svg { color: var(--v-chrome-muted); }
+.v-studio .v-menu-panel .v-menu-settings { border-top: 1px solid #809ab331; border-radius: 0 0 7px 7px; }
+.v-menu-settings svg:last-child { margin-left: auto; }
+.v-menu-panel .v-device {
+  width: auto;
+  max-width: none;
+  min-height: 44px;
+  margin: 0;
+  padding: 6px 10px;
+  align-content: center;
+  grid-template-columns: 17px minmax(0,1fr);
+  column-gap: 11px;
+}
+.v-menu-panel .v-device select { min-height: 26px; font-size: 14px; font-weight: 650; }
+.v-menu-options { padding-top: 3px; }
+
+.v-studio .v-transport { gap: 14px; background: linear-gradient(114deg,#243248,#182334 62%,#111a29); }
+.v-studio .v-transport .v-row { flex: none; gap: 6px; }
+.v-studio .v-transport button {
+  min-height: 44px;
+  padding: 0 11px;
+  border-radius: 12px;
+  background: linear-gradient(151deg,#99b0c926,#303e5288 42%,#1d293add);
+  color: #e4edfa;
+  border: 1px solid #aebed34f;
+  box-shadow: inset 0 1px #e2eeff29, 0 3px 8px #03091065;
+}
+.v-studio .v-transport .v-row > button { width: 46px; padding: 0; }
+.v-studio .v-transport .v-row > button > svg { width: 19px; height: 19px; }
+.v-studio .v-transport .v-play {
+  color: #75ffda;
+  border-color: #56dfc083;
+  background: linear-gradient(148deg,#327e729e,#153e3dce);
+  box-shadow: inset 0 1px #b1ffed52,0 0 13px #57d8ba36;
+}
+.v-studio .v-transport .v-rec {
+  color: #ff607f;
+  border-color: #fb739087;
+  background: linear-gradient(148deg,#92455f99,#502337ee);
+  box-shadow: inset 0 1px #ffc0cf4a,0 0 13px #fa5c7d27;
+}
+.v-studio .v-transport .v-rec[aria-pressed='true'] { background: #a82f4f; color: white; }
+.v-studio .v-time {
+  position: relative;
+  min-height: 44px;
+  flex: 0 1 168px;
+  justify-content: center;
+  padding: 0 12px;
+  border-radius: 12px;
+  background: radial-gradient(ellipse at 38% 30%,#10373594,#050b15 79%);
+  border: 1px solid #93aec14f;
+  box-shadow: inset 0 2px 6px #0009;
+  color: var(--v-chrome-mint);
+  font: 650 clamp(20px,2vw,27px)/1 ui-monospace,SFMono-Regular,Consolas,monospace;
+  letter-spacing: .035em;
+  text-shadow: 0 0 13px #3ad5bd59;
+}
+.v-studio .v-time small { display: block; position: absolute; bottom: 3px; right: 7px; font: 700 7px/1 system-ui; color: #cbe8ff; }
+.v-studio .v-bpm, .v-transport-views, .v-tempo-stepper { display: flex; align-items: center; gap: 6px; }
+.v-studio .v-bpm { flex: none; font-size: 11px; color: #aab9ce; }
+.v-tempo-stepper { gap: 4px; }
+.v-studio .v-tempo-stepper > button { width: 39px; min-height: 40px; padding: 0; border-radius: 9px; }
+.v-studio .v-tempo-stepper input[type='number'] {
+  width: 63px;
+  min-height: 42px;
+  margin: 0;
+  appearance: textfield;
+  padding: 0 3px;
+  text-align: center;
+  border: 1px solid #9ab4d42b;
+  border-radius: 9px;
+  background: #080e17;
+  font: 650 20px/1 ui-monospace,monospace !important;
+}
+.v-tempo-stepper input::-webkit-inner-spin-button,
+.v-tempo-stepper input::-webkit-outer-spin-button { appearance: none; margin: 0; }
+.v-transport-views { flex: none; }
+.v-transport-views button > svg { color: #a7b7cf; }
+.v-mixer-panel { display: contents; }
+.v-mixer-panel[hidden] { display: none; }
+.v-studio .v-transport-views button[aria-expanded='false'] { color: #b6c4d6; }
+.v-body :is(h3,.v-inspector):focus-visible { outline: 2px solid #a6e8f4; outline-offset: -2px; }
+
+@media (max-width: 960px) {
+  .v-studio .v-head,.v-studio .v-transport { padding-inline: 12px; gap: 8px; }
+  .v-studio .v-head .v-brand { margin: 0; }
+  .v-studio .v-head .v-project { flex-basis: 210px; }
+}
+@media (max-width: 640px) {
+  .v-studio .v-head {
+    display: grid;
+    grid-template-columns: 44px minmax(0,1fr) max-content;
+    padding: 7px 9px 9px;
+    gap: 5px 7px;
+  }
+  .v-studio .v-head .v-brand { font-size: clamp(13px,3.8vw,18px); gap: 5px; }
+  .v-brand .jd-brand-mark img { height: 26px; }
+  .v-studio .v-head .v-project { grid-row: 2; grid-column: 1 / 3; max-width: none; min-height: 44px; }
+  .v-head .v-project > span { font-size: 13px; }
+  .v-studio .v-history { grid-row: 2; grid-column: 3; justify-self: end; gap: 0; }
+  .v-studio .v-history button { width: 40px; }
+  .v-studio .v-production-link { grid-row: 1; grid-column: 3; font-size: 12px; gap: 4px; }
+  .v-studio .v-production-link svg { width: 16px; }
+  .v-studio .v-transport {
+    display: grid;
+    grid-template-columns: minmax(0,max-content) minmax(0,1fr);
+    gap: 7px;
+    padding: 8px 9px 10px;
+  }
+  .v-studio .v-transport .v-row { gap: 4px; }
+  .v-studio .v-transport .v-row > button { width: clamp(35px,10.6vw,45px); }
+  .v-studio .v-time { padding-inline: 4px; font-size: clamp(17px,5.5vw,25px); }
+  .v-studio .v-tempo-stepper > button { width: 36px; min-height: 44px; }
+  .v-studio .v-tempo-stepper input[type='number'] { width: 47px; font-size: 17px !important; }
+  .v-studio .v-bpm { gap: 4px; font-size: 9px; }
+  .v-studio .v-transport-views { gap: 4px; justify-content: flex-end; }
+  .v-studio .v-transport-views button { padding: 0 6px; gap: 3px; font-size: 11px; }
+  .v-studio .v-transport-views svg { width: 13px; }
+}
+@media (max-width: 345px) {
+  .v-studio .v-transport-views button > svg { display: none; }
+  .v-studio .v-head .v-brand { letter-spacing: .04em; }
+}
