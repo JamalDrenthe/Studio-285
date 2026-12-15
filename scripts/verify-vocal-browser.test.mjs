@@ -67,6 +67,10 @@ test('Vocal session · ' + target, { timeout: 90000 }, async () => {
       assert.equal(b.readUInt32LE(24), 48000);
       return b;
     };
+    const exportWav = async () => {
+      await btn('Studio menu').click();
+      return download(btn('Export WAV'));
+    };
     await page.locator('footer').getByText('Ready', { exact: true }).waitFor();
     await page.evaluate(() => {
       if (!globalThis.AudioContext) return;
@@ -140,9 +144,9 @@ test('Vocal session · ' + target, { timeout: 90000 }, async () => {
     await page.locator('.v-play').click();
     await page.locator('footer').getByText('Playback', { exact: true }).waitFor();
     await btn('Stop').click();
-    const wet = await download(btn('Export WAV'));
+    const wet = await exportWav();
     await btn('B · Mix').click();
-    const dry = await download(btn('Export WAV'));
+    const dry = await exportWav();
     const peak = (b, start = 0) => {
       let peak = 0;
       for (let i = 44 + start * 4; i < b.length; i += 2) peak = Math.max(peak, Math.abs(b.readInt16LE(i)));
@@ -168,7 +172,7 @@ test('Vocal session · ' + target, { timeout: 90000 }, async () => {
       await btn('Silence').click();
       assert.equal(await clips.count(), 3);
       assert.equal(await page.locator('.v-clip.muted').count(), 1);
-      const muted = await download(btn('Export WAV'));
+      const muted = await exportWav();
       const samples = (b, a, end) => b.subarray(44 + a * 4, 44 + end * 4);
       assert.equal(
         samples(muted, 30000, 64000).some((n) => n !== 0),
@@ -178,22 +182,25 @@ test('Vocal session · ' + target, { timeout: 90000 }, async () => {
       assert.ok(samples(muted, 78000, 94000).some((n) => n !== 0));
       await edit.click();
       await btn('Use this take').click();
-      assert.ok(samples(await download(btn('Export WAV')), 32000, 60000).some((n) => n !== 0));
+      assert.ok(samples(await exportWav(), 32000, 60000).some((n) => n !== 0));
       await btn('Undo').click();
       await btn('Undo').click();
-      assert.deepEqual(await download(btn('Export WAV')), dry);
+      assert.deepEqual(await exportWav(), dry);
       await btn('Live FX').click();
     }
     await page.locator('.v-label').first().getByText('M', { exact: true }).click();
-    assert.equal(peak(await download(btn('Export WAV'))), 0);
+    assert.equal(peak(await exportWav()), 0);
     if (target === 'chromium') {
       await page.locator('.v-label').nth(1).click();
+      await btn('Studio menu').click();
+      await btn('Instellingen').click();
       await btn('Mic check').click();
       await page
         .locator('footer')
         .getByText(/Mic check.*Peak/)
         .waitFor();
       await btn('End check').click();
+      await btn('Studio menu').press('Escape');
       await btn('Return to start').click();
       await btn('Record').click();
       await btn('Stop take').waitFor();
@@ -224,7 +231,7 @@ test('Vocal session · ' + target, { timeout: 90000 }, async () => {
       assert.ok(peak(await download(btn('Export solo stem'))) > 0);
       await page.reload();
       await clips.nth(1).waitFor();
-      assert.ok(peak(await download(btn('Export WAV'))) > 0);
+      assert.ok(peak(await exportWav()) > 0);
     }
     await btn('Midnight Session').click();
     const [backup] = await Promise.all([page.waitForEvent('download'), btn('Download session').click()]);
@@ -244,7 +251,7 @@ test('Vocal session · ' + target, { timeout: 90000 }, async () => {
         .getByText(/Auto Mix/)
         .waitFor();
       await btn('Undo').click();
-      assert.ok(peak(await download(btn('Export WAV'))) > 0);
+      assert.ok(peak(await exportWav()) > 0);
     }
     await btn('Production').click();
     await page.getByRole('button', { name: 'Vocal Studio', exact: true }).click();

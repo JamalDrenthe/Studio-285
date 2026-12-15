@@ -21,13 +21,13 @@ test('JD mark, sharing assets and Channel Rack keyboard action', { timeout: 6000
     await dark.waitFor({ state: 'visible' });
     await dark.evaluate(image => image.decode());
     assert.equal(await dark.evaluate(image => image.naturalWidth), 256);
-    assert.equal(await dark.evaluate(image => image.getBoundingClientRect().height), 24);
+    assert.equal(await dark.evaluate(image => image.getBoundingClientRect().height), 26);
     assert.equal(await light.isVisible(), false);
     await page.evaluate(() => { document.documentElement.dataset.brandSurface = 'light'; });
     await light.waitFor({ state: 'visible' });
     await light.evaluate(image => image.decode());
     assert.equal(await light.evaluate(image => image.naturalHeight), 162);
-    assert.equal(await light.evaluate(image => image.getBoundingClientRect().height), 24);
+    assert.equal(await light.evaluate(image => image.getBoundingClientRect().height), 26);
     assert.equal(await dark.isVisible(), false);
     await page.evaluate(() => { delete document.documentElement.dataset.brandSurface; });
 

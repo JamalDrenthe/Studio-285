@@ -15,6 +15,10 @@ import {
   Import,
   Layers,
   Mic2,
+  Menu,
+  Timer,
+  Minus,
+  Settings2,
   Music2,
   Pause,
   Play,
@@ -24,6 +28,7 @@ import {
   Scissors,
   SkipBack,
   SlidersHorizontal,
+  SlidersVertical,
   Square,
   Trash2,
   Undo2,
@@ -100,6 +105,20 @@ export default function Studio({ produce, initialCommand }: { produce: () => voi
     [zoom, setZoom] = useState(48),
     [input, device] = useState(''),
     [devices, inputs] = useState<MediaDeviceInfo[]>([]);
+  const [studioMenu, setStudioMenu] = useState(false);
+  const [studioSettings, setStudioSettings] = useState(false);
+  const chromeMenu = useRef<HTMLDivElement>(null);
+  const menuToggle = useRef<HTMLButtonElement>(null);
+  const [mixerVisible, setMixerVisible] = useState(true);
+  const masterInspector = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!studioMenu) return;
+    const dismiss = (event: PointerEvent) => {
+      if (!chromeMenu.current?.contains(event.target as Node)) setStudioMenu(false);
+    };
+    document.addEventListener('pointerdown', dismiss);
+    return () => document.removeEventListener('pointerdown', dismiss);
+  }, [studioMenu]);
   const [editing, showEditor] = useState(false);
   const [checking, check] = useState(false);
   const [monitor, listen] = useState(false),
@@ -702,59 +721,111 @@ export default function Studio({ produce, initialCommand }: { produce: () => voi
     }
     produce();
   };
+  function updateBpm(value: string | number) {
+    const next = current.current;
+    const bpm = clampBpm(value) ?? next.bpm;
+    if (bpm !== next.bpm) change({ ...next, midiGridBpm: next.midiOverlays?.length ? next.midiGridBpm ?? next.bpm : undefined, bpm });
+    return bpm;
+  }
   return (
     <div className="v-studio" style={tint(t.color)}>
-      <header className="v-head">
+      <header className="v-head" aria-label="Vocal Studio project">
+        <div className="v-chrome-menu" ref={chromeMenu} onKeyDown={(event) => {
+          if (studioMenu && event.key === 'Escape') {
+            event.stopPropagation();
+            setStudioMenu(false);
+            menuToggle.current?.focus();
+          }
+        }}>
+          <button className="v-menu-toggle" ref={menuToggle} type="button" aria-label="Studio menu"
+            aria-expanded={studioMenu} aria-controls="v-studio-menu" onClick={() => setStudioMenu(!studioMenu)}>
+            <Menu size={22} />
+          </button>
+          <div className="v-menu-panel" id="v-studio-menu" hidden={!studioMenu}>
+            <StudioAccountCenter />
+            <button type="button" aria-pressed={count} disabled={running} onClick={() => leadIn(!count)}>
+              <Timer size={18} /> Count-in
+            </button>
+            <div className="v-device">
+              <Mic2 size={17} />
+              <select
+                aria-label="Input device"
+                disabled={running || locked}
+                value={input}
+                onChange={(e) => device(e.target.value)}
+              >
+                <option value="">Default Mic</option>
+                {devices
+                  .filter((d) => d.deviceId)
+                  .map((d, i) => (
+                    <option key={d.deviceId} value={d.deviceId}>
+                      {d.label || 'Input ' + (i + 1)}
+                    </option>
+                  ))}
+              </select>
+              <Meter node={() => audio.input} />
+            </div>
+            <button disabled={running || locked || !p.clips.length} onClick={() => {
+              setStudioMenu(false);
+              void run(async () => {
+                download(await audio.export(p), p.name);
+                message('Mix exported · stereo WAV');
+              });
+            }}>
+              <Download size={18} /> Export WAV
+            </button>
+            <button className="v-menu-settings" type="button" aria-expanded={studioSettings} aria-controls="v-studio-settings"
+              onClick={() => setStudioSettings(!studioSettings)}>
+              <Settings2 size={18} /> Instellingen <ChevronDown size={14} />
+            </button>
+            <div className="v-menu-options" id="v-studio-settings" hidden={!studioSettings}>
+              <button
+                aria-pressed={checking}
+                title="Check input level for 8 seconds without recording"
+                disabled={running || (locked && !checking)}
+                onClick={() => (checking ? check(false) : void testMic())}
+              >
+                <Mic2 size={14} />
+                {checking ? 'End check' : 'Mic check'}
+              </button>
+              <button
+                aria-pressed={monitor}
+                disabled={running}
+                title="Use headphones to prevent feedback"
+                onClick={() => {
+                  listen(!monitor);
+                  message(
+                    monitor
+                      ? 'Monitoring off'
+                      : 'Live FX while recording · use headphones · Legacy renders on playback',
+                  );
+                }}
+              >
+                <Headphones size={16} />
+                {monitor ? 'Monitor on' : 'Monitor'}
+              </button>
+            </div>
+          </div>
+        </div>
         <div className="v-brand">
           <JdBrandMark />
-          STUDIO <strong>285</strong>
+          <span>STUDIO <strong>285</strong></span>
         </div>
-        <button className="v-project" disabled={running || locked} onClick={showFiles}>
-          <FolderOpen size={16} />
+        <button className="v-project" disabled={running || locked} onClick={showFiles} title={p.name}>
+          <FolderOpen size={20} />
           <span>{p.name}</span>
-          <ChevronDown size={12} />
+          <ChevronDown size={14} />
         </button>
-        <button title="Save session · Ctrl S" onClick={write}>
-          <Save size={16} />
-        </button>
-        <button title="Undo" disabled={!history.current.length || running || locked} onClick={() => undo()}>
-          <Undo2 size={16} />
-        </button>
-        <button
-          title="Redo"
-          disabled={!future.current.length || running || locked}
-          onClick={() => undo(true)}
-        >
-          <Redo2 size={16} />
-        </button>
-        <i />
-        <button disabled={running || locked} onClick={() => void run(switchMode)}>
-          <Layers size={15} />
-          Production
-        </button>
-        <StudioAccountCenter />
-        <button
-          className="v-primary"
-          disabled={running || locked || !p.clips.length}
-          onClick={() =>
-            void run(async () => {
-              download(await audio.export(p), p.name);
-              message('Mix exported · stereo WAV');
-            })
-          }
-        >
-          <Download size={15} />
-          Export WAV
+        <div className="v-history">
+          <button title="Save session · Ctrl S" onClick={write}><Save size={19} /></button>
+          <button title="Undo" disabled={!history.current.length || running || locked} onClick={() => undo()}><Undo2 size={19} /></button>
+          <button title="Redo" disabled={!future.current.length || running || locked} onClick={() => undo(true)}><Redo2 size={19} /></button>
+        </div>
+        <button className="v-production-link" disabled={running || locked} onClick={() => void run(switchMode)}>
+          <Layers size={19} /> Production
         </button>
       </header>
-      {midiSwitch && <div className="v-midi-switch">
-        <span role="status">{midiSwitch === 'pending' ? 'Looking for MIDI in your private backup…' : 'MIDI is not available yet. Your WAV clips are ready.'}</span>
-        <div>
-          <button type="button" onClick={() => midiSwitchDecision.current?.('cancel')}>Stay in Vocal Studio</button>
-          <button type="button" onClick={() => midiSwitchDecision.current?.('without')}>Open Production without MIDI</button>
-        </div>
-      </div>}
-      <div className="v-transport">
+      <div className="v-transport" aria-label="Vocal transport" role="group">
         <div className="v-row">
           <button disabled={locked} title="Return to start" onClick={() => void stop(true)}>
             <SkipBack />
@@ -776,90 +847,53 @@ export default function Studio({ produce, initialCommand }: { produce: () => voi
           </button>
           <button
             className="v-rec"
+            aria-label={mode === 'record' ? 'Stop take' : 'Record'}
+            title={mode === 'record' ? 'Stop take' : 'Record'}
             aria-pressed={mode === 'record'}
             disabled={mode === 'busy' || mode === 'play'}
             onClick={() => (running ? void stop() : void play(true))}
           >
             <Circle size={16} fill="currentColor" />
-            {mode === 'record' ? 'Stop take' : 'Record'}
           </button>
         </div>
         <div className="v-time">
           {time(cursor)}
-          <small>
-            {mode === 'record' && audio.position() < audio.from
-              ? 'COUNT IN'
-              : 'BAR ' + String(Math.floor(cursor / seconds) + 1).padStart(3, '0')}
-          </small>
+          {mode === 'record' && audio.position() < audio.from && <small>COUNT IN</small>}
         </div>
-        <label className="v-bpm">
-          <input
-            disabled={mode==='busy'}
-            type="number"
-            aria-label="BPM"
-            key={p.bpm}
-            defaultValue={p.bpm}
-            min="10"
-            max="522"
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') e.currentTarget.blur();
-            }}
-            onBlur={(e) => {
-              const bpm = clampBpm(e.target.value)??p.bpm;
-              e.target.value = String(bpm);
-              if (bpm !== p.bpm) change({ ...p, midiGridBpm:p.midiOverlays?.length ? p.midiGridBpm??p.bpm : undefined, bpm });
-            }}
-          />
-          BPM
-        </label>
-        <button aria-pressed={count} disabled={running} onClick={() => leadIn(!count)}>
-          Count-in
-        </button>
-        <button
-          aria-pressed={checking}
-          title="Check input level for 8 seconds without recording"
-          disabled={running || (locked && !checking)}
-          onClick={() => (checking ? check(false) : void testMic())}
-        >
-          <Mic2 size={14} />
-          {checking ? 'End check' : 'Mic check'}
-        </button>
-        <div className="v-device">
-          <Mic2 size={15} />
-          <select
-            aria-label="Input device"
-            disabled={running || locked}
-            value={input}
-            onChange={(e) => device(e.target.value)}
-          >
-            <option value="">Default microphone</option>
-            {devices
-              .filter((d) => d.deviceId)
-              .map((d, i) => (
-                <option key={d.deviceId} value={d.deviceId}>
-                  {d.label || 'Input ' + (i + 1)}
-                </option>
-              ))}
-          </select>
-          <Meter node={() => audio.input} />
+        <div className="v-bpm" role="group" aria-label="Tempo">
+          <div className="v-tempo-stepper">
+            <button type="button" aria-label="Decrease BPM" disabled={mode === 'busy'} onClick={() => updateBpm(current.current.bpm - 1)}><Minus size={17} /></button>
+            <input
+              disabled={mode==='busy'}
+              type="number"
+              aria-label="BPM"
+              key={p.bpm}
+              defaultValue={p.bpm}
+              min="10"
+              max="522"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') e.currentTarget.blur();
+              }}
+              onBlur={(e) => {
+                e.target.value = String(updateBpm(e.target.value));
+              }}
+            />
+            <button type="button" aria-label="Increase BPM" disabled={mode === 'busy'} onClick={() => updateBpm(current.current.bpm + 1)}><Plus size={17} /></button>
+          </div>
+          <span>BPM</span>
         </div>
-        <button
-          aria-pressed={monitor}
-          disabled={running}
-          title="Use headphones to prevent feedback"
-          onClick={() => {
-            listen(!monitor);
-            message(
-              monitor
-                ? 'Monitoring off'
-                : 'Live FX while recording · use headphones · Legacy renders on playback',
-            );
-          }}
-        >
-          <Headphones size={16} />
-          {monitor ? 'Monitor on' : 'Monitor'}
-        </button>
+        <div className="v-transport-views">
+          <button type="button" aria-expanded={mixerVisible} aria-controls="v-mixer-panel" onClick={() => setMixerVisible(visible => !visible)}><SlidersVertical size={17} /> Mixer</button>
+          <button type="button" onClick={() => { panel('Routing'); masterInspector.current?.focus(); }}><SlidersVertical size={17} /> Master</button>
+        </div>
       </div>
+      {midiSwitch && <div className="v-midi-switch">
+        <span role="status">{midiSwitch === 'pending' ? 'Looking for MIDI in your private backup…' : 'MIDI is not available yet. Your WAV clips are ready.'}</span>
+        <div>
+          <button type="button" onClick={() => midiSwitchDecision.current?.('cancel')}>Stay in Vocal Studio</button>
+          <button type="button" onClick={() => midiSwitchDecision.current?.('without')}>Open Production without MIDI</button>
+        </div>
+      </div>}
       <div className="v-body">
         <main>
           <div className="v-tools">
@@ -1075,96 +1109,98 @@ export default function Studio({ produce, initialCommand }: { produce: () => voi
               <div className="v-headline" style={{ left: 192 + cursor * zoom }} />
             </div>
           </div>
-          <div className="v-tools">
-            <h3>
-              <SlidersHorizontal size={15} />
-              Mixer
-            </h3>
-            <small>{p.tracks.length} INSERTS</small>
-            <button
-              title="Balance active clips, faders and compression around the lead"
-              disabled={!p.clips.length || locked || running}
-              className="v-auto"
-              onClick={autoMix}
-            >
-              Auto Mix
-            </button>
-            <i />
-            <button aria-pressed={tab === 'Routing'} onClick={() => panel('Routing')}>
-              Routing & Master <ChevronRight size={13} />
-            </button>
-          </div>
-          <div className="v-strips">
-            {p.tracks.map((a, i) => (
-              <div
-                className={'v-strip ' + (a === t ? 'focus' : '')}
-                style={tint(a.color)}
-                key={a.id}
-                onClick={() => {
-                  if (mode !== 'record' && a !== t) choose(a);
-                }}
+          <section className="v-mixer-panel" id="v-mixer-panel" aria-labelledby="v-mixer-title" hidden={!mixerVisible}>
+            <div className="v-tools">
+              <h3 id="v-mixer-title">
+                <SlidersHorizontal size={15} />
+                Mixer
+              </h3>
+              <small>{p.tracks.length} INSERTS</small>
+              <button
+                title="Balance active clips, faders and compression around the lead"
+                disabled={!p.clips.length || locked || running}
+                className="v-auto"
+                onClick={autoMix}
               >
-                <b>{a.name}</b>
-                <input
-                  aria-label={a.name + ' pan'}
-                  title={'Pan ' + a.pan}
-                  type="range"
-                  min="-100"
-                  max="100"
-                  value={a.pan}
-                  onDoubleClick={() => update({ pan: 0 }, a)}
-                  onChange={(e) => update({ pan: +e.target.value }, a, true)}
-                />
+                Auto Mix
+              </button>
+              <i />
+              <button aria-pressed={tab === 'Routing'} onClick={() => panel('Routing')}>
+                Routing & Master <ChevronRight size={13} />
+              </button>
+            </div>
+            <div className="v-strips">
+              {p.tracks.map((a, i) => (
+                <div
+                  className={'v-strip ' + (a === t ? 'focus' : '')}
+                  style={tint(a.color)}
+                  key={a.id}
+                  onClick={() => {
+                    if (mode !== 'record' && a !== t) choose(a);
+                  }}
+                >
+                  <b>{a.name}</b>
+                  <input
+                    aria-label={a.name + ' pan'}
+                    title={'Pan ' + a.pan}
+                    type="range"
+                    min="-100"
+                    max="100"
+                    value={a.pan}
+                    onDoubleClick={() => update({ pan: 0 }, a)}
+                    onChange={(e) => update({ pan: +e.target.value }, a, true)}
+                  />
+                  <div>
+                    <input
+                      type="range"
+                      aria-label={a.name + ' volume'}
+                      min="-60"
+                      max="10"
+                      step=".5"
+                      value={a.volume}
+                      onDoubleClick={() => update({ volume: 0 }, a)}
+                      onChange={(e) => update({ volume: +e.target.value }, a, true)}
+                    />
+                    <Meter node={() => audio.graph?.strips[i]?.meter} vertical />
+                  </div>
+                  <output>{a.volume.toFixed(1)} dB</output>
+                </div>
+              ))}
+              <div className="v-strip master" style={tint('#f8cf82')} onClick={() => panel('Routing')}>
+                <b>Master</b>
+                <small>STEREO</small>
                 <div>
                   <input
                     type="range"
-                    aria-label={a.name + ' volume'}
+                    aria-label="Master volume"
                     min="-60"
                     max="10"
                     step=".5"
-                    value={a.volume}
-                    onDoubleClick={() => update({ volume: 0 }, a)}
-                    onChange={(e) => update({ volume: +e.target.value }, a, true)}
+                    value={p.master.level}
+                    onChange={(e) => master('level', +e.target.value)}
                   />
-                  <Meter node={() => audio.graph?.strips[i]?.meter} vertical />
+                  <Meter node={() => audio.graph?.meter} vertical />
                 </div>
-                <output>{a.volume.toFixed(1)} dB</output>
+                <output>{p.master.level.toFixed(1)} dB</output>
               </div>
-            ))}
-            <div className="v-strip master" style={tint('#f8cf82')} onClick={() => panel('Routing')}>
-              <b>Master</b>
-              <small>STEREO</small>
-              <div>
-                <input
-                  type="range"
-                  aria-label="Master volume"
-                  min="-60"
-                  max="10"
-                  step=".5"
-                  value={p.master.level}
-                  onChange={(e) => master('level', +e.target.value)}
-                />
-                <Meter node={() => audio.graph?.meter} vertical />
-              </div>
-              <output>{p.master.level.toFixed(1)} dB</output>
-            </div>
-            <div className="v-macros">
-              <h4>
-                {t.name}
-              </h4>
-              <div>
-                {(['low', 'high', 'room', 'echo'] as (keyof Live)[]).map((k, i) => (
-                  <Macro
-                    key={k}
-                    label={['Body', 'Air', 'Room', 'Delay'][i]}
-                    param={liveParams[k]}
-                    value={m.live[k]}
-                    set={(n) => mix({ live: { ...m.live, [k]: n } })}
-                  />
-                ))}
+              <div className="v-macros">
+                <h4>
+                  {t.name}
+                </h4>
+                <div>
+                  {(['low', 'high', 'room', 'echo'] as (keyof Live)[]).map((k, i) => (
+                    <Macro
+                      key={k}
+                      label={['Body', 'Air', 'Room', 'Delay'][i]}
+                      param={liveParams[k]}
+                      value={m.live[k]}
+                      set={(n) => mix({ live: { ...m.live, [k]: n } })}
+                    />
+                  ))}
+                </div>
               </div>
             </div>
-          </div>
+          </section>
         </main>
         <aside>
           <div className="v-sidebar">
@@ -1227,7 +1263,7 @@ export default function Studio({ produce, initialCommand }: { produce: () => voi
               </button>
             ))}
           </nav>
-          <div className="v-inspector">
+          <div className="v-inspector" ref={masterInspector} tabIndex={-1} aria-label="Vocal mixer inspector">
             {tab === 'Live FX' && (
               <LivePanel
                 t={t}
