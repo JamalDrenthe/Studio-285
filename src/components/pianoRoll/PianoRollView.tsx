@@ -18,6 +18,8 @@ import {
   isPitchInScale,
   midiToNoteName,
 } from '../../utils/musicTheory';
+import { buildMidiRows, matchMidiOverlays, readMidiOverlays } from '../../utils/midiRows';
+import { PrivateSamplePacks } from '../shared/PrivateSamplePacks';
 import { RotaryKnob } from '../shared/RotaryKnob';
 
 const COLOR_PALETTE = [
@@ -42,7 +44,42 @@ const STEP_WIDTH = 19;
 const ROW_H = 14;
 
 export const PianoRollView: React.FC = () => {
-  const notes = useDawStore((s) => s.pianoRollNotes);
+  const allNotes = useDawStore((s) => s.pianoRollNotes);
+  const clips = useDawStore((s) => s.playlistClips);
+  const projectId = useDawStore((s) => s.activeProjectId);
+  const pickedMidi=useDawStore(s=>s.selectedMidiClipId);
+  const setPickedMidi=(id:string)=>useDawStore.setState({selectedMidiClipId:id});
+  const [drumPitch,setDrumPitch] = useState('');
+  const [status,setStatus] = useState('');
+  const midiClips=clips.filter(c=>c.midi);
+  const activeMidi=midiClips.find(c=>c.id===pickedMidi) ?? (pickedMidi==='native'?undefined:midiClips[0]);
+  const notes = allNotes.filter(n=>n.midiClipId===activeMidi?.id);
+  const percussion = Array.from(new Set(notes.filter(n=>n.midiChannel===9).map(n=>n.pitch))).sort((a,b)=>a-b);
+  const minMidi=activeMidi ? Math.max(0,Math.min(MIN_MIDI,...notes.map(n=>n.pitch))-2) : MIN_MIDI;
+  const maxMidi=activeMidi ? Math.min(127,Math.max(72,...notes.map(n=>n.pitch))+2) : MAX_MIDI;
+  const steps=activeMidi ? Math.min(1440,Math.ceil(activeMidi.lengthBars*16)) : TOTAL_STEPS;
+  async function importMidi(files: File[]) {
+    const saved=useDawStore.getState();
+    try {
+      const result=buildMidiRows(matchMidiOverlays(await readMidiOverlays(files),await import('../../firebase/studioCloud').then(m=>m.privateMidiCatalog()).catch(()=>[])),saved);
+      const current=useDawStore.getState();
+      if(current.activeProjectId!==saved.activeProjectId || current.playlistClips!==saved.playlistClips) throw Error('Playlist changed. Try again.');
+      if(!result.clips.length) throw Error('No new MIDI notes found.');
+      useDawStore.setState({playlistTracks:[...current.playlistTracks,...result.tracks],playlistClips:[...current.playlistClips,...result.clips],
+        pianoRollNotes:[...current.pianoRollNotes,...result.notes]});
+      setPickedMidi(result.clips[0].id);
+      setStatus(result.notes.length+' notes imported. WAV and MIDI layers play together; mute a channel only if you choose.');
+    } catch (e) { setStatus(e instanceof Error ? e.message : 'MIDI import failed.'); }
+  }
+  function instrument(sampleId?:string,sampleName?:string,root?:number) {
+    if(!activeMidi) return;
+    useDawStore.setState(s=>({playlistClips:s.playlistClips.map(c=>{
+      if(c.id!==activeMidi.id||!c.midi) return c;
+      const drums={...c.midi.drums};
+      if(drumPitch && sampleId && sampleName) { drums[Number(drumPitch)]={id:sampleId,name:sampleName}; return {...c,midi:{...c.midi,drums}}; }
+      return {...c,midi:{...c.midi,sampleId:sampleId??c.midi.sampleId,sampleName:sampleName??c.midi.sampleName,root:root??c.midi.root}};
+    })}));
+  }
   const isLowLight = useDawStore(s => s.playlistClips.some(clip => clip.pianoRoll));
   const tool = useDawStore((s) => s.pianoRollTool);
   const activeColor = useDawStore((s) => s.pianoRollColor);
@@ -70,25 +107,28 @@ export const PianoRollView: React.FC = () => {
   const insertChordFromWheel = useDawStore((s) => s.insertChordFromWheel);
 
   const [voice, setVoice] = useState<'keys'|'sub'>('keys');
+  useEffect(()=>{setDrumPitch('');setStatus('');},[projectId]);
   const gridScroller = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (isLowLight && gridScroller.current) gridScroller.current.scrollTop = (MAX_MIDI - 82) * ROW_H;
-  }, [isLowLight]);
+    if(activeMidi&&gridScroller.current) { gridScroller.current.scrollTop=Math.max(0,(maxMidi-(notes[0]?.pitch??60)-5)*ROW_H); gridScroller.current.scrollLeft=0; }
+    else if (isLowLight && gridScroller.current) gridScroller.current.scrollTop = (MAX_MIDI - 82) * ROW_H;
+  }, [isLowLight,activeMidi?.id]);
   const [pressedMidi, setPressedMidi] = useState<number | null>(null);
 
   const pitches = useMemo(() => {
     const arr: number[] = [];
-    for (let m = MAX_MIDI; m >= MIN_MIDI; m--) arr.push(m);
+    for (let m = maxMidi; m >= minMidi; m--) arr.push(m);
     return arr;
-  }, []);
+  }, [maxMidi,minMidi]);
 
-  const gridWidth = TOTAL_STEPS * STEP_WIDTH;
+  const gridWidth = steps * STEP_WIDTH;
   const gridHeight = pitches.length * ROW_H;
 
   const isBlackKey = (midi: number) => [1, 3, 6, 8, 10].includes(midi % 12);
 
   const handleKeyClick = (midi: number) => {
-    dawAudioEngine.triggerPianoKey(midi, 0.85, isLowLight ? voice : undefined);
+    if(activeMidi) dawAudioEngine.auditionMidi(activeMidi,midi,percussion.includes(midi)?9:undefined);
+    else dawAudioEngine.triggerPianoKey(midi, 0.85, isLowLight ? voice : undefined);
     setPressedMidi(midi);
     window.setTimeout(() => setPressedMidi((prev) => (prev === midi ? null : prev)), 200);
   };
@@ -97,11 +137,12 @@ export const PianoRollView: React.FC = () => {
     const rect = e.currentTarget.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
-    const step = Math.max(0, Math.min(TOTAL_STEPS - 1, Math.floor(x / STEP_WIDTH)));
+    const step = Math.max(0, Math.min(steps - 1, Math.floor(x / STEP_WIDTH)));
     const rowIdx = Math.max(0, Math.min(pitches.length - 1, Math.floor(y / ROW_H)));
     const pitch = pitches[rowIdx];
-    toggleNote(pitch, step, 2, isLowLight ? voice : undefined);
-    dawAudioEngine.triggerPianoKey(pitch, 0.78, isLowLight ? voice : undefined);
+    toggleNote(pitch, step, 2, isLowLight && !activeMidi ? voice : undefined,activeMidi?.id);
+    if(activeMidi) dawAudioEngine.auditionMidi(activeMidi,pitch,percussion.includes(pitch)?9:undefined);
+    else dawAudioEngine.triggerPianoKey(pitch, 0.78, isLowLight ? voice : undefined);
   };
 
   const handleMorphPadClick = (e: React.MouseEvent<SVGSVGElement>) => {
@@ -123,17 +164,38 @@ export const PianoRollView: React.FC = () => {
         <div className="h-7 px-3 bg-[#151d2e] border-b border-white/10 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2 text-[11px] font-semibold text-slate-200">
             <Piano className="w-3.5 h-3.5 text-cyan-400" />
-            <span>{isLowLight ? 'Piano Roll • Low Light 92 • Keys + Sub' : 'Piano Roll • Polyphonic Grid'}</span>
+            <span>{activeMidi ? 'Piano Roll • '+activeMidi.name : isLowLight ? 'Piano Roll • Low Light 92 • Keys + Sub' : 'Piano Roll • Polyphonic Grid'}</span>
           </div>
           <div className="text-[10px] font-mono-tabular text-slate-400">
-            {notes.length} Notes • Polyphonic Synth Active
+            {notes.length} Notes{activeMidi ? ' • '+(activeMidi.midi?.sampleName??'MIDI') : ' • Polyphonic Synth Active'}
           </div>
         </div>
 
         {/* Sub Toolbar */}
         <div className="h-10 px-2.5 bg-[#121928] border-b border-white/10 flex items-center justify-between gap-2 shrink-0 overflow-x-auto">
           <div className="flex items-center gap-2 shrink-0">
-            {isLowLight && <select aria-label="Piano Roll instrument" value={voice} onChange={e => setVoice(e.target.value === 'sub' ? 'sub' : 'keys')}
+            <label className="rounded border border-white/15 px-2 py-1 text-[10px] text-slate-200 cursor-pointer">
+              Import MIDI <input className="sr-only" type="file" aria-label="Import MIDI" multiple accept=".mid,.midi" onChange={e=>{
+                const files=Array.from(e.currentTarget.files??[]);e.currentTarget.value='';if(files.length)void importMidi(files);
+              }}/>
+            </label>
+            {!!midiClips.length&&<select aria-label="MIDI pattern" className="bg-[#0c111b] text-slate-200" value={activeMidi?.id??'native'}
+              onChange={e=>{setPickedMidi(e.target.value);setDrumPitch('');}}>
+              <option value="native">Native Piano Roll</option>
+              {midiClips.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>}
+            {activeMidi&&<>
+              {!!percussion.length&&<select aria-label="Instrument note" className="bg-[#0c111b] text-slate-200" value={drumPitch} onChange={e=>setDrumPitch(e.target.value)}>
+                <option value="">Pitched notes</option>
+                {percussion.map(p=><option key={p} value={p}>Drum {p} {activeMidi.midi?.drums?.[p]?.name??''}</option>)}
+              </select>}
+              <PrivateSamplePacks onMidi={(id,name)=>instrument(id,name)}/>
+              {!drumPitch && <label className="text-[10px] text-slate-200">Root <input type="number" aria-label="Sample root MIDI note"
+                min={0} max={127} value={activeMidi.midi?.root??60} onChange={e=>instrument(undefined,undefined,Math.max(0,Math.min(127,e.target.valueAsNumber||0)))}
+                className="w-12 bg-[#0c111b]"/></label>}
+            </>}
+            {status&&<span role="status" className="text-[10px] text-slate-300">{status}</span>}
+            {isLowLight && !activeMidi && <select aria-label="Piano Roll instrument" value={voice} onChange={e => setVoice(e.target.value === 'sub' ? 'sub' : 'keys')}
               className="rounded border border-white/15 bg-[#0c111b] px-2 py-1 text-[10px] text-slate-200">
               <option value="keys">Dark Keys</option><option value="sub">Sub Bass</option>
             </select>}
@@ -288,7 +350,7 @@ export const PianoRollView: React.FC = () => {
                   })}
 
                   {/* Vertical Step Lines */}
-                  {Array.from({ length: TOTAL_STEPS }).map((_, s) => (
+                  {Array.from({ length: steps }).map((_, s) => (
                     <div
                       key={s}
                       style={{ left: s * STEP_WIDTH }}
@@ -308,9 +370,9 @@ export const PianoRollView: React.FC = () => {
                       .filter((n) => n.slideTo !== undefined && !n.muted)
                       .map((n) => {
                         const x1 = (n.startStep + n.durationSteps) * STEP_WIDTH;
-                        const y1 = (MAX_MIDI - n.pitch) * ROW_H + ROW_H / 2;
+                        const y1 = (maxMidi - n.pitch) * ROW_H + ROW_H / 2;
                         const x2 = x1 + STEP_WIDTH * 2;
-                        const y2 = (MAX_MIDI - (n.slideTo ?? n.pitch)) * ROW_H + ROW_H / 2;
+                        const y2 = (maxMidi - (n.slideTo ?? n.pitch)) * ROW_H + ROW_H / 2;
                         const mx = (x1 + x2) / 2;
                         return (
                           <path
@@ -327,7 +389,7 @@ export const PianoRollView: React.FC = () => {
 
                   {/* Polyphonic Notes & Labeled Chord Blocks */}
                   {notes.map((n) => {
-                    const top = (MAX_MIDI - n.pitch) * ROW_H + 1;
+                    const top = (maxMidi - n.pitch) * ROW_H + 1;
                     const left = n.startStep * STEP_WIDTH;
                     const width = Math.max(STEP_WIDTH - 2, n.durationSteps * STEP_WIDTH - 2);
                     return (
@@ -356,7 +418,7 @@ export const PianoRollView: React.FC = () => {
 
                   {/* Neon Lime Green Playhead */}
                   <div
-                    style={{ left: (currentStep % TOTAL_STEPS) * STEP_WIDTH }}
+                    style={{ left: (currentStep % steps) * STEP_WIDTH }}
                     className="absolute top-0 bottom-0 w-[2px] bg-[#52ff5a] shadow-[0_0_10px_#52ff5a] pointer-events-none z-20"
                   />
                 </div>

@@ -48,11 +48,13 @@ import {
   type Preset,
   type Live,
 } from './model';
+import { midiOverlayEnd, validateMidiOverlays } from '../utils/midiRows';
 import { VocalAudio, decodeVocalFile, end } from './audio';
 import {
   pack,
   unpack,
   backup,
+  saveMidiBackup,
   floatWav,
   presets,
   recall,
@@ -114,6 +116,7 @@ export default function Studio({ produce }: { produce: () => void }) {
     current = useRef(p);
   const untouchedStarter = useRef<Session | null>(null);
   const starterAttempt = useRef('');
+  const zipInput = useRef<HTMLInputElement>(null);
   const archive = useRef<HTMLInputElement>(null),
     dialog = useRef<HTMLDialogElement>(null),
     file = useRef<HTMLInputElement>(null),
@@ -594,7 +597,7 @@ export default function Studio({ produce }: { produce: () => void }) {
   const switchMode = async () => {
     await save(p);
     // Leave the unrelated Production arrangement untouched when opening the untouched factory starter.
-    if (p.clips.length && p !== untouchedStarter.current && p.name !== 'Low Light 92') {
+    if ((p.clips.length || p.midiOverlays?.length) && p !== untouchedStarter.current && p.name !== 'Low Light 92') {
       if (p.clips.some(c=>!audio.assets.has(c.asset))) throw Error('Relink missing audio before opening Production.');
       const { openLinkedProduction } = await import('./linkedProduction');
       openLinkedProduction(p, audio.assets);
@@ -942,6 +945,23 @@ export default function Studio({ produce }: { produce: () => void }) {
                         <Recording peaks={audio.wave} zoom={zoom} />
                       </div>
                     )}
+                  </div>
+                </div>
+              ))}
+              {p.midiOverlays?.map((o,i)=>(
+                <div className="v-track v-midi-row" style={tint('#60d7cd')} data-vocal-midi={o.name} key={i}>
+                  <div className="v-label">
+                    <span><Music2 size={16}/></span>
+                    <div><b>{o.name} MIDI</b><small>{o.sample?.name || (o.drums ? `${Object.keys(o.drums).length} drum samples` : 'No Spliced match')}</small></div>
+                    <button aria-pressed={o.muted ?? false} aria-label={`Mute MIDI ${o.name}`} onClick={()=>change({...p,
+                      midiOverlays:p.midiOverlays?.map((v,j)=>j===i?{...v,muted:!(v.muted ?? false)}:v)})}>M</button>
+                  </div>
+                  <div className="v-lane" style={{backgroundSize:`${seconds*zoom}px 100%, ${seconds*zoom/4}px 100%`}}>
+                    <button className={'v-clip v-midi-clip '+((o.muted ?? false)?'muted':'')} disabled={running||locked}
+                      style={{left:(o.startMs??0)*zoom/1000,width:Math.max(32,(midiOverlayEnd(o)-(o.startMs??0)/1000)*zoom)}}
+                      onClick={()=>void run(switchMode)} title="Edit the notes in Production">
+                      <Music2 size={12}/><b>{o.notes.length} notes · Piano Roll in Production</b>
+                    </button>
                   </div>
                 </div>
               ))}
@@ -1433,6 +1453,43 @@ export default function Studio({ produce }: { produce: () => void }) {
               }}
             />
           </div>
+          <div className="v-row">
+            <button disabled={locked||running} onClick={()=>zipInput.current?.click()}><FolderOpen size={13}/> Open ZIP (WAV + MIDI)</button>
+            <input ref={zipInput} hidden type="file" accept=".zip,application/zip" onChange={e=>{
+              const f=e.target.files?.[0];
+              e.target.value='';
+              if(f) void run(async()=>{
+                await save(p);
+                const {openZipSession} = await import('./zipSession');
+                const {next,library} = await openZipSession(f,p.bpm,message);
+                await save(next);
+                await open(next,library);
+                const missing=next.midiOverlays?.filter(o=>!o.sample&&!o.drums).length??0;
+                message(`${next.clips.length} WAV · ${next.midiOverlays?.length??0} MIDI patterns ready`+
+                  (missing?` · ${missing} need a Spliced instrument`:''));
+              });
+            }}/>
+          </div>
+          <label className="v-row">
+            Add private MIDI overlay (.json)
+            <input type="file" aria-label="Add private MIDI overlay" accept=".json,application/json" disabled={locked||running}
+              onChange={e=>{
+                const f=e.target.files?.[0];
+                e.target.value='';
+                if(f) void run(async()=>{
+                  if(f.size>170000) throw Error('MIDI overlay is too large.');
+                  const parsed:unknown=JSON.parse(await f.text());
+                  if(!validateMidiOverlays(parsed)) throw Error('Invalid Studio MIDI overlay.');
+                  const overlays=new Map((p.midiOverlays??[]).map(o=>[o.name,o]));
+                  parsed.forEach(o=>overlays.set(o.name,o));
+                  const next={...p,midiOverlays:[...overlays.values()]};
+                  await save(next);
+                  change(next);
+                  dialog.current?.close();
+                  message(`${parsed.length} MIDI patterns attached · edit in Production`);
+                });
+              }}/>
+          </label>
           {projects.map((a) => (
             <button
               key={a.id}
@@ -1544,6 +1601,12 @@ export default function Studio({ produce }: { produce: () => void }) {
                 >
                   Back up session
                 </button>
+                {p.midiOverlays?.length && ownerUid ? <button disabled={locked}
+                  onClick={()=>void run(async()=>{
+                    await saveMidiBackup(p,ownerUid);
+                    docs(await (await import('../firebase/studioCloud')).vocalDocuments(ownerUid));
+                    message('MIDI backed up · original private WAV files reused');
+                  })}>Back up MIDI only</button> : null}
                 <button
                   disabled={locked}
                   onClick={() =>

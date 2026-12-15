@@ -103,3 +103,33 @@ export async function findPrivateStarter(expected: string, name: string): Promis
      ? [{id:d.id,name,kind:'session' as const,payload:data.payload}] : [];
  });
 }
+
+export async function fetchPrivateMidiSample(id: string) {
+  if (!/^[0-9a-f]{64}$/.test(id)) throw Error('Invalid sample ID.');
+  const user = auth.currentUser;
+  if (!user || user.email !== 'info@jamaldrenthe.com' || !user.emailVerified) throw Error('Sign in to load this Spliced instrument.');
+  const token = await studioAudioToken(user.uid);
+  const response = await fetch('/api/studio/samples?id=' + id, { headers:{Authorization:'Bearer '+token},cache:'no-store',redirect:'error',signal:AbortSignal.timeout(10000) });
+  if (!response.ok) throw Error('The Spliced instrument could not be loaded.');
+  const data = await response.arrayBuffer();
+  if (auth.currentUser?.uid !== user.uid || data.byteLength > 16*1024*1024) throw Error('Invalid Spliced sample or changed session.');
+  return data;
+}
+export const canUsePrivateMidiSample = () => auth.currentUser?.email === 'info@jamaldrenthe.com' && auth.currentUser.emailVerified;
+export async function privateMidiCatalog() {
+  const account = auth.currentUser;
+  if (!account || !canUsePrivateMidiSample()) return [];
+  const token = await studioAudioToken(account.uid);
+  const response = await fetch('/api/studio/samples', {
+    headers:{Authorization:'Bearer '+token}, cache:'no-store', redirect:'error',
+  });
+  if (!response.ok || auth.currentUser?.uid !== account.uid) return [];
+  const result = await response.json() as {version?:number;entries?:unknown[]};
+  if (result.version!==1 || !Array.isArray(result.entries) || result.entries.length>3000) return [];
+  return result.entries.flatMap(row=>{
+    if (!row || typeof row!=='object') return [];
+    const {id,path,bytes} = row as Record<string,unknown>;
+    return typeof id==='string'&&/^[a-f0-9]{64}$/.test(id)&&typeof path==='string'&&path.length<=512&&
+      typeof bytes==='number'&&Number.isSafeInteger(bytes) ? [{id,path,bytes}] : [];
+  });
+}

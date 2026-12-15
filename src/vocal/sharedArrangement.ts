@@ -29,11 +29,11 @@ export function vocalToProduction(session: Session, previous?: DawProjectSnapsho
   const nativeClips = base.playlistClips.filter(c => c.type !== 'audio' || nativeIds.has(c.trackId));
   const linked = new Map((previous?.playlistTracks ?? []).flatMap(t => t.vocalTrackId ? [[t.vocalTrackId, t] as const] : []));
   const occupiedInserts = new Set([
-    ...nativeTracks.filter(t => nativeClips.some(c => c.trackId === t.id)).map(t => t.mixerInsert),
+    ...nativeTracks.filter(t => nativeClips.some(c => c.trackId === t.id && !c.midi)).map(t => t.mixerInsert),
     ...(base.stepPatterns?.flatMap(p => p.rows.filter(r => r.steps.some(Boolean)).map(r => r.mixerInsert)) ?? []),
     ...(base.legacyRackInSong ? base.stepRows.filter(r => r.steps.some(Boolean)).map(r => r.mixerInsert) : []),
   ]);
-  if (base.pianoRollNotes.length) [5,7,9].forEach(insert => occupiedInserts.add(insert));
+  if (base.pianoRollNotes.some(n=>!n.midiClipId)) [5,7,9].forEach(insert => occupiedInserts.add(insert));
   const reserved = new Set([...occupiedInserts, ...session.tracks.flatMap(t => {
     const channel = linked.get(t.id)?.mixerInsert;
     return channel && !occupiedInserts.has(channel) ? [channel] : [];

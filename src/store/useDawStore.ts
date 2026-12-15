@@ -106,6 +106,7 @@ interface DawState {
   legacyRackInSong: boolean;
   lowLightSource?: LowLightSource;
   selectedStepRowId: string;
+  selectedMidiClipId?: string;
   stepFilterCategory: 'all' | 'drums' | 'synths' | 'audio';
   aiGrooveAssistant: boolean;
   stepGraphOpen: boolean;
@@ -201,7 +202,7 @@ interface DawState {
   togglePianoRollScaleLock: () => void;
   setPianoRollSnap: (snap: string) => void;
   setPianoRollExpressionTab: (tab: DawState['pianoRollExpressionTab']) => void;
-  togglePianoRollNote: (pitch: number, startStep: number, durationSteps?: number, voice?: PianoRollNote['voice']) => void;
+  togglePianoRollNote: (pitch: number, startStep: number, durationSteps?: number, voice?: PianoRollNote['voice'], midiClipId?: string) => void;
   updatePianoRollNoteExpression: (noteId: string, field: DawState['pianoRollExpressionTab'], value: number) => void;
   setHarmonizerKnobs: (third: number, fifth: number, seventh: number) => void;
   setStrumAndHumanize: (strum: number, humanize: number) => void;
@@ -611,11 +612,11 @@ export const useDawStore = create<DawState>((set, get) => ({
   togglePianoRollScaleLock: () => set((s) => ({ pianoRollScaleLock: !s.pianoRollScaleLock })),
   setPianoRollSnap: (pianoRollSnap) => set({ pianoRollSnap }),
   setPianoRollExpressionTab: (pianoRollExpressionTab) => set({ pianoRollExpressionTab }),
-  togglePianoRollNote: (rawPitch, startStep, durationSteps = 2, voice) =>
+  togglePianoRollNote: (rawPitch, startStep, durationSteps = 2, voice, midiClipId) =>
     set((s) => {
-      const pitch = s.pianoRollScaleLock ? snapPitchToScale(rawPitch) : rawPitch;
+      const pitch = s.pianoRollScaleLock && !midiClipId ? snapPitchToScale(rawPitch) : rawPitch;
       const existing = s.pianoRollNotes.find(
-        (n) => n.pitch === pitch && startStep >= n.startStep && startStep < n.startStep + n.durationSteps
+        (n) => n.midiClipId === midiClipId && n.pitch === pitch && startStep >= n.startStep && startStep < n.startStep + n.durationSteps
       );
       if (existing) {
         if (s.pianoRollTool === 'mute') {
@@ -642,6 +643,7 @@ export const useDawStore = create<DawState>((set, get) => ({
         cutoff: 0.82,
         resonance: 0.4,
         color: s.pianoRollColor,
+        midiClipId,
         voice: voice ?? (s.playlistClips.some(clip => clip.pianoRoll) ? 'keys' : undefined),
       };
       return { pianoRollNotes: [...s.pianoRollNotes, newNote] };

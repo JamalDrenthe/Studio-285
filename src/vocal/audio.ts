@@ -1,10 +1,11 @@
+import { fetchMidiWaves, midiSessionEnd, prepareMidiPlayback } from './midiPlayback';
 import { equalizer } from './equalizer';
 import { gain, clamp, stages, type Clip, type Session, type Track } from './model';
 import { encodeStereoWav } from '../audio/wavExport';
 
 const moduleURL = '/worklets/vocal.js?v=3';
 export type Library = Map<string, AudioBuffer>;
-export const end = (p: Session) => Math.max(0, ...p.clips.map((c) => c.start + c.length));
+export const end = (p: Session) => Math.max(midiSessionEnd(p.midiOverlays), ...p.clips.map((c) => c.start + c.length));
 export const channelData = (b: AudioBuffer) =>
   Array.from({ length: b.numberOfChannels }, (_, i) => b.getChannelData(i));
 export function buffer(channels: Float32Array[], sampleRate: number) {
@@ -147,6 +148,9 @@ function mixGraph(ctx: BaseAudioContext, p: Session, at: number, from: number) {
     if (last.time <= from) automation.gain.setValueAtTime(gain(last.db), at);
     return { input, meter, sync, comp, lfo, clean, duck };
   });
+  const midiGains=(p.midiOverlays??[]).map(()=>{
+    const node=ctx.createGain();node.connect(buses.Music);return node;
+  });
   function sync(p: Session) {
     const m = p.master;
     master.gain.value = gain(m.level);
@@ -159,15 +163,18 @@ function mixGraph(ctx: BaseAudioContext, p: Session, at: number, from: number) {
     echoOut.gain.value = gain(m.echo);
     echo.delayTime.value = 45 / p.bpm;
     const solo = p.tracks.some((t) => t.solo);
-    strips.forEach((s, i) => s.sync(p.tracks[i], solo));
+    strips.forEach((s, i) => {if(p.tracks[i])s.sync(p.tracks[i], solo);});
+    midiGains.forEach((g,i)=>g.gain.setTargetAtTime(solo||(p.midiOverlays?.[i]?.muted ?? false)?0:1,ctx.currentTime,.007));
   }
   sync(p);
   return {
     strips,
+    midiGains,
     sync,
     meter,
     close() {
       meter.disconnect();
+      midiGains.forEach(g=>g.disconnect());
       feedback.disconnect();
       for (const s of strips) s.lfo.stop();
       for (const node of [glue, limit, ...strips.flatMap((s) => [s.comp, s.clean, s.duck])]) {
@@ -183,6 +190,7 @@ export class VocalAudio {
   ready?: Promise<void>;
   graph?: ReturnType<typeof mixGraph>;
   sources: AudioBufferSourceNode[] = [];
+  stopMidi?:()=>void;
   mic?: MediaStreamAudioSourceNode;
   input?: AnalyserNode;
   capture?: AudioWorkletNode;
@@ -291,16 +299,18 @@ export class VocalAudio {
   }
   duration(p: Session, b: Library) {
     const tail = Math.max(2, (45 / p.bpm) * 7);
-    return Math.max(0, ...p.clips.map((c) => (b.has(c.id) ? c.start + b.get(c.id)!.duration : 0))) + tail;
+    return Math.max(midiSessionEnd(p.midiOverlays), ...p.clips.map((c) => (b.has(c.id) ? c.start + b.get(c.id)!.duration : 0))) + tail;
   }
   async export(p: Session) {
     const buffers = await this.prepare(p, 0);
-    if (!buffers.size) throw Error('No active clips');
+    if (!buffers.size && !p.midiOverlays?.some(o=>!(o.muted ?? false))) throw Error('No active clips');
     const duration = this.duration(p, buffers);
     if (duration > 1200) throw Error('Mix exceeds 20 minutes');
     const ctx = new OfflineAudioContext(2, Math.ceil(duration * 48000), 48000);
     await ctx.audioWorklet.addModule(moduleURL);
-    this.schedule(ctx, p, buffers, 0, 0);
+    const {graph}=this.schedule(ctx, p, buffers, 0, 0);
+    const midi=await fetchMidiWaves(p.midiOverlays??[],ctx,false);
+    prepareMidiPlayback(ctx,p.midiOverlays??[],midi,graph.midiGains,0,0,false);
     this.progress('Mixdown · 48 kHz');
     return encodeStereoWav(await ctx.startRendering());
   }
@@ -334,7 +344,8 @@ export class VocalAudio {
     const playback = record
       ? { ...p, clips: p.clips.filter((c) => c.track !== record.track.id || c.start + c.length <= from) }
       : p;
-    const buffers = await this.prepare(playback, from);
+    const [buffers,midi] = await Promise.all([this.prepare(playback, from),
+      fetchMidiWaves(p.midiOverlays??[],ctx,true)]);
     if (record) {
       await this.openInput(record.device);
       this.capture = new AudioWorkletNode(ctx, 'vocal-capture', {
@@ -349,6 +360,7 @@ export class VocalAudio {
     const { graph, sources } = this.schedule(ctx, p, buffers, this.at, from);
     this.sources = sources;
     this.graph = graph;
+    this.stopMidi=prepareMidiPlayback(ctx,p.midiOverlays??[],midi,graph.midiGains,this.at,from,true);
     if (record) {
       if (record.monitor)
         this.mic!.connect(graph.strips[p.tracks.findIndex((t) => t.id === record.track.id)].input);
@@ -394,6 +406,8 @@ export class VocalAudio {
     return this.ctx ? this.ctx.currentTime - this.at + this.from : 0;
   }
   async stop() {
+    this.stopMidi?.();
+    this.stopMidi=undefined;
     this.graph?.close();
     this.graph = undefined;
     this.sources.forEach((s) => s.stop());

@@ -1,7 +1,8 @@
 import { STARTER_ASSET_ID, STARTER_AUDIO_URL } from '../data/starterBeat';
 import { useDawStore } from '../store/useDawStore';
 import type { LowLightSource, MixerChannel, PlaylistClip } from '../types/daw';
-import type { StepSequencerRow } from '../types/daw';
+import { canUsePrivateMidiSample, fetchPrivateMidiSample } from '../firebase/studioCloud';
+import type { PianoRollNote, StepSequencerRow } from '../types/daw';
 import { MAX_RACK_SAMPLE_BYTES, MAX_RACK_SAMPLE_SECONDS, readRackSample, writeRackSample } from './localRackSamples';
 
 const PLAYLIST_SAMPLE_PREFIX = 'playlist:';
@@ -70,6 +71,7 @@ class DawAudioEngine {
     clipId: string; trackId: number; gate: GainNode; audible: boolean;
   }>();
 
+  private midiGates = new Map<string,{trackId:number;node:GainNode;audible:boolean}>();
   private schedulerTimer: number | null = null;
   private nextStepTime = 0;
   private currentSixteenth = 0;
@@ -355,6 +357,13 @@ class DawAudioEngine {
       entry.audible = audible;
       entry.gate.gain.setTargetAtTime(audible ? 1 : 0, now, 0.006);
     }
+    for (const [id,entry] of this.midiGates) {
+      const clip = state.playlistClips.find(c=>c.id===id&&c.trackId===entry.trackId);
+      const audible=!!clip&&this.playlistClipAudible(state,clip);
+      if(audible===entry.audible) continue;
+      entry.audible=audible;
+      entry.node.gain.setTargetAtTime(audible?1:0,now,.006);
+    }
   }
 
   public start(): void {
@@ -375,6 +384,7 @@ class DawAudioEngine {
       ...state.stepPatterns.filter((pattern) => usedPatternIds.has(pattern.id)).flatMap((pattern) => pattern.rows),
     ];
     const assets = [...new Set(rows.flatMap((row) => row.audioAssetId ? [row.audioAssetId] : []))];
+    for (const id of this.midiAssetIds(playingClips).filter(id=>!id.startsWith('spliced:')||canUsePrivateMidiSample())) if (!assets.includes(id)) assets.push(id);
     if(state.transportMode==='song')for(const c of playingClips){
       if(c.audioAssetId&&!this.decodedAssets.has(c.audioAssetId)&&!assets.includes(c.audioAssetId))assets.push(c.audioAssetId)
     }
@@ -399,6 +409,14 @@ class DawAudioEngine {
     })();
   }
 
+  public retainLinkedVocalAudio(buffers: ReadonlyMap<string,AudioBuffer>): void {
+    this.releaseLinkedVocalAudio();
+    for(const [id,wave] of buffers) {
+      if(id.startsWith('playlist:vocal:') && wave.duration<=MAX_PLAYLIST_SAMPLE_SECONDS && wave.numberOfChannels<=2)
+        this.rackDecoded.set(id,wave);
+    }
+  }
+
   public releaseLinkedVocalAudio(): void {
     for (const id of this.rackDecoded.keys()) {
       if (id.startsWith('playlist:vocal:')) this.rackDecoded.delete(id);
@@ -420,6 +438,8 @@ class DawAudioEngine {
     });
     this.activeBufferSources.clear();
     this.playlistGates.clear();
+    for (const entry of this.midiGates.values()) entry.node.disconnect();
+    this.midiGates.clear();
     useDawStore.getState().setIsPlaying(false);
   }
 
@@ -543,7 +563,7 @@ class DawAudioEngine {
       }
     }
 
-    const pianoClips = state.playlistClips.filter(clip => clip.pianoRoll);
+    const pianoClips = state.playlistClips.filter(clip => clip.pianoRoll && !clip.midi);
     const pianoSteps: number[] = [];
     if (!pianoClips.length && !state.pianoRollNotes.some(n => n.voice)) {
       if (!state.playlistTracks[6]?.muted) pianoSteps.push(stepIn64);
@@ -559,7 +579,7 @@ class DawAudioEngine {
       }
     }
     if (pianoSteps.length && (state.transportMode === 'pat' || state.lowLightSource !== 'original')) state.pianoRollNotes.forEach((note) => {
-        if (note.muted || !pianoSteps.includes(Math.round(note.startStep))) return;
+        if (note.midiClipId || note.muted || !pianoSteps.includes(Math.round(note.startStep))) return;
         const ch = this.channels.get(note.voice === 'sub' ? 5 : note.chordLabel || note.voice === 'keys' ? 7 : 9) ?? this.channels.get(9);
         if (!ch || !this.ctx) return;
         const strumDelay = note.chordLabel ? state.strumAmount * 0.03 * (note.pitch % 5) : 0;
@@ -567,6 +587,8 @@ class DawAudioEngine {
         triggerSynthVoice(this.ctx, ch.input, note.pitch, t + strumDelay, durSec, note.velocity * 0.65,
           note.voice ?? (note.chordLabel ? 'chord' : 'lead'), note.slideTo);
     });
+
+    if (state.transportMode === 'song') this.scheduleMidi(globalStep, rawTime, sixteenthSec, state, realtime);
 
     if (state.transportMode === 'song') {
       state.playlistClips.forEach((clip) => {
@@ -634,6 +656,73 @@ class DawAudioEngine {
     }
   }
 
+  private midiAssetIds(clips: PlaylistClip[]): string[] {
+    return clips.flatMap(c=>c.midi ? [...(c.midi.sampleId ? [c.midi.sampleId] : []), ...Object.values(c.midi.drums??{}).map(v=>v.id)] : []);
+  }
+
+  private scheduleMidi(step: number, when: number, stepSeconds: number, s: DawState, realtime:boolean) {
+    const solo = s.playlistTracks.some(t=>t.solo&&!t.isAutomation);
+    for(const clip of s.playlistClips) {
+      if(!clip.midi||clip.muted) continue;
+      const track=s.playlistTracks.find(t=>t.id===clip.trackId);
+      let output:AudioNode | undefined=track && this.channels.get(track.mixerInsert)?.input;
+      if(!track||!output||track.muted||(solo&&!track.solo)) continue;
+      if(realtime&&this.ctx){
+        let entry=this.midiGates.get(clip.id);
+        if(!entry||entry.trackId!==track.id){
+          entry?.node.disconnect();
+          const node=this.ctx.createGain();
+          node.connect(output);
+          entry={trackId:track.id,node,audible:true};
+          this.midiGates.set(clip.id,entry);
+        }
+        output=entry.node;
+      }
+      const offset=clip.patternOffsetSteps??0, start=(clip.startBar-1)*16;
+      for(const note of s.pianoRollNotes) {
+        if(note.midiClipId!==clip.id||note.muted||note.startStep<offset) continue;
+        const at=start+note.startStep-offset;
+        if(Math.floor(at+1e-8)!==step||at>=start+clip.lengthBars*16) continue;
+        this.playMidiNote(clip,note,output,when+Math.max(0,at-step)*stepSeconds,
+          Math.min(note.durationSteps,start+clip.lengthBars*16-at)*stepSeconds);
+      }
+    }
+  }
+
+  private playMidiNote(clip: PlaylistClip, note: Pick<PianoRollNote,'pitch'|'velocity'|'midiChannel'>, output: AudioNode, at: number, duration: number) {
+    const ctx=this.ctx, midi=clip.midi;
+    if(!ctx||!midi) return;
+    const percussion = note.midiChannel===9 || (!midi.sampleId && !!midi.drums && note.midiChannel===undefined);
+    const id=percussion ? midi.drums?.[note.pitch]?.id : midi.sampleId;
+    if(id?.startsWith('spliced:')&&!canUsePrivateMidiSample()) return;
+    const buffer=id && this.rackDecoded.get(id);
+    if(id && !buffer) return;
+    if(!buffer) return;
+    const source=ctx.createBufferSource(), gain=ctx.createGain();
+    source.buffer=buffer;
+    source.playbackRate.value=percussion?1:Math.pow(2,(note.pitch-(midi.root??60))/12);
+    const stop=at+Math.min(buffer.duration/source.playbackRate.value,percussion?1:Math.max(.035,duration)+.035);
+    gain.gain.setValueAtTime(Math.min(1,note.velocity)*.65, at);
+    gain.gain.setValueAtTime(Math.min(1,note.velocity)*.65, Math.max(at,stop-.025));
+    gain.gain.linearRampToValueAtTime(0,stop);
+    source.connect(gain).connect(output);
+    this.activeBufferSources.add(source);
+    source.onended=()=>{this.activeBufferSources.delete(source);source.disconnect();gain.disconnect();};
+    source.start(at);
+    source.stop(stop);
+  }
+
+  public auditionMidi(clip: PlaylistClip, pitch: number, midiChannel?: number) {
+    const ctx=this.init(), s=useDawStore.getState();
+    const mixer=s.playlistTracks.find(t=>t.id===clip.trackId)?.mixerInsert;
+    const output=mixer && this.channels.get(mixer)?.input;
+    if(!output) return;
+    const instrument=midiChannel===9 ? clip.midi?.drums?.[pitch]?.id : clip.midi?.sampleId;
+    const play=()=>this.playMidiNote(clip,{pitch,velocity:.8,midiChannel},output,ctx.currentTime+.01,.4);
+    if(instrument) void this.prepareRackSample(instrument).then(ok=>{if(ok)play();});
+    else play();
+  }
+
   private applyAutomationAtBar(bar: number, time: number, state: DawState): void {
     if (!this.ctx) return;
     if (state.lowLightSource === 'original' && state.transportMode === 'song') {
@@ -680,7 +769,7 @@ class DawAudioEngine {
       ...(state.legacyRackInSong ? state.stepRows : []),
       ...state.stepPatterns.filter((pattern) => patternIds.has(pattern.id)).flatMap((pattern) => pattern.rows),
     ];
-    const rackIds = [...new Set(rows.flatMap((row) => row.audioAssetId && !row.muted ? [row.audioAssetId] : []))];
+    const rackIds = [...new Set([...rows.flatMap((row) => row.audioAssetId && !row.muted ? [row.audioAssetId] : []), ...this.midiAssetIds(clips)])];
     const sampleRate = 44100;
     const decoder = new OfflineAudioContext(2, 1, sampleRate);
     const offline = new DawAudioEngine();
@@ -688,9 +777,12 @@ class DawAudioEngine {
     for (const id of rackIds) {
       let buffer = this.rackDecoded.get(id);
       if (!buffer) {
+        if(id.startsWith('spliced:')) buffer=await decoder.decodeAudioData(await fetchPrivateMidiSample(id.slice(8)));
+        else {
         const sample = await readRackSample(id);
         if (!sample || !sample.size || sample.size > MAX_RACK_SAMPLE_BYTES) throw new Error('An arrangement sample is missing in this browser.');
         buffer = await decoder.decodeAudioData(await sample.arrayBuffer());
+        }
       }
       if (buffer.duration > MAX_RACK_SAMPLE_SECONDS || buffer.numberOfChannels > 2) throw new Error('An arrangement sample is not supported.');
       offline.rackDecoded.set(id, buffer);
@@ -788,8 +880,16 @@ class DawAudioEngine {
   }
 
   private async prepareRackSample(id: string): Promise<boolean> {
+    if(id.startsWith('spliced:')&&!canUsePrivateMidiSample()) return false;
     if (this.rackDecoded.has(id)) return true;
     try {
+      if(id.startsWith('spliced:')) {
+        if(!this.ctx) return false;
+        const sample=await this.ctx.decodeAudioData(await fetchPrivateMidiSample(id.slice(8)));
+        if(sample.duration>MAX_RACK_SAMPLE_SECONDS||sample.numberOfChannels>2) return false;
+        this.rackDecoded.set(id,sample);
+        return true;
+      }
       if (id.startsWith('playlist:vocal:')) {
         const { readVocalAudio } = await import('../vocal/storage');
         const wave = await readVocalAudio(id.slice('playlist:vocal:'.length));

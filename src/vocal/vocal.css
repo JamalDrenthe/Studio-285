@@ -1106,3 +1106,7 @@
 @media (prefers-reduced-motion: reduce) {
   .v-studio button { transition: none; }
 }
+
+.v-midi-row .v-label { box-shadow: inset 2px 0 #60d7cd; }
+.v-midi-clip { display:flex; gap:6px; align-items:center; background:#174447; color:#d5fffa; text-align:left; }
+.v-midi-clip.muted { opacity:.5; }
