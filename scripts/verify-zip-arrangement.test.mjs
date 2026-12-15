@@ -114,7 +114,7 @@ test('ZIP produces WAV waves and Spliced MIDI in Playlist, Rack, Piano Roll and 
     await button('Play arrangement').click();
     await page.waitForFunction(()=>window.testMidiStarts>=1);
     await button('Stop playback').click();
-    await button('← Vocal Studio').click();
+    await button('Vocal Studio').click();
     await page.locator('[data-vocal-midi="Bass"]').waitFor();
     assert.equal(await button('Mute MIDI Bass').getAttribute('aria-pressed'),'false');
     const before=await page.evaluate(()=>window.testMidiStarts);

@@ -180,7 +180,7 @@ test(
       await picker.getByRole('status').filter({hasText:'maat 1'}).waitFor();
       await picker.getByRole('button',{name:'Channel Rack',exact:true}).click();
       await page.locator('[data-active-view=channelRack]').waitFor();
-      await page.getByRole('button',{name:/Playlist F5/}).click();
+      await page.getByRole('tab',{name:'Playlist',exact:true}).click();
       await page.locator('[data-active-view=playlist]').waitFor();
       const saved = await page.evaluate(async () => {
         const { useDawStore } = await import('/src/store/useDawStore.ts');

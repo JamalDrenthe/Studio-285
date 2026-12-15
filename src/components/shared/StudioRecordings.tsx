@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Radio } from 'lucide-react';
+import { LibraryBig } from 'lucide-react';
 
 const maxBytes = 16 * 1024 * 1024;
 const maxMs = 5 * 60 * 1000;
@@ -9,7 +9,7 @@ type Auth = typeof import('../../firebase/studioCloud');
 type Clip = {url:string; filename:string; blob:Blob; owner?:string};
 const extension = (type:string) => type.includes('wav') ? 'wav' : type.includes('mp4') ? 'm4a' : type.includes('ogg') ? 'ogg' : 'webm';
 
-export function StudioRecordings() {
+export function StudioRecordings({ menuItem = false }: { menuItem?: boolean } = {}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const rec = useRef<MediaRecorder|null>(null);
   const mic = useRef<MediaStream|null>(null);
@@ -119,8 +119,8 @@ export function StudioRecordings() {
   }
 
   return <>
-    <button className="daw-bevel-btn h-7 rounded flex items-center gap-1 px-2 cursor-pointer text-red-400" type="button" aria-label="Open private audio" onClick={()=>void open()}>
-      <Radio className="w-3.5 h-3.5" /><span className="hidden sm:inline">Audio</span>
+    <button className={menuItem ? undefined : "daw-bevel-btn flex size-7 items-center justify-center rounded-md text-slate-300 focus-visible:outline-2 focus-visible:outline-cyan-300"} type="button" aria-label="Open private audio" title="Private audio" onClick={()=>void open()}>
+      <LibraryBig className="size-3.5" aria-hidden="true" />{menuItem && "Private audio"}
     </button>
     <dialog ref={dialog} onClose={close} onCancel={close} aria-labelledby="recordings-title" onKeyDown={e=>e.stopPropagation()}
       className="m-auto max-h-[85dvh] w-[min(94vw,36rem)] rounded-2xl border border-white/15 bg-[#111827] p-5 text-sm text-slate-100 backdrop:bg-black/70">

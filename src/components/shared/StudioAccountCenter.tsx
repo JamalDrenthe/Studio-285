@@ -67,7 +67,7 @@ function AccountDetails({ account, cloud, signOut, busy }: { account: StudioAcco
   </>;
 }
 
-export function StudioAccountCenter() {
+export function StudioAccountCenter({ compact = false }: { compact?: boolean } = {}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [cloud, setCloud] = useState<CloudModule | null>(null);
   const [account, setAccount] = useState<StudioAccount | null | undefined>(undefined);
@@ -104,7 +104,7 @@ export function StudioAccountCenter() {
   }
 
   return <>
-    <button type="button" aria-label="Accountcentrum" onClick={() => void open()} className="flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-cyan-200 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-cyan-300"><UserRound size={13}/> Account</button>
+    <button type="button" aria-label="Accountcentrum" title="Accountcentrum" onClick={() => void open()} className="flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-cyan-200 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-cyan-300"><UserRound size={compact ? 16 : 13} aria-hidden="true"/>{!compact && " Account"}</button>
     <dialog ref={dialog} onClose={() => setVisible(false)} onKeyDown={event => event.stopPropagation()} aria-labelledby="studio-account-title" className="m-auto max-h-[85dvh] w-[min(94vw,36rem)] overflow-auto rounded-2xl border border-white/15 bg-[#111827] p-5 text-sm text-slate-100 backdrop:bg-black/70">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <h2 id="studio-account-title" className="text-lg font-semibold">Accountcentrum</h2>
