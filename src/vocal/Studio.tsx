@@ -597,7 +597,7 @@ export default function Studio({ produce }: { produce: () => void }) {
     if (p.clips.length && p !== untouchedStarter.current && p.name !== 'Low Light 92') {
       if (p.clips.some(c=>!audio.assets.has(c.asset))) throw Error('Relink missing audio before opening Production.');
       const { openLinkedProduction } = await import('./linkedProduction');
-      openLinkedProduction(p);
+      openLinkedProduction(p, audio.assets);
     }
     produce();
   };

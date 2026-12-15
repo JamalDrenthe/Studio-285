@@ -78,11 +78,6 @@ export const MixerView: React.FC = () => {
   const waterfallRef = useRef<HTMLCanvasElement | null>(null);
   const stereoScopeRef = useRef<HTMLCanvasElement | null>(null);
 
-  // Sync audio nodes whenever mixer store mutates
-  useEffect(() => {
-    dawAudioEngine.syncMixerState();
-  }, [channels, masterVolumeDb, masterMuted, masterSolo]);
-
   // Live meters + 3D Spectral Waterfall + Stereo Scope
   useEffect(() => {
     const history: number[][] = Array.from({ length: 14 }, () => Array(24).fill(0));

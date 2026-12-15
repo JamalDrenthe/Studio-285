@@ -3,13 +3,31 @@ import { useDawStore } from '../store/useDawStore';
 import { saveProjectToLibrary } from '../utils/projectStorage';
 import { checkSession, readVocalSession, save } from './storage';
 import { attachVocalTrackIds, productionToVocal, vocalToProduction } from './sharedArrangement';
+import { sourceWaveformPeaks } from '../audio/waveformPeaks';
 import { session, type Session } from './model';
 
-export function openLinkedProduction(p: Session) {
+export function openLinkedProduction(p: Session, assets?: ReadonlyMap<string, AudioBuffer>) {
   checkSession(p);
   const s = useDawStore.getState();
   const existing = s.savedProjects.find(x=>x.snapshot.vocalSessionId===p.id);
   const snapshot = vocalToProduction(p, existing?.snapshot);
+  const old = new Map(existing?.snapshot.playlistClips.map(c => [c.id, c]));
+  const waves = new Map<string, number[]>();
+  for (const clip of snapshot.playlistClips) {
+    if (clip.type !== 'audio') continue;
+    const source = p.clips.find(c => c.id === clip.id);
+    const wave = source && assets?.get(source.asset);
+    if (!source || !wave) continue;
+    const saved = old.get(clip.id);
+    if (saved?.audioAssetId === clip.audioAssetId && saved?.waveformSourceSeconds === wave.duration && saved?.waveformPeaks?.length) continue;
+    let peaks = waves.get(source.asset);
+    if (!peaks) {
+      peaks = sourceWaveformPeaks(wave);
+      waves.set(source.asset, peaks);
+    }
+    clip.waveformPeaks = peaks;
+    clip.waveformSourceSeconds = wave.duration;
+  }
   const result = saveProjectToLibrary({activeProjectId:s.activeProjectId,projects:s.savedProjects},
     {id:existing?.id ?? null,name:p.name,snapshot,saveAsNew:!existing});
   if (!result.ok || !result.project) throw Error(result.error ?? 'The linked Production project could not be saved.');

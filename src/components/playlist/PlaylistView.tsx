@@ -64,6 +64,29 @@ function TrackIcon({ icon, color }: { icon: string; color: string }) {
   }
 }
 
+function ClipWaveform({ clip, width, bpm }: { clip: PlaylistClip; width: number; bpm: number }) {
+  const peaks = clip.waveformPeaks;
+  if (!peaks?.length) return <span className="text-[8px] text-slate-400 truncate">Audio</span>;
+  const source = clip.waveformSourceSeconds;
+  const bins = Math.max(1, Math.min(512, Math.floor(width / 2)));
+  const start = source ? (clip.audioOffsetBars ?? 0) * 240 / bpm / source : 0;
+  const length = source ? clip.lengthBars * 240 / bpm / source : 1;
+  const envelopePeak = Math.max(.12, ...peaks);
+  const segments = Array.from({ length: bins }, (_, i) => {
+    const a = Math.floor((start + i * length / bins) * peaks.length);
+    const b = Math.ceil((start + (i + 1) * length / bins) * peaks.length);
+    let peak = 0;
+    for (let j = Math.max(0, a); j < Math.min(peaks.length, b); j++) peak = Math.max(peak, peaks[j] ?? 0);
+    const x = i + .5;
+    const y = Math.max(.18, Math.sqrt(Math.min(1, peak / envelopePeak)) * 7.7);
+    return `M${x},${8 - y} V${8 + y}`;
+  }).join(' ');
+  return <svg data-audio-waveform={clip.id} role="img" aria-label="Audio waveform"
+    className="w-full h-full" viewBox={`0 0 ${bins} 16`} preserveAspectRatio="none">
+    <path d={segments} stroke={clip.color} strokeWidth=".82" fill="none" />
+  </svg>;
+}
+
 export const PlaylistView: React.FC = () => {
   const tracks = useDawStore((s) => s.playlistTracks);
   const clips = useDawStore((s) => s.playlistClips);
@@ -77,6 +100,7 @@ export const PlaylistView: React.FC = () => {
   }, [revealId]);
   const hasStarter = clips.some((clip) => clip.audioAssetId === STARTER_ASSET_ID || clip.id.startsWith('low-light-private-') || clip.id.startsWith('low-light-native-') || clip.lowLightOriginal);
   const currentBar = useDawStore((s) => s.currentBar);
+  const bpm = useDawStore((s) => s.bpm);
   const loopEnabled = useDawStore((s) => s.loopEnabled);
   const loopStartBar = useDawStore((s) => s.loopStartBar);
   const loopEndBar = useDawStore((s) => s.loopEndBar);
@@ -519,8 +543,9 @@ export const PlaylistView: React.FC = () => {
                             <button
                               type="button"
                               aria-label={`Mute ${track.name}`}
+                              aria-pressed={track.muted}
                               onClick={() => toggleTrackMute(track.id)}
-                              className={`w-3 h-3 rounded-full flex items-center justify-center cursor-pointer ${
+                              className={`w-6 h-4 shrink-0 rounded-full flex items-center justify-center cursor-pointer ${
                                 track.muted ? 'bg-slate-700 text-slate-400' : 'bg-emerald-400/20 text-emerald-400'
                               }`}
                             >
@@ -652,7 +677,7 @@ export const PlaylistView: React.FC = () => {
                                 boxShadow: clip.muted ? 'none' : `inset 0 0 12px ${clip.color}30`,
                               }}
                               className={`absolute rounded-[4px] border overflow-hidden cursor-grab active:cursor-grabbing select-none ${
-                                (clip.muted || !lowLightClipInSource(clip,lowLightSource)) ? 'opacity-40 grayscale' : ''
+                                (track.muted || clip.muted || !lowLightClipInSource(clip,lowLightSource)) ? 'opacity-40 grayscale' : ''
                               }`}
                             >
                               <div
@@ -663,18 +688,8 @@ export const PlaylistView: React.FC = () => {
                               </div>
                               {/* Clip Content: Waveform or Pattern bars */}
                               <div className="h-[18px] px-0.5 flex items-center gap-[1px] overflow-hidden">
-                                {clip.type === 'audio' && clip.waveformPeaks ? (
-                                  clip.waveformPeaks.slice(0, Math.min(48, Math.floor(width / 3))).map((pk, idx) => (
-                                    <div
-                                      key={idx}
-                                      className="flex-1 rounded-full"
-                                      style={{
-                                        height: `${Math.round(pk * 95)}%`,
-                                        backgroundColor: clip.color,
-                                        opacity: 0.85,
-                                      }}
-                                    />
-                                  ))
+                                {clip.type === 'audio' ? (
+                                  <ClipWaveform clip={clip} width={width} bpm={bpm} />
                                 ) : (
                                   <div className="w-full h-full relative">
                                     {[0.15, 0.45, 0.72, 0.3, 0.6].map((yPos, idx) => (
