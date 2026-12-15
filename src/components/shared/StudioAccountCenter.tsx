@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { decisionLabel,inclusiveDate,statusLabel,studioPlans,subscriptionStatus,type Membership } from '../../firebase/studioMembership';
 import { Cloud, LogIn, ShieldCheck, UserRound } from 'lucide-react';
 import type { StudioAccount, StudioAdmin } from '../../firebase/studioCloud';
 
+const StudioAdminDashboard = lazy(async () => ({default:(await import('./StudioAdminDashboard')).StudioAdminDashboard}));
 type CloudModule = typeof import('../../firebase/studioCloud');
 const button = 'inline-flex min-h-9 items-center gap-2 rounded-lg border border-white/15 px-3 py-1.5 text-slate-100 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-cyan-300 disabled:opacity-50';
 
@@ -11,12 +13,14 @@ function AccountDetails({ account, cloud, signOut, busy }: { account: StudioAcco
   const [section, setSection] = useState<'account' | 'admin'>('account');
   const [presetCount, setPresetCount] = useState<number | null>(null);
   const [presetsUnavailable, setPresetsUnavailable] = useState(false);
+  const [membership,setMembership]=useState<Membership | null>(null);
   const [check, setCheck] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
     const active = () => !controller.signal.aborted;
     setAdmin(null);
+    setMembership(null);
     setAccess('checking');
     setPresetCount(null);
     setPresetsUnavailable(false);
@@ -24,6 +28,7 @@ function AccountDetails({ account, cloud, signOut, busy }: { account: StudioAcco
       if (!active()) return;
       setAdmin(result);
       setAccess(result ? 'owner' : 'member');
+      if (!result) void import('../../firebase/studioAdminDirectory').then(module=>module.myMembership(account.uid)).then(value=>{if(active())setMembership(value);}).catch(()=>{});
     }).catch(() => { if (active()) setAccess('unavailable'); });
     void cloud.listMixPresets().then(result => {
       if (active()) setPresetCount(result.length);
@@ -47,20 +52,11 @@ function AccountDetails({ account, cloud, signOut, busy }: { account: StudioAcco
       {admin && <button type="button" aria-pressed={section === 'admin'} className={button} onClick={() => setSection('admin')}><ShieldCheck size={16}/> Beheerdashboard</button>}
     </nav>
     {section === 'admin' && admin ? (
-      <section aria-label="Beheerdashboard" className="mt-4 space-y-3">
-        <h3 className="text-base font-semibold">Beheerdashboard</h3>
-        <dl className="grid gap-2 sm:grid-cols-2">
-          <div className="rounded-lg border border-white/10 p-3"><dt className="text-slate-400">Beheerrechten</dt><dd className="font-medium text-cyan-200">Eigenaar · server geverifieerd</dd></div>
-          <div className="rounded-lg border border-white/10 p-3"><dt className="text-slate-400">Firebase project</dt><dd className="break-all">{admin.project}</dd></div>
-          <div className="rounded-lg border border-white/10 p-3"><dt className="text-slate-400">Aanmelding</dt><dd>{admin.identityProvider} · geverifieerd</dd></div>
-          <div className="rounded-lg border border-white/10 p-3"><dt className="text-slate-400">Privéopslag presets</dt><dd>{presetStatus}</dd></div>
-        </dl>
-        <p className="text-slate-400">Gecontroleerd om {new Date(admin.checkedAt).toLocaleTimeString('nl-NL')}. Dit dashboard geeft geen toegang tot bestanden van andere gebruikers.</p>
-        <button type="button" className={button} onClick={() => setCheck(c => c + 1)}>Status opnieuw controleren</button>
-      </section>
+      <Suspense fallback={<p role="status">Beheer laden…</p>}><StudioAdminDashboard ownerUid={account.uid}/></Suspense>
     ) : (
       <section aria-label="Mijn account" className="mt-4 space-y-2">
-        <p>Rol: {access === 'owner' ? 'Eigenaar' : access === 'member' ? 'Studiolid' : access === 'checking' ? 'Wordt gecontroleerd' : 'Niet bevestigd'}</p>
+        <p>Rol: {access === 'owner' ? 'Eigenaar' : access === 'member' ? (membership?.decision==='approved'?'Studiolid':'Studio account') : access === 'checking' ? 'Wordt gecontroleerd' : 'Niet bevestigd'}</p>
+        {access==='member'&&<p>{membership?<>Aanvraag: {decisionLabel[membership.decision]}. Abonnement: {statusLabel[subscriptionStatus(membership)]}{membership.plan?' · '+studioPlans[membership.plan].name:''}{membership.expiresAt?' · geldig t/m '+inclusiveDate(membership.expiresAt):''}.</>:'Aanvraagstatus niet bevestigd.'}</p>}
         <p className="flex items-center gap-2"><Cloud size={16}/> Privéopslag voor mixerpresets: {presetStatus}{presetCount !== null ? ' · ' + presetCount + ' recente presets' : ''}</p>
         <p className="text-slate-400">Projecten in Project Manager blijven in deze browser. Bekijk Cloud presets in de mixer om je opgeslagen presets te beheren.</p>
         {access === 'unavailable' && <button type="button" className={button} onClick={() => setCheck(c => c + 1)}>Beheerrechten opnieuw controleren</button>}
@@ -107,7 +103,7 @@ export function StudioAccountCenter({ compact = false }: { compact?: boolean } =
 
   return <>
     <button type="button" aria-label="Accountcentrum" title="Accountcentrum" onClick={() => void open()} className="flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-cyan-200 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-cyan-300"><UserRound size={compact ? 16 : 13} aria-hidden="true"/>{!compact && " Account"}</button>
-    <dialog ref={dialog} onClose={() => setVisible(false)} onKeyDown={event => event.stopPropagation()} aria-labelledby="studio-account-title" className="m-auto max-h-[85dvh] w-[min(94vw,36rem)] overflow-auto rounded-2xl border border-white/15 bg-[#111827] p-5 text-sm text-slate-100 backdrop:bg-black/70">
+    <dialog ref={dialog} onClose={() => setVisible(false)} onKeyDown={event => event.stopPropagation()} aria-labelledby="studio-account-title" className="m-auto max-h-[85dvh] w-[min(94vw,64rem)] overflow-auto rounded-2xl border border-white/15 bg-[#111827] p-5 text-sm text-slate-100 backdrop:bg-black/70">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <h2 id="studio-account-title" className="text-lg font-semibold">Accountcentrum</h2>
         <form method="dialog"><button className={button}>Sluiten</button></form>
