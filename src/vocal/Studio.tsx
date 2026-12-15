@@ -1032,12 +1032,12 @@ export default function Studio({ produce, initialCommand }: { produce: () => voi
                         aria-pressed={a.mute} onClick={() => update({ mute: !a.mute }, a)}>M</button>
                       <button type="button" title="Solo" aria-label={'Solo ' + a.name}
                         aria-pressed={a.solo} onClick={() => update({ solo: !a.solo }, a)}>S</button>
-                      <button type="button" className="v-track-arm" title="Record enable" aria-label={'Record enable ' + a.name}
-                        aria-pressed={armed?.id === a.id} disabled={locked}
-                        onClick={() => setArmedId(armed?.id === a.id ? '' : a.id)}>R</button>
                       <button type="button" className="v-track-input" title="Input monitoring · use headphones"
                         aria-label={'Input monitoring ' + a.name} aria-pressed={monitorId === a.id}
                         disabled={locked || monitorBusy} onClick={() => void toggleMonitor(a)}>I</button>
+                      <button type="button" className="v-track-arm" title="Record enable" aria-label={'Record enable ' + a.name}
+                        aria-pressed={armed?.id === a.id} disabled={locked}
+                        onClick={() => setArmedId(armed?.id === a.id ? '' : a.id)}>R</button>
                     </div>
                     <div className="v-track-faders">
                       <input type="range" className="v-track-volume" aria-label={'Track volume: ' + a.name}
