@@ -1,8 +1,0 @@
-{
-  "name": "studio285-handoff",
-  "private": true,
-  "type": "module",
-  "engines": { "node": "24.x" },
-  "scripts": { "start": "node server.mjs" },
-  "dependencies": { "jose": "6.3.1" }
-}
