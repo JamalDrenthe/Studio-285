@@ -89,7 +89,7 @@ test('Eleven linked audio tracks survive Production to Vocal Studio and back', {
     const bpm = page.getByRole('spinbutton',{name:'BPM',exact:true});
     assert.equal(await bpm.inputValue(),'129');
     await bpm.fill('131');
-    await page.locator('.v-track').filter({hasText:'Stem 2'}).getByRole('button',{name:'M',exact:true}).click();
+    await page.locator('.v-track').filter({hasText:'Stem 2'}).getByRole('button',{name:'Mute Stem 2',exact:true}).click();
     await button('Production').click();
     await page.waitForFunction(()=>document.querySelectorAll('[data-playlist-clip]').length===11);
     const state=await page.evaluate(async()=>{
