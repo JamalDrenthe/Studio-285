@@ -1,4 +1,4 @@
-export const id = () => crypto.randomUUID();
+export const id = (): string => crypto.randomUUID();
 export const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(n, hi));
 export const gain = (db: number) => 10 ** (db / 20);
 export const db = (level: number) => 20 * Math.log10(Math.max(1e-5, level));

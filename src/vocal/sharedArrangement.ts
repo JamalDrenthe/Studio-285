@@ -1,0 +1,124 @@
+import { clamp, track, type Session, type Track, type Clip } from './model';
+import type { DawProjectSnapshot, PlaylistClip, PlaylistTrack, TrackCategory } from '../types/daw';
+import { createBlankArrangementSnapshot } from '../utils/projectStorage';
+
+export const VOCAL_PLAYLIST_ASSET = 'playlist:vocal:';
+export const toProductionAsset = (asset: string) =>
+  asset.startsWith('rack:playlist:') ? asset.slice(5) : VOCAL_PLAYLIST_ASSET + asset;
+export function toVocalAsset(asset: string) {
+  if (asset.startsWith(VOCAL_PLAYLIST_ASSET)) return asset.slice(VOCAL_PLAYLIST_ASSET.length);
+  if (asset.startsWith('playlist:')) return 'rack:' + asset;
+  throw Error('This audio source is not stored locally. Import it before syncing.');
+}
+const barSeconds = (bpm: number) => 240 / bpm;
+const category = (t: Track): TrackCategory => t.bus === 'Vocals' ? 'vocal' :
+  /drums/i.test(t.name) ? 'drums' : /bass/i.test(t.name) ? 'bass' :
+    /perc/i.test(t.name) ? 'perc' : /guitar/i.test(t.name) ? 'guitar' : 'fx';
+
+export function vocalToProduction(session: Session, previous?: DawProjectSnapshot): DawProjectSnapshot {
+  if (session.bpm < 40 || session.bpm > 240) throw Error('Tempo is outside the sync range.');
+  const base = previous ?? createBlankArrangementSnapshot();
+  const currentVocalIds = new Set(session.tracks.map(t=>t.id));
+  const nativeTracks = previous ? previous.playlistTracks.flatMap(t => {
+    if (!t.vocalTrackId) return [t];
+    if (!currentVocalIds.has(t.vocalTrackId) && base.playlistClips.some(c=>c.trackId===t.id && c.type!=='audio'))
+      return [{...t,vocalTrackId:undefined}];
+    return [];
+  }) : [];
+  const nativeIds = new Set(nativeTracks.filter(t=>!previous?.playlistTracks.find(x=>x.id===t.id)?.vocalTrackId).map(t => t.id));
+  const nativeClips = base.playlistClips.filter(c => c.type !== 'audio' || nativeIds.has(c.trackId));
+  const linked = new Map((previous?.playlistTracks ?? []).flatMap(t => t.vocalTrackId ? [[t.vocalTrackId, t] as const] : []));
+  const occupiedInserts = new Set([
+    ...nativeTracks.filter(t => nativeClips.some(c => c.trackId === t.id)).map(t => t.mixerInsert),
+    ...(base.stepPatterns?.flatMap(p => p.rows.filter(r => r.steps.some(Boolean)).map(r => r.mixerInsert)) ?? []),
+    ...(base.legacyRackInSong ? base.stepRows.filter(r => r.steps.some(Boolean)).map(r => r.mixerInsert) : []),
+  ]);
+  if (base.pianoRollNotes.length) [5,7,9].forEach(insert => occupiedInserts.add(insert));
+  const reserved = new Set([...occupiedInserts, ...session.tracks.flatMap(t => {
+    const channel = linked.get(t.id)?.mixerInsert;
+    return channel && !occupiedInserts.has(channel) ? [channel] : [];
+  })]);
+  let nextTrackId = Math.max(0, ...nativeTracks.map(t=>t.id), ...Array.from(linked.values(),t=>t.id)) + 1;
+  const rows = session.tracks.map(t => {
+    const before = linked.get(t.id);
+    const keep = before && !occupiedInserts.has(before.mixerInsert);
+    const insert = keep ? before.mixerInsert : base.mixerChannels.find(ch => ch.id > 0 && !reserved.has(ch.id))?.id;
+    if (!insert) throw Error('Production has too few free mixer inserts for this session.');
+    reserved.add(insert);
+    const trackId = before?.id ?? nextTrackId++;
+    const row: PlaylistTrack = {
+      id: trackId, numberLabel: trackId, vocalTrackId: t.id, name: t.name, color: t.color,
+      category: before?.category ?? category(t), mixerInsert: insert, muted: t.mute, solo: t.solo, icon: 'music',
+    };
+    return { row, t, before };
+  });
+  const byId = new Map(rows.map(a => [a.t.id, a.row.id]));
+  const seconds = barSeconds(session.bpm);
+  const audio = session.clips.map(c => {
+    const end = (c.start + c.length) / seconds;
+    const trackId = byId.get(c.track);
+    if (!trackId || end > 90) throw Error('A clip runs beyond the 90-bar Production playlist.');
+    return {
+      id: c.id, type:'audio' as const, trackId, name:c.name, startBar:1 + c.start / seconds,
+      lengthBars:c.length / seconds, audioOffsetBars:c.offset / seconds, muted:c.muted,
+      audioAssetId:toProductionAsset(c.asset), color:session.tracks.find(t=>t.id===c.track)!.color,
+      audioTrimDb:c.trim, audioFadeInSeconds:c.fadeIn, audioFadeOutSeconds:c.fadeOut,
+      waveformPeaks:previous?.playlistClips.find(old=>old.id===c.id)?.waveformPeaks,
+    };
+  });
+  const end = Math.max(1, ...audio.map(c => c.startBar + c.lengthBars));
+  return {
+    ...base, vocalSessionId:session.id, bpm:session.bpm, masterVolumeDb:session.master.level,
+    playlistTracks:[...rows.map(a=>a.row), ...nativeTracks],
+    playlistClips:[...nativeClips,...audio],
+    loopEnabled:previous?.loopEnabled ?? false, loopEndBar:Math.max(base.loopEndBar, Math.ceil(end)),
+    mixerChannels:base.mixerChannels.map(ch => {
+      const row = rows.find(a=>a.row.mixerInsert===ch.id);
+      if (!row) return ch;
+      const t = row.t;
+      const dry = row.before?.mixerInsert === ch.id ? ch : {
+        ...ch, muted:false, solo:false, routedToMaster:true, reverbWet:0, delayWet:0,
+        activeBadges:[], fxSlots:ch.fxSlots.map(slot=>({...slot, enabled:false})),
+      };
+      return { ...dry, name:t.name, color:t.color, volumeDb:t.volume, pan:t.pan / 100, muted:false, solo:false };
+    }),
+  };
+}
+
+export function attachVocalTrackIds(p: DawProjectSnapshot, sessionId: string): DawProjectSnapshot {
+  const withAudio = new Set(p.playlistClips.filter(c=>c.type==='audio' && c.audioAssetId).map(c=>c.trackId));
+  return {...p,vocalSessionId:sessionId,playlistTracks:p.playlistTracks.map(t=>
+    !t.vocalTrackId && withAudio.has(t.id) ? {...t,vocalTrackId:'prod-'+sessionId+'-'+t.id} : t)};
+}
+
+export function productionToVocal(p: DawProjectSnapshot, original: Session, name = original.name): Session {
+  if (p.vocalSessionId !== original.id) throw Error('The active Production arrangement is not linked to this session.');
+  const clips = p.playlistClips.filter(c => c.type === 'audio' && c.audioAssetId);
+  const used = new Set(clips.map(c=>c.trackId));
+  const oldTracks = new Map(original.tracks.map(t=>[t.id,t]));
+  const oldClips = new Map(original.clips.map(c=>[c.id,c]));
+  const rows = p.playlistTracks.filter(t => t.vocalTrackId || used.has(t.id)).map((t,i) => {
+    const current = t.vocalTrackId && oldTracks.get(t.vocalTrackId);
+    const prev = current || {...track(t.name,i,'Flat'), id:t.vocalTrackId ?? 'prod-'+original.id+'-'+t.id};
+    const strip = p.mixerChannels.find(ch=>ch.id===t.mixerInsert);
+    return {
+      productionId:t.id,
+      vocal:{...prev, name:t.name, color:t.color, mute:t.muted || !!strip?.muted, solo:t.solo || !!strip?.solo,
+        volume:clamp(strip?.volumeDb ?? 0,-60,10), pan:clamp((strip?.pan ?? 0)*100,-100,100),
+        bus:current ? current.bus : t.category === 'vocal' ? 'Vocals' : 'Music'},
+    };
+  });
+  const map = new Map(rows.map(t=>[t.productionId,t.vocal.id]));
+  const seconds = barSeconds(p.bpm);
+  function transferClip(c: PlaylistClip): Clip {
+    const trackId = map.get(c.trackId);
+    if (!trackId) throw Error('A Production clip is missing its track.');
+    const originalClip = oldClips.get(c.id);
+    return { id:c.id, asset:toVocalAsset(c.audioAssetId!),track:trackId,name:c.name,
+      start:(c.startBar-1)*seconds,offset:(c.audioOffsetBars ?? 0)*seconds,length:c.lengthBars*seconds,
+      trim:c.audioTrimDb ?? originalClip?.trim ?? 0,fadeIn:c.audioFadeInSeconds ?? originalClip?.fadeIn ?? 0,
+      fadeOut:c.audioFadeOutSeconds ?? originalClip?.fadeOut ?? 0,muted:!!c.muted };
+  }
+  return {...original,name,bpm:p.bpm,tracks:rows.length ? rows.map(t=>t.vocal) : [track('Lead Vocal',0)],
+    clips:clips.map(transferClip), master:{...original.master,level:clamp(p.masterVolumeDb,-60,10)}};
+}

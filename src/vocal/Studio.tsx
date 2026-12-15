@@ -593,6 +593,12 @@ export default function Studio({ produce }: { produce: () => void }) {
     change({ ...p, master: { ...p.master, [key]: value } }, true);
   const switchMode = async () => {
     await save(p);
+    // Leave the unrelated Production arrangement untouched when opening the untouched factory starter.
+    if (p.clips.length && p !== untouchedStarter.current && p.name !== 'Low Light 92') {
+      if (p.clips.some(c=>!audio.assets.has(c.asset))) throw Error('Relink missing audio before opening Production.');
+      const { openLinkedProduction } = await import('./linkedProduction');
+      openLinkedProduction(p);
+    }
     produce();
   };
   return (
@@ -621,7 +627,7 @@ export default function Studio({ produce }: { produce: () => void }) {
           <Redo2 size={16} />
         </button>
         <i />
-        <button disabled={running || locked} onClick={() => void switchMode().catch(error)}>
+        <button disabled={running || locked} onClick={() => void run(switchMode)}>
           <Layers size={15} />
           Production
         </button>

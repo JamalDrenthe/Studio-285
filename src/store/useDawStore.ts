@@ -797,6 +797,7 @@ export const useDawStore = create<DawState>((set, get) => ({
       stepPatterns: s.stepPatterns,
       legacyRackInSong: s.legacyRackInSong,
       lowLightSource: s.lowLightSource,
+      vocalSessionId: saveAsNew ? undefined : s.savedProjects.find(p => p.id === s.activeProjectId)?.snapshot.vocalSessionId,
       selectedStepRowId: s.selectedStepRowId,
       pianoRollNotes: s.pianoRollNotes,
       pianoRollScaleLock: s.pianoRollScaleLock,

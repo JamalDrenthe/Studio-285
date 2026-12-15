@@ -70,11 +70,20 @@ export const ProjectManagerModal: React.FC = () => {
 
   if (activeModal !== 'projects') return null;
 
-  const handleSave = (saveAsNew: boolean) => {
+  const handleSave = async (saveAsNew: boolean) => {
     const res = saveCurrentProject(nameInput, saveAsNew);
     if (!res.ok || !res.project) {
       setFeedback({ kind: 'error', text: res.error ?? 'Could not save arrangement.' });
       return;
+    }
+    if (res.project.snapshot.vocalSessionId) {
+      try {
+        const { syncActiveProductionToVocal } = await import('../../vocal/linkedProduction');
+        await syncActiveProductionToVocal();
+      } catch (e) {
+        setFeedback({kind:'error',text:'Saved in Production. Vocal sync failed: '+ (e instanceof Error ? e.message : 'unknown error')});
+        return;
+      }
     }
     setNameInput(res.project.name);
     setFeedback({
