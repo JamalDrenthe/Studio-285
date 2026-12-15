@@ -288,7 +288,7 @@
 }
 .v-ruler > button,
 .v-label {
-  flex: 0 0 192px;
+  flex: 0 0 var(--v-track-header);
   position: sticky;
   left: 0;
   z-index: 4;
@@ -782,10 +782,6 @@
   .v-tools h3 {
     margin: 0;
   }
-  .v-ruler > button,
-  .v-label {
-    flex-basis: 146px;
-  }
   .v-label > span {
     display: none;
   }
@@ -798,9 +794,6 @@
   }
   .v-project span {
     max-width: 96px;
-  }
-  .v-headline {
-    margin-left: -46px;
   }
   .v-inspector fieldset {
     min-width: 0;
@@ -1362,4 +1355,78 @@
 @media (max-width: 345px) {
   .v-studio .v-transport-views button > svg { display: none; }
   .v-studio .v-head .v-brand { letter-spacing: .04em; }
+}
+
+/* Inline audio track controls, sharing the ruler and playhead header width. */
+.v-studio { --v-track-header: 358px; }
+.v-studio .v-audio-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 88px;
+  gap: 7px;
+  cursor: default;
+  padding: 5px 8px;
+}
+.v-studio .v-audio-header > div { min-width: 0; padding: 0; }
+.v-studio .v-track-select {
+  display: grid;
+  grid-template-columns: 15px 26px minmax(0, 1fr);
+  align-items: center;
+  justify-items: start;
+  gap: 5px;
+  min-width: 0;
+  width: 100%;
+  min-height: 34px;
+  background: transparent;
+  border-color: transparent;
+  padding: 0;
+  text-align: left;
+}
+.v-track-index { color: #b7c4d6; font: 10px ui-monospace, monospace; }
+.v-track-icon {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 27px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--ink) 16%, #101823);
+  color: var(--ink);
+}
+.v-track-select b { display: block; width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.v-track-switches, .v-track-faders { display: flex; align-items: center; gap: 4px; }
+.v-studio .v-track-switches button { padding: 0; width: 23px; min-height: 28px; }
+.v-studio .v-track-switches button[aria-pressed='true'] { background: #254657; border-color: #9cdeed; color: #e0f9ff; }
+.v-studio .v-track-switches .v-track-arm[aria-pressed='true'] { background: #a82f4f; border-color: #ff9bb5; color: white; }
+.v-studio .v-track-switches .v-track-input[aria-pressed='true'] { background: #674915; border-color: #efc678; color: #fff3d4; }
+.v-track-faders { gap: 6px; }
+.v-studio .v-track-volume { margin: 0; flex: 1; min-width: 0; }
+.v-track-pan {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: 0 0 27px;
+  height: 27px;
+  border-radius: 50%;
+  border: 1px solid #74879e;
+  background: linear-gradient(145deg,#465975,#1c2638 70%);
+}
+.v-track-pan span {
+  width: 2px;
+  height: 8px;
+  background: #c9efff;
+  border-radius: 2px;
+  transform-origin: 50% 11px;
+  transform: translateY(-7px) rotate(var(--v-pan-angle));
+}
+.v-studio .v-track-pan input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; }
+.v-studio .v-audio-header :is(button,input):focus-visible,
+.v-track-pan:focus-within { outline: 2px solid #a6e8f4; outline-offset: 2px; }
+.v-studio .v-track-volume::-webkit-slider-thumb { width: 13px; height: 13px; }
+.v-studio .v-track-volume::-moz-range-thumb { width: 13px; height: 13px; border: 0; border-radius: 50%; background: var(--ink); }
+@media (max-width: 640px) {
+  .v-studio { --v-track-header: 200px; }
+  .v-track:has(> .v-audio-header) { height: 79px; }
+  .v-studio .v-audio-header { grid-template-columns: minmax(0,1fr) 59px; grid-template-rows: 27px 32px; gap: 4px 6px; }
+  .v-studio .v-track-select { grid-column: 1 / -1; min-height: 27px; }
+  .v-studio .v-track-switches button { width: 25px; min-height: 32px; }
+  .v-track-pan { flex-basis: 25px; height: 25px; }
 }

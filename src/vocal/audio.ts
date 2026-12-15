@@ -369,10 +369,9 @@ export class VocalAudio {
     this.progress('Mixdown · 48 kHz');
     return encodeStereoWav(await ctx.startRendering());
   }
-  async openInput(device: string) {
-    const ctx = await this.init();
+  private requestInput(device: string) {
     if (!navigator.mediaDevices?.getUserMedia) throw Error('Use HTTPS or localhost to access a microphone');
-    const stream = await navigator.mediaDevices.getUserMedia({
+    return navigator.mediaDevices.getUserMedia({
       audio: {
         deviceId: device ? { exact: device } : undefined,
         channelCount: 1,
@@ -381,6 +380,10 @@ export class VocalAudio {
         noiseSuppression: false,
       },
     });
+  }
+  async openInput(device: string) {
+    const ctx = await this.init();
+    const stream = await this.requestInput(device);
     try {
       this.mic = ctx.createMediaStreamSource(stream);
     } catch (e) {
@@ -389,6 +392,54 @@ export class VocalAudio {
     }
     this.input = ctx.createAnalyser();
     this.mic.connect(this.input);
+  }
+  private monitorGeneration = 0;
+  private monitored?: { source: MediaStreamAudioSourceNode; graph: ReturnType<typeof mixGraph>; trackId: string };
+  private monitorSession(p: Session, trackId: string): Session | undefined {
+    const track = p.tracks.find(track => track.id === trackId);
+    if (!track) return;
+    return { ...p, clips: [], midiOverlays: undefined, tracks: [{
+      ...track, automation: [], mute: track.mute || (!track.solo && p.tracks.some(track => track.solo)),
+    }] };
+  }
+  async startMonitoring(project: () => Session, trackId: string, device: string, onEnded: () => void) {
+    this.stopMonitoring();
+    const generation = this.monitorGeneration;
+    const ctx = await this.init();
+    if (generation !== this.monitorGeneration) return false;
+    const stream = await this.requestInput(device);
+    const session = this.monitorSession(project(), trackId);
+    if (generation !== this.monitorGeneration || !session) {
+      stream.getTracks().forEach(track => track.stop());
+      return false;
+    }
+    let source: MediaStreamAudioSourceNode | undefined, graph: ReturnType<typeof mixGraph> | undefined;
+    try {
+      source = ctx.createMediaStreamSource(stream);
+      graph = mixGraph(ctx, session, ctx.currentTime, 0);
+      source.connect(graph.strips[0].input);
+      this.monitored = { source, graph, trackId };
+      stream.getAudioTracks().forEach(track => track.addEventListener('ended', () => {
+        if (generation !== this.monitorGeneration) return;
+        this.stopMonitoring();
+        onEnded();
+      }, { once: true }));
+      return true;
+    } catch (error) {
+      stream.getTracks().forEach(track => track.stop());
+      source?.disconnect();
+      graph?.close();
+      throw error;
+    }
+  }
+  stopMonitoring() {
+    this.monitorGeneration++;
+    const active = this.monitored;
+    this.monitored = undefined;
+    if (!active) return;
+    active.source.mediaStream.getTracks().forEach(track => track.stop());
+    active.source.disconnect();
+    active.graph.close();
   }
   private waitForSignal(signal:AbortSignal):Promise<void> {
     return new Promise((resolve,reject)=>{
@@ -493,6 +544,10 @@ export class VocalAudio {
   }
   sync(p:Session){
     this.graph?.sync(p);
+    if (this.monitored) {
+      const session = this.monitorSession(p, this.monitored.trackId);
+      if (session) this.monitored.graph.sync(session);
+    }
     if(this.midiTransport&&(this.tempoState?.bpm!==p.bpm||this.tempoState?.meta!==p.productionTempo)){
       this.tempoState={bpm:p.bpm,meta:p.productionTempo};
       this.midiTransport.update(timingOf(p));
@@ -500,6 +555,7 @@ export class VocalAudio {
     }
   }
   async stop() {
+    this.stopMonitoring();
     this.midiTransport?.stop();
     this.midiTransport=undefined;
     this.backingStretch.forEach(voice=>voice.stop());

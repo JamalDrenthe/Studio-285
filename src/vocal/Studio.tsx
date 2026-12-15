@@ -1,7 +1,7 @@
 import { canRouteStudioKey, editShortcut, readRecordCountIn, writeRecordCountIn } from '../utils/studioShortcuts';
 import { clampBpm, PPQN } from '../tempo/tempoMap';
 import { getTempoMap } from '../tempo/projectTempo';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { JdBrandMark } from '../components/shared/JdBrandMark';
 import {
   AudioWaveform,
@@ -126,8 +126,11 @@ export default function Studio({ produce, initialCommand }: { produce: () => voi
   }, [studioMenu]);
   const [editing, showEditor] = useState(false);
   const [checking, check] = useState(false);
-  const [monitor, listen] = useState(false),
-    [count, setCount] = useState(readRecordCountIn),
+  const [armedId, setArmedId] = useState('');
+  const [monitorId, setMonitorId] = useState('');
+  const [monitorBusy, setMonitorBusy] = useState(false);
+  const recordingTarget = useRef<Track | null>(null);
+  const [count, setCount] = useState(readRecordCountIn),
     [snap, grid] = useState(false),
     [writing, setWriting] = useState('');
   const waiting=useRef<AbortController|null>(null);
@@ -178,6 +181,8 @@ export default function Studio({ produce, initialCommand }: { produce: () => voi
     m = t.mix,
     c = p.clips.find((c) => c.id === cid && c.track === t.id);
   const src = c && audio.assets.get(c.asset);
+  const armed = p.tracks.find(track => track.id === armedId);
+  const recordTarget = armed ?? t;
   const running = mode === 'record' || mode === 'play',
     locked = mode === 'busy' || mode === 'record';
   const timelineTempo=getTempoMap({...p.productionTempo,bpm:p.bpm});
@@ -249,6 +254,9 @@ export default function Studio({ produce, initialCommand }: { produce: () => voi
   }
   async function open(next: Session, lib = undefined as Awaited<ReturnType<typeof restore>> | undefined) {
     lib ??= await restore(next);
+    audio.stopMonitoring();
+    setMonitorId('');
+    setArmedId('');
     unpersisted.current.clear();
     audio.assets = lib;
     audio.cache.clear();
@@ -385,7 +393,7 @@ export default function Studio({ produce, initialCommand }: { produce: () => voi
       });
   }, [p, ready]);
   useEffect(() => {
-    if (running) audio.sync(p);
+    audio.sync(p);
   }, [p]);
   useEffect(() => {
     if (!running) return;
@@ -471,7 +479,35 @@ export default function Studio({ produce, initialCommand }: { produce: () => voi
     choose(target);
     file.current?.click();
   }
+  async function toggleMonitor(target: Track) {
+    if (locked || monitorBusy) return;
+    if (monitorId === target.id) {
+      audio.stopMonitoring();
+      setMonitorId('');
+      message('Monitoring off');
+      return;
+    }
+    setMonitorBusy(true);
+    setMonitorId('');
+    message('Opening microphone · use headphones');
+    try {
+      if (await audio.startMonitoring(() => current.current, target.id, input, () => {
+        setMonitorId('');
+        message('Microphone disconnected');
+      })) {
+        setMonitorId(target.id);
+        enumerate();
+        message('Monitoring · ' + target.name + ' · use headphones');
+      }
+    } catch (e) {
+      error(e);
+    } finally {
+      setMonitorBusy(false);
+    }
+  }
   async function testMic() {
+    audio.stopMonitoring();
+    setMonitorId('');
     setMode('busy');
     message('Opening microphone…');
     try {
@@ -510,7 +546,15 @@ export default function Studio({ produce, initialCommand }: { produce: () => voi
     };
   }, [checking]);
   async function play(record = false, point = cursor, next = p, waitForInput=false) {
-    if (mode === 'busy') return;
+    if (mode === 'busy' || monitorBusy) return;
+    const target = record ? recordTarget : null;
+    const monitorTake = target !== null && monitorId === target.id;
+    if (target) {
+      audio.stopMonitoring();
+      if (!monitorTake) setMonitorId('');
+      recordingTarget.current = target;
+      choose(target);
+    }
     setMode('busy');
     message(record ? 'Opening input…' : 'Preparing audio…');
     const controller=waitForInput?new AbortController():null;
@@ -520,13 +564,15 @@ export default function Studio({ produce, initialCommand }: { produce: () => voi
       await audio.play(
         next,
         from,
-        record ? { track: t, monitor, device: input, leadIn: count&&!controller ? (p.productionTempo?.timeSignature?.numerator??4)*(4/(p.productionTempo?.timeSignature?.denominator??4))*60/p.bpm : 0, awaitInput:controller?.signal } : undefined,
+        target ? { track: target, monitor: monitorTake, device: input, leadIn: count&&!controller ? (p.productionTempo?.timeSignature?.numerator??4)*(4/(p.productionTempo?.timeSignature?.denominator??4))*60/p.bpm : 0, awaitInput:controller?.signal } : undefined,
       );
       enumerate();
       setMode(record ? 'record' : 'play');
-      message((record ? 'Recording · ' + t.name : 'Playback')+(audio.stretchFallback?' · One or more sources use Resample fallback':''));
+      message((record ? 'Recording · ' + target?.name : 'Playback')+(audio.stretchFallback?' · One or more sources use Resample fallback':''));
     } catch (e) {
       await audio.stop();
+      setMonitorId('');
+      recordingTarget.current = null;
       setMode('idle');
       if(controller?.signal.aborted)message('Recording arm cancelled');else error(e);
     } finally { if(waiting.current===controller)waiting.current=null; }
@@ -534,13 +580,16 @@ export default function Studio({ produce, initialCommand }: { produce: () => voi
   async function stop(rewind = false) {
     setMode('busy');
     try {
+      const target = recordingTarget.current;
+      recordingTarget.current = null;
       const b = await audio.stop();
-      if (b) {
+      setMonitorId('');
+      if (b && target) {
         relink.current = '';
         await add(
           b,
-          t.name + ' · ' + String(p.clips.filter((x) => x.track === t.id).length + 1).padStart(2, '0'),
-          t,
+          target.name + ' · ' + String(current.current.clips.filter((x) => x.track === target.id).length + 1).padStart(2, '0'),
+          target,
           Math.max(0, audio.from - offset / 1000),
           true,
         );
@@ -597,6 +646,7 @@ export default function Studio({ produce, initialCommand }: { produce: () => voi
       // The offline rack changes the source itself. Live inserts are switched on the existing graph.
       if (mode === 'record') return;
       await audio.stop();
+      setMonitorId('');
       change(next);
       await play(false, cursor, next);
     } else change(next);
@@ -641,7 +691,7 @@ export default function Studio({ produce, initialCommand }: { produce: () => voi
         if(!e.shiftKey&&code==='Space')return shortcut(()=>running?void stop():void play());
         if(!e.shiftKey&&code==='KeyS')return shortcut(write);
         if(!e.shiftKey&&code==='KeyO'&&!running)return shortcut(showFiles);
-        if(!e.shiftKey&&code==='KeyH')return shortcut(()=>{if(running)void stop(true);else void audio.stop();});
+        if(!e.shiftKey&&code==='KeyH')return shortcut(()=>{if(running)void stop(true);else { setMonitorId(''); void audio.stop(); }});
         if(!e.shiftKey&&code==='KeyP'&&!running)return shortcut(()=>leadIn(!count));
         if(!e.shiftKey&&code==='KeyM')return shortcut(()=>{
           const tempo={...p.productionTempo,metronomeEnabled:!p.productionTempo?.metronomeEnabled};
@@ -755,7 +805,7 @@ export default function Studio({ produce, initialCommand }: { produce: () => voi
               <Mic2 size={17} />
               <select
                 aria-label="Input device"
-                disabled={running || locked}
+                disabled={running || locked || monitorBusy || !!monitorId}
                 value={input}
                 onChange={(e) => device(e.target.value)}
               >
@@ -787,27 +837,20 @@ export default function Studio({ produce, initialCommand }: { produce: () => voi
               <button
                 aria-pressed={checking}
                 title="Check input level for 8 seconds without recording"
-                disabled={running || (locked && !checking)}
+                disabled={monitorBusy || running || (locked && !checking)}
                 onClick={() => (checking ? check(false) : void testMic())}
               >
                 <Mic2 size={14} />
                 {checking ? 'End check' : 'Mic check'}
               </button>
               <button
-                aria-pressed={monitor}
-                disabled={running}
+                aria-pressed={monitorId === recordTarget.id}
+                disabled={locked || monitorBusy}
                 title="Use headphones to prevent feedback"
-                onClick={() => {
-                  listen(!monitor);
-                  message(
-                    monitor
-                      ? 'Monitoring off'
-                      : 'Live FX while recording · use headphones · Legacy renders on playback',
-                  );
-                }}
+                onClick={() => void toggleMonitor(recordTarget)}
               >
                 <Headphones size={16} />
-                {monitor ? 'Monitor on' : 'Monitor'}
+                {monitorId === recordTarget.id ? 'Monitor on' : 'Monitor'}
               </button>
             </div>
           </div>
@@ -853,9 +896,9 @@ export default function Studio({ produce, initialCommand }: { produce: () => voi
           <button
             className="v-rec"
             aria-label={mode === 'record' ? 'Stop take' : 'Record'}
-            title={mode === 'record' ? 'Stop take' : 'Record'}
+            title={mode === 'record' ? 'Stop take' : 'Record · ' + recordTarget.name}
             aria-pressed={mode === 'record'}
-            disabled={mode === 'busy' || mode === 'play'}
+            disabled={monitorBusy || mode === 'busy' || mode === 'play'}
             onClick={() => (running ? void stop() : void play(true))}
           >
             <Circle size={16} fill="currentColor" />
@@ -946,7 +989,7 @@ export default function Studio({ produce, initialCommand }: { produce: () => voi
             </button>
           </div>
           <div className="v-lanes" ref={lane}>
-            <div style={{ width: width + 192, minHeight: '100%', position: 'relative' }}>
+            <div style={{ width: `calc(${width}px + var(--v-track-header))`, minHeight: '100%', position: 'relative' }}>
               <div className="v-ruler">
                 <button
                   disabled={running || locked || p.tracks.length >= 48}
@@ -974,22 +1017,44 @@ export default function Studio({ produce, initialCommand }: { produce: () => voi
               {p.tracks.map((a, i) => (
                 <div className={'v-track ' + (a === t ? 'focus' : '')} style={tint(a.color)} key={a.id}>
                   <div
-                    className="v-label"
-                    onClick={() => {
-                      if (!locked) choose(a);
-                    }}
+                    className="v-label v-audio-header"
+                    role="group"
+                    aria-label={a.name + ' track controls'}
                   >
-                    <span>{a.bus === 'Music' ? <Music2 size={18} /> : <Mic2 size={18} />}</span>
-                    <div>
-                      <b>{a.name}</b>
-                      <small>{a.mix.style}</small>
+                    <button className="v-track-select" type="button" aria-label={'Select ' + a.name}
+                      aria-pressed={a === t} disabled={locked} onClick={() => choose(a)}>
+                      <span className="v-track-index" aria-hidden="true">{i + 1}</span>
+                      <span className="v-track-icon">{a.bus === 'Music' ? <Music2 size={16} /> : <AudioWaveform size={17} />}</span>
+                      <b title={a.name}>{a.name}</b>
+                    </button>
+                    <div className="v-track-switches">
+                      <button type="button" title="Mute" aria-label={'Mute ' + a.name}
+                        aria-pressed={a.mute} onClick={() => update({ mute: !a.mute }, a)}>M</button>
+                      <button type="button" title="Solo" aria-label={'Solo ' + a.name}
+                        aria-pressed={a.solo} onClick={() => update({ solo: !a.solo }, a)}>S</button>
+                      <button type="button" className="v-track-arm" title="Record enable" aria-label={'Record enable ' + a.name}
+                        aria-pressed={armed?.id === a.id} disabled={locked}
+                        onClick={() => setArmedId(armed?.id === a.id ? '' : a.id)}>R</button>
+                      <button type="button" className="v-track-input" title="Input monitoring · use headphones"
+                        aria-label={'Input monitoring ' + a.name} aria-pressed={monitorId === a.id}
+                        disabled={locked || monitorBusy} onClick={() => void toggleMonitor(a)}>I</button>
                     </div>
-                    <button aria-pressed={a.mute} onClick={() => update({ mute: !a.mute }, a)}>
-                      M
-                    </button>
-                    <button aria-pressed={a.solo} onClick={() => update({ solo: !a.solo }, a)}>
-                      S
-                    </button>
+                    <div className="v-track-faders">
+                      <input type="range" className="v-track-volume" aria-label={'Track volume: ' + a.name}
+                        aria-valuetext={a.volume + ' dB'} title={a.volume + ' dB'}
+                        min="-60" max="10" step=".5" value={a.volume}
+                        onDoubleClick={() => update({ volume: 0 }, a)}
+                        onChange={(e) => update({ volume: +e.target.value }, a, true)} />
+                      <label className="v-track-pan" title={a.pan === 0 ? 'Pan center' : 'Pan ' + a.pan}
+                        style={{ '--v-pan-angle': a.pan * 1.35 + 'deg' } as CSSProperties}>
+                        <span aria-hidden="true" />
+                        <input type="range" aria-label={'Track pan: ' + a.name}
+                          aria-valuetext={a.pan === 0 ? 'Center' : Math.abs(a.pan) + (a.pan < 0 ? ' left' : ' right')}
+                          min="-100" max="100" step="1" value={a.pan}
+                          onDoubleClick={() => update({ pan: 0 }, a)}
+                          onChange={(e) => update({ pan: +e.target.value }, a, true)} />
+                      </label>
+                    </div>
                   </div>
                   <div
                     className="v-lane"
@@ -1081,7 +1146,7 @@ export default function Studio({ produce, initialCommand }: { produce: () => voi
                           </div>
                         );
                       })}
-                    {mode === 'record' && a === t && (
+                    {mode === 'record' && a.id === recordingTarget.current?.id && (
                       <div
                         className="v-recording"
                         style={{ left: audio.from * zoom, width: Math.max(1, (cursor - audio.from) * zoom) }}
@@ -1111,7 +1176,7 @@ export default function Studio({ produce, initialCommand }: { produce: () => voi
                   </div>
                 </div>
               ))}
-              <div className="v-headline" style={{ left: 192 + cursor * zoom }} />
+              <div className="v-headline" style={{ left: `calc(var(--v-track-header) + ${cursor * zoom}px)` }} />
             </div>
           </div>
           <section className="v-mixer-panel" id="v-mixer-panel" aria-labelledby="v-mixer-title" hidden={!mixerVisible}>
