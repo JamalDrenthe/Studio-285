@@ -208,6 +208,25 @@ export const ProjectManagerModal: React.FC = () => {
 
         {/* Save / Name Form */}
         <div className="px-5 py-4 bg-[#101624] border-b border-white/10 space-y-3 shrink-0">
+          <label className="inline-flex items-center gap-2 text-xs text-cyan-200">
+            <FolderOpen size={14}/> Open ZIP (WAV + MIDI)
+            <input type="file" accept=".zip,application/zip" disabled={loadingStarter}
+              onChange={e=>{
+                const file=e.target.files?.[0];
+                e.target.value='';
+                if(!file) return;
+                setLoadingStarter(true);
+                dawAudioEngine.stop();
+                void Promise.all([import('../../vocal/zipSession'),import('../../vocal/storage'),import('../../vocal/linkedProduction')])
+                  .then(async ([{openZipSession},{save},{openLinkedProduction}])=>{
+                    const {next,library}=await openZipSession(file,bpm,text=>setFeedback({kind:'success',text}));
+                    await save(next);
+                    openLinkedProduction(next,library);
+                    setActiveModal(null);
+                  }).catch(e=>setFeedback({kind:'error',text:e instanceof Error?e.message:'ZIP could not be opened.'}))
+                  .finally(()=>setLoadingStarter(false));
+              }}/>
+          </label>
           <form
             onSubmit={(e) => {
               e.preventDefault();

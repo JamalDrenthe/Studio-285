@@ -49,7 +49,7 @@ function readCatalog(data: unknown): Catalog {
   return d;
 }
 
-export function PrivateSamplePacks({ onVocal, panel }: { onVocal?: (file: File) => Promise<void>; panel?: Panel } = {}) {
+export function PrivateSamplePacks({ onVocal, onMidi, panel }: { onMidi?: (id: string, name: string) => void; onVocal?: (file: File) => Promise<void>; panel?: Panel } = {}) {
   const [owner, setOwner] = useState<string | null>(null);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [draft, setDraft] = useState<Catalog | null>(null);
@@ -239,7 +239,7 @@ export function PrivateSamplePacks({ onVocal, panel }: { onVocal?: (file: File) 
     }
   }
 
-  async function insert(row: Row, target: 'rack' | 'playlist' | 'vocal', at?: SplicedDropTarget) {
+  async function insert(row: Row, target: 'rack' | 'playlist' | 'vocal' | 'midi', at?: SplicedDropTarget) {
     if (!owner || busy || controller.current) return;
     const uid = owner;
     const ac = new AbortController();
@@ -247,6 +247,11 @@ export function PrivateSamplePacks({ onVocal, panel }: { onVocal?: (file: File) 
     setBusy(true);
     setStatus('Sample laden…');
     try {
+      if (target === 'midi' && onMidi) {
+        onMidi('spliced:'+row.id,filename(row));
+        dialog.current?.close();
+        return;
+      }
       const file = await getFile(row, uid, ac);
       if (target === 'vocal' && onVocal) {
         await onVocal(file);
@@ -367,8 +372,8 @@ export function PrivateSamplePacks({ onVocal, panel }: { onVocal?: (file: File) 
           {playing?.id === picked.id && <audio src={playing.url} controls autoPlay aria-label="Sample afspelen" />}
           <div className="spliced-actions">
             <button type="button" disabled={busy || waiting} onClick={() => void listen(picked)}><Volume2 size={14} />{waiting ? 'Laden…' : 'Luister'}</button>
-            <button type="button" className="spliced-place" aria-label={onVocal ? 'Vocal Playlist' : 'Plaats bij afspeelkop'} disabled={busy}
-              onClick={() => void insert(picked, onVocal ? 'vocal' : 'playlist')}><Plus size={14} />{onVocal ? 'Vocal Playlist' : 'Plaats'}</button>
+            <button type="button" className="spliced-place" aria-label={onMidi ? 'Gebruik als MIDI instrument' : onVocal ? 'Vocal Playlist' : 'Plaats bij afspeelkop'} disabled={busy}
+              onClick={() => void insert(picked, onMidi ? 'midi' : onVocal ? 'vocal' : 'playlist')}><Plus size={14} />{onMidi ? 'MIDI instrument' : onVocal ? 'Vocal Playlist' : 'Plaats'}</button>
             {panel && <button type="button" disabled={busy} onClick={() => void insert(picked, 'rack')}>Channel Rack</button>}
             {playing?.id === picked.id && <a href={playing.url} download={filename(picked)}>Origineel</a>}
           </div>

@@ -1,3 +1,4 @@
+import { buildMidiRows, captureMidiOverlays } from '../utils/midiRows';
 import { dawAudioEngine } from '../audio/DawAudioEngine';
 import { useDawStore } from '../store/useDawStore';
 import { saveProjectToLibrary } from '../utils/projectStorage';
@@ -11,13 +12,26 @@ export function openLinkedProduction(p: Session, assets?: ReadonlyMap<string, Au
   const s = useDawStore.getState();
   const existing = s.savedProjects.find(x=>x.snapshot.vocalSessionId===p.id);
   const snapshot = vocalToProduction(p, existing?.snapshot);
+  if (p.midiOverlays !== undefined && JSON.stringify(p.midiOverlays)!==JSON.stringify(captureMidiOverlays(snapshot))) {
+    const priorMidi = new Set(snapshot.playlistClips.filter(c => c.midi).map(c => c.id));
+    const priorTracks = new Set(snapshot.playlistClips.filter(c => c.midi).map(c => c.trackId));
+    snapshot.playlistClips = snapshot.playlistClips.filter(c => !c.midi);
+    snapshot.playlistTracks = snapshot.playlistTracks.filter(t => !priorTracks.has(t.id) || snapshot.playlistClips.some(c => c.trackId === t.id));
+    snapshot.pianoRollNotes = snapshot.pianoRollNotes.filter(n => !n.midiClipId || !priorMidi.has(n.midiClipId));
+    const midi = buildMidiRows(p.midiOverlays, snapshot);
+    snapshot.playlistTracks.push(...midi.tracks);
+    snapshot.playlistClips.push(...midi.clips);
+    snapshot.pianoRollNotes.push(...midi.notes);
+  }
   const old = new Map(existing?.snapshot.playlistClips.map(c => [c.id, c]));
   const waves = new Map<string, number[]>();
+  const reused = new Map<string, AudioBuffer>();
   for (const clip of snapshot.playlistClips) {
     if (clip.type !== 'audio') continue;
     const source = p.clips.find(c => c.id === clip.id);
     const wave = source && assets?.get(source.asset);
     if (!source || !wave) continue;
+    if (clip.audioAssetId) reused.set(clip.audioAssetId,wave);
     const saved = old.get(clip.id);
     if (saved?.audioAssetId === clip.audioAssetId && saved?.waveformSourceSeconds === wave.duration && saved?.waveformPeaks?.length) continue;
     let peaks = waves.get(source.asset);
@@ -32,6 +46,7 @@ export function openLinkedProduction(p: Session, assets?: ReadonlyMap<string, Au
     {id:existing?.id ?? null,name:p.name,snapshot,saveAsNew:!existing});
   if (!result.ok || !result.project) throw Error(result.error ?? 'The linked Production project could not be saved.');
   dawAudioEngine.stop();
+  dawAudioEngine.retainLinkedVocalAudio(reused);
   useDawStore.setState({savedProjects:result.library.projects});
   useDawStore.getState().loadSavedProject(result.project.id);
   useDawStore.getState().setActiveView('playlist');
@@ -48,8 +63,11 @@ export async function syncActiveProductionToVocal(createLink = false) {
   if (useDawStore.getState().activeProjectId !== record.id) throw Error('The active Production project changed.');
   const current = useDawStore.getState();
   const draft = attachVocalTrackIds({...record.snapshot,bpm:current.bpm,masterVolumeDb:current.masterVolumeDb,
-    mixerChannels:current.mixerChannels,playlistTracks:current.playlistTracks,playlistClips:current.playlistClips},original.id);
+    mixerChannels:current.mixerChannels,playlistTracks:current.playlistTracks,playlistClips:current.playlistClips,pianoRollNotes:current.pianoRollNotes},original.id);
   const next = productionToVocal(draft,original,current.activeProjectName);
+  if (draft.playlistClips.some(c=>c.midi) || original.midiOverlays !== undefined) {
+    next.midiOverlays = captureMidiOverlays(draft);
+  }
   checkSession(next);
   // Persist the current Production-only settings first and keep the track IDs mapped.
   const local = current.saveCurrentProject(current.activeProjectName);

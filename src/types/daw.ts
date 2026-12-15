@@ -21,6 +21,7 @@ export interface PlaylistClip {
   type: 'pattern' | 'audio' | 'automation';
   patternId?: string;
   pianoRoll?: boolean;
+  midi?: { sampleId?: string; sampleName?: string; root?: number; drums?: Record<number, {id:string; name:string}> };
   lowLightOriginal?: boolean;
   patternOffsetSteps?: number;
   audioOffsetBars?: number;
@@ -108,6 +109,8 @@ export interface PianoRollNote {
   muted?: boolean;
   chordLabel?: string;
   voice?: 'keys' | 'sub';
+  midiClipId?: string;
+  midiChannel?: number;
 }
 
 export interface EqBand {

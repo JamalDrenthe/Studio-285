@@ -1,3 +1,4 @@
+import { validateMidiOverlays } from '../utils/midiRows';
 import { buffer, channelData, type Library } from './audio';
 import { validPreset, id, type Session, type Preset } from './model';
 
@@ -86,11 +87,28 @@ export async function backup(p: Session, lib: Library, user: string) {
   }
   await saveVocalDocument(user, p.name, 'session', { p, files });
 }
+// Preserve the original cloud document and reuse its existing private audio objects.
+export async function saveMidiBackup(p: Session, user: string) {
+  checkSession(p);
+  if (!p.midiOverlays?.length) throw Error('There is no MIDI to back up.');
+  const { findPrivateStarter, saveVocalDocument } = await import('../firebase/studioCloud');
+  for (const doc of await findPrivateStarter(user, p.name)) {
+    let source:Parameters<typeof recall>[0];
+    try {source=JSON.parse(doc.payload);} catch {continue;}
+    const keys = assets(p);
+    if (!source || !Array.isArray(source.files) || source.files.length !== keys.length ||
+        keys.some(key => !source.files.some(v => v.asset === key && Array.isArray(v.parts) && v.parts.length))) continue;
+    await saveVocalDocument(user, (p.name.slice(0,55) + ' · MIDI'), 'session', {p, files:source.files});
+    return;
+  }
+  throw Error('No matching private WAV backup found; use Back up session for a new copy.');
+}
 export function checkSession(p: Session) {
   const num = (v: number, lo = -100, hi = 100) => Number.isFinite(v) && v >= lo && v <= hi;
   if (
     !p ||
     typeof p.name !== 'string' ||
+    (p.midiOverlays!==undefined && !validateMidiOverlays(p.midiOverlays)) ||
     !num(p.bpm, 40, 240) ||
     !Array.isArray(p.tracks) ||
     !p.tracks.length ||

@@ -20,6 +20,10 @@ import { useDawStore } from '../../store/useDawStore';
 import { RotaryKnob } from '../shared/RotaryKnob';
 
 export const ChannelRackView: React.FC = () => {
+  const playlistClips=useDawStore(s=>s.playlistClips);
+  const playlistTracks=useDawStore(s=>s.playlistTracks);
+  const toggleTrack=useDawStore(s=>s.toggleTrackMute);
+  const midiClips=playlistClips.filter(c=>c.midi);
   const stepRows = useDawStore((s) => s.stepRows);
   const selectedRowId = useDawStore((s) => s.selectedStepRowId);
   const currentStep = useDawStore((s) => s.currentStep);
@@ -96,6 +100,26 @@ export const ChannelRackView: React.FC = () => {
             Step {currentStep + 1} / 32 • Swing {swing}%
           </div>
         </div>
+
+        {!!midiClips.length&&<section aria-label="MIDI instruments" className="shrink-0 max-h-40 overflow-auto border-b border-white/10 bg-[#0f1726] p-2 text-slate-200">
+          <h3 className="px-1 text-[10px] uppercase tracking-wider text-cyan-300">MIDI instruments</h3>
+          <div className="grid gap-1 sm:grid-cols-2 lg:grid-cols-3">
+            {midiClips.map(c=>{
+              const track=playlistTracks.find(t=>t.id===c.trackId);
+              const label=[c.midi?.sampleName,...Object.values(c.midi?.drums??{}).map(v=>v.name)].filter(Boolean);
+              const samples=[...new Set(label)].join(', ');
+              return <div key={c.id} className="flex items-center gap-1 rounded border border-white/10 px-1">
+                <button type="button" className="p-1 text-cyan-200" aria-label={(track?.muted?'Unmute ':'Mute ')+c.name+' MIDI'}
+                  aria-pressed={track?.muted??false} onClick={()=>toggleTrack(c.trackId)}>{track?.muted?<VolumeX size={14}/>:<Volume2 size={14}/>}</button>
+                <button type="button" className="min-w-0 flex-1 p-1 text-left" aria-label={'Piano Roll '+c.name}
+                  onClick={()=>{useDawStore.setState({selectedMidiClipId:c.id});setActiveView('pianoRoll');}}>
+                  <span className="block truncate text-[11px] font-medium">{c.name} • Piano Roll</span>
+                  <span className="block truncate text-[9px] text-slate-400" title={samples}>{samples||'No Spliced instrument assigned'}</span>
+                </button>
+              </div>;
+            })}
+          </div>
+        </section>}
 
         {/* Sub Toolbar */}
         <div className="h-9 px-2.5 bg-[#121928] border-b border-white/10 flex items-center justify-between gap-2 shrink-0 overflow-x-auto">

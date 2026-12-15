@@ -1,3 +1,4 @@
+import type { MidiOverlay } from '../utils/midiRows';
 export const id = (): string => crypto.randomUUID();
 export const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(n, hi));
 export const gain = (db: number) => 10 ** (db / 20);
@@ -172,7 +173,11 @@ export type Clip = {
   trim: number;
   muted: boolean;
 };
-export function session() {
+export type Session = {
+  id:string; name:string; bpm:number; tracks:Track[]; clips:Clip[]; midiOverlays?:MidiOverlay[];
+  master:{level:number; vocals:number; music:number; room:number; echo:number; threshold:number; ratio:number; ceiling:number};
+};
+export function session(): Session {
   return {
     id: id(),
     name: 'Midnight Session',
@@ -188,7 +193,6 @@ export function session() {
     master: { level: -2, vocals: 0, music: 0, room: -4, echo: -6, threshold: -9, ratio: 2, ceiling: -1 },
   };
 }
-export type Session = ReturnType<typeof session>;
 export function measure(data: Float32Array) {
   let peak = 0,
     sum = 0,

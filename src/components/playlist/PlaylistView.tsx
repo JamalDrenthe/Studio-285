@@ -652,7 +652,13 @@ export const PlaylistView: React.FC = () => {
                                 if (playlistTool !== 'draw' && playlistTool !== 'select') return;
                                 e.stopPropagation();
                                 const state = useDawStore.getState();
-                                if (clip.pianoRoll) state.setActiveView('pianoRoll');
+                                if (clip.midi) {
+                                  useDawStore.setState({selectedMidiClipId:clip.id});
+                                  state.setActiveView('pianoRoll');
+                                } else if (clip.pianoRoll) {
+                                  useDawStore.setState({selectedMidiClipId:'native'});
+                                  state.setActiveView('pianoRoll');
+                                }
                                 else if (clip.patternId && state.loadStepPattern(clip.patternId)) state.setActiveView('channelRack');
                               }}
                               onPointerDown={(e) => {
