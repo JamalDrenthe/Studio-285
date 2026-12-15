@@ -1,3 +1,4 @@
+import type { TempoProject, StretchMode } from '../tempo/projectTempo';
 import type { MidiOverlay } from '../utils/midiRows';
 export const id = (): string => crypto.randomUUID();
 export const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(n, hi));
@@ -172,9 +173,10 @@ export type Clip = {
   fadeOut: number;
   trim: number;
   muted: boolean;
+  productionTiming?:{mode:StretchMode; sourceBpm:number;lengthBars:number};
 };
 export type Session = {
-  id:string; name:string; bpm:number; tracks:Track[]; clips:Clip[]; midiOverlays?:MidiOverlay[];
+  id:string; name:string; bpm:number; tracks:Track[]; clips:Clip[]; midiOverlays?:MidiOverlay[]; midiGridBpm?:number; productionTempo?:Omit<TempoProject,'bpm'>;
   master:{level:number; vocals:number; music:number; room:number; echo:number; threshold:number; ratio:number; ceiling:number};
 };
 export function session(): Session {

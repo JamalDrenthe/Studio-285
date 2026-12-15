@@ -1,3 +1,5 @@
+import type { TempoAutomation, TempoSegment, TimeSignature } from '../tempo/tempoMap';
+import type { StretchMode } from '../tempo/projectTempo';
 export type WorkspaceView = 'playlist' | 'mixer' | 'channelRack' | 'pianoRoll';
 
 export type TransportMode = 'song' | 'pat';
@@ -29,6 +31,10 @@ export interface PlaylistClip {
   audioFadeInSeconds?: number;
   audioFadeOutSeconds?: number;
   audioAssetId?: string;
+  stretchMode?: StretchMode;
+  sourceBpm?: number;
+  sourceDurationSeconds?: number;
+  sourceOffsetSeconds?: number;
   waveformPeaks?: number[];
   waveformSourceSeconds?: number;
   muted?: boolean;
@@ -218,6 +224,10 @@ export type QuickActionModalType =
 export interface DawProjectSnapshot {
   version: 1;
   bpm: number;
+  tempoAutomation?: TempoAutomation;
+  tempoMap?: TempoSegment[];
+  timeSignature?: TimeSignature;
+  metronomeEnabled?: boolean;
   swing: number;
   loopEnabled: boolean;
   loopStartBar: number;

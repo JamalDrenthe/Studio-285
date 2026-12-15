@@ -12,13 +12,14 @@ export function openLinkedProduction(p: Session, assets?: ReadonlyMap<string, Au
   const s = useDawStore.getState();
   const existing = s.savedProjects.find(x=>x.snapshot.vocalSessionId===p.id);
   const snapshot = vocalToProduction(p, existing?.snapshot);
-  if (p.midiOverlays !== undefined && JSON.stringify(p.midiOverlays)!==JSON.stringify(captureMidiOverlays(snapshot))) {
+  const gridBpm=p.midiGridBpm??p.bpm;
+  if (p.midiOverlays !== undefined && JSON.stringify(p.midiOverlays)!==JSON.stringify(captureMidiOverlays({...snapshot,bpm:gridBpm}))) {
     const priorMidi = new Set(snapshot.playlistClips.filter(c => c.midi).map(c => c.id));
     const priorTracks = new Set(snapshot.playlistClips.filter(c => c.midi).map(c => c.trackId));
     snapshot.playlistClips = snapshot.playlistClips.filter(c => !c.midi);
     snapshot.playlistTracks = snapshot.playlistTracks.filter(t => !priorTracks.has(t.id) || snapshot.playlistClips.some(c => c.trackId === t.id));
     snapshot.pianoRollNotes = snapshot.pianoRollNotes.filter(n => !n.midiClipId || !priorMidi.has(n.midiClipId));
-    const midi = buildMidiRows(p.midiOverlays, snapshot);
+    const midi = buildMidiRows(p.midiOverlays, {...snapshot,bpm:gridBpm});
     snapshot.playlistTracks.push(...midi.tracks);
     snapshot.playlistClips.push(...midi.clips);
     snapshot.pianoRollNotes.push(...midi.notes);
@@ -63,10 +64,12 @@ export async function syncActiveProductionToVocal(createLink = false) {
   if (useDawStore.getState().activeProjectId !== record.id) throw Error('The active Production project changed.');
   const current = useDawStore.getState();
   const draft = attachVocalTrackIds({...record.snapshot,bpm:current.bpm,masterVolumeDb:current.masterVolumeDb,
-    mixerChannels:current.mixerChannels,playlistTracks:current.playlistTracks,playlistClips:current.playlistClips,pianoRollNotes:current.pianoRollNotes},original.id);
+    mixerChannels:current.mixerChannels,playlistTracks:current.playlistTracks,playlistClips:current.playlistClips,pianoRollNotes:current.pianoRollNotes,tempoAutomation:current.tempoAutomation,
+    tempoMap:current.tempoMap,timeSignature:current.timeSignature,metronomeEnabled:current.metronomeEnabled},original.id);
   const next = productionToVocal(draft,original,current.activeProjectName);
   if (draft.playlistClips.some(c=>c.midi) || original.midiOverlays !== undefined) {
     next.midiOverlays = captureMidiOverlays(draft);
+    next.midiGridBpm=draft.bpm;
   }
   checkSession(next);
   // Persist the current Production-only settings first and keep the track IDs mapped.

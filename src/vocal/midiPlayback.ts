@@ -1,6 +1,11 @@
 import { midiOverlayEnd, type MidiOverlay } from '../utils/midiRows';
+import { PPQN, TempoMap, type TimeSignature } from '../tempo/tempoMap';
+import { metronomeBeatTicks } from '../tempo/projectTempo';
+import { Transport } from '../tempo/transport';
 
-type Work = {i:number; when:number; start:number; duration:number; rate:number; velocity:number; sample:string};
+type Work = {i:number;tick:number;length:number;percussion:boolean;rate:number;velocity:number;sample:string};
+type Timing={map:TempoMap;gridBpm:number;signature:TimeSignature;click:boolean};
+type Pending={at:number;stop:()=>void};
 export async function fetchMidiWaves(overlays: MidiOverlay[], context:BaseAudioContext, includeMuted:boolean) {
   const library=new Map<string,AudioBuffer>();
   if(!overlays.length) return library;
@@ -27,55 +32,86 @@ export async function fetchMidiWaves(overlays: MidiOverlay[], context:BaseAudioC
 }
 
 export function prepareMidiPlayback(ctx: BaseAudioContext, overlays: MidiOverlay[], wav: Map<string,AudioBuffer>,
-  targets: GainNode[], at: number, from: number, realtime: boolean) {
-  if(!wav.size) return ()=>{};
+  targets: GainNode[], anchor: number, from: number, realtime: boolean, initial:Timing) {
+  let options=initial;
+  const scale=PPQN*initial.gridBpm/60000;
   const notes:Work[]=[];
   overlays.forEach((o,i)=>{
-    const start=(o.startMs??0)/1000;
+    const start=o.startMs??0;
     for(const [pitch,ch,velocity,time,duration,muted] of o.notes) {
-      if(muted) continue;
+      if(muted)continue;
       const percussion=ch===9;
       const selected=percussion?o.drums?.[pitch]:o.sample;
-      if(!selected||!wav.has(selected.id)) continue;
-      const when=start+time/1000;
+      if(!selected||!wav.has(selected.id))continue;
       const rate=percussion?1:2**((pitch-(o.sample?.root??60))/12);
-      const full=Math.min(wav.get(selected.id)!.duration/rate,percussion?1:duration/1000+.035);
-      if(when+full<=from) continue;
-      notes.push({i,when:at+Math.max(0,when-from),start:Math.max(0,from-when),duration:full,rate,
+      notes.push({i,tick:(start+time)*scale,length:duration*scale,percussion,rate,
         velocity:velocity/127,sample:selected.id});
     }
   });
-  notes.sort((a,b)=>a.when-b.when);
-  const sources=new Set<AudioBufferSourceNode>();
-  let i=0;
-  let timer: ReturnType<typeof setInterval> | undefined;
+  notes.sort((a,b)=>a.tick-b.tick);
+  const transport=new Transport();
+  const startTick=options.map.secondsToTicks(from);
+  transport.start(options.map,anchor,startTick);
+  const finalTick=notes.reduce((n,x)=>Math.max(n,x.tick+x.length),startTick);
+  const sources=new Set<Pending>();
+  let i=notes.findIndex(n=>n.tick>=startTick);
+  if(i<0)i=notes.length;
+  let clickIndex=Math.ceil((startTick-1e-6)/metronomeBeatTicks(options.signature));
   function tick(until:number) {
-    while(i<notes.length&&notes[i].when<=until){
+    while(i<notes.length&&transport.timeAtTick(notes[i].tick)<=until){
       const note=notes[i++];
-      const when=Math.max(ctx.currentTime,note.when);
-      const length=note.duration-note.start;
-      if(length<=0) continue;
+      const when=Math.max(ctx.currentTime,transport.timeAtTick(note.tick));
+      const buffer=wav.get(note.sample)!;
+      const length=Math.min(buffer.duration/note.rate,note.percussion?1:
+        transport.timeAtTick(note.tick+note.length)-transport.timeAtTick(note.tick)+.035);
+      if(length<=0)continue;
       const src=ctx.createBufferSource(), gain=ctx.createGain();
-      src.buffer=wav.get(note.sample)!;
-      src.playbackRate.value=note.rate;
+      src.buffer=buffer;src.playbackRate.value=note.rate;
       const level=note.velocity*.32;
       gain.gain.setValueAtTime(level,when);
       gain.gain.setValueAtTime(level,when+Math.max(0,length-.018));
       gain.gain.linearRampToValueAtTime(0,when+length);
       src.connect(gain).connect(targets[note.i]);
-      src.start(when,note.start*note.rate);
-      src.stop(when+length);
-      sources.add(src);
-      src.onended=()=>{sources.delete(src);src.disconnect();gain.disconnect();};
+      src.start(when);src.stop(when+length);
+      const event={at:when,stop:()=>{try{src.stop();}catch{} gain.disconnect();}};
+      sources.add(event);
+      src.onended=()=>{sources.delete(event);src.disconnect();gain.disconnect();};
     }
-    if(i===notes.length&&timer!==undefined){clearInterval(timer);timer=undefined;}
+    if(!options.click||!realtime)return;
+    const unit=metronomeBeatTicks(options.signature);
+    while(transport.timeAtTick(clickIndex*unit)<=until){
+      const when=Math.max(ctx.currentTime,transport.timeAtTick(clickIndex*unit));
+      const accent=clickIndex%options.signature.numerator===0;
+      clickIndex++;
+      const osc=ctx.createOscillator(),gain=ctx.createGain();
+      osc.frequency.value=accent?1550:1040;
+      gain.gain.setValueAtTime(accent?.1:.06,when);
+      gain.gain.exponentialRampToValueAtTime(.0001,when+.035);
+      osc.connect(gain).connect(ctx.destination);osc.start(when);osc.stop(when+.042);
+      const event={at:when,stop:()=>{try{osc.stop();}catch{} gain.disconnect();}};
+      sources.add(event);
+      osc.onended=()=>{sources.delete(event);osc.disconnect();gain.disconnect();};
+    }
   }
+  let timer: ReturnType<typeof setInterval> | undefined;
   if(realtime){timer=setInterval(()=>tick(ctx.currentTime+.12),28);tick(ctx.currentTime+.12);}
   else tick(Infinity);
-  return ()=>{
-    if(timer!==undefined) clearInterval(timer);
-    sources.forEach(src=>{try{src.stop();}catch{}});
-    sources.clear();
+  return {
+    stop:()=>{
+      if(timer!==undefined)clearInterval(timer);
+      sources.forEach(src=>src.stop());sources.clear();
+    },
+    update:(next:Timing)=>{
+      if(!realtime)return;
+      const now=ctx.currentTime+.004;
+      const position=transport.updateMap(next.map,now);
+      for(const src of sources)if(src.at>now){src.stop();sources.delete(src);}
+      options=next;
+      i=notes.findIndex(n=>n.tick>=position-1e-6);if(i<0)i=notes.length;
+      clickIndex=Math.ceil((position-1e-6)/metronomeBeatTicks(next.signature));
+      tick(ctx.currentTime+.12);
+    },
+    endTime:()=>transport.timeAtTick(finalTick),
   };
 }
 

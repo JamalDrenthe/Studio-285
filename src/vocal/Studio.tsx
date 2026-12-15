@@ -1,3 +1,5 @@
+import { clampBpm, PPQN } from '../tempo/tempoMap';
+import { getTempoMap } from '../tempo/projectTempo';
 import { useEffect, useRef, useState } from 'react';
 import { JdBrandMark } from '../components/shared/JdBrandMark';
 import {
@@ -147,6 +149,8 @@ export default function Studio({ produce }: { produce: () => void }) {
   const src = c && audio.assets.get(c.asset);
   const running = mode === 'record' || mode === 'play',
     locked = mode === 'busy' || mode === 'record';
+  const timelineTempo=getTempoMap({...p.productionTempo,bpm:p.bpm});
+  const midiScale=(p.midiGridBpm??p.bpm)*PPQN/60;
   const seconds = 240 / p.bpm,
     bars = Math.ceil(Math.max(32, end(p) + seconds, cursor + seconds) / seconds);
   const width = bars * seconds * zoom;
@@ -349,7 +353,7 @@ export default function Studio({ produce }: { produce: () => void }) {
       });
   }, [p, ready]);
   useEffect(() => {
-    if (running) audio.graph?.sync(p);
+    if (running) audio.sync(p);
   }, [p]);
   useEffect(() => {
     if (!running) return;
@@ -482,11 +486,11 @@ export default function Studio({ produce }: { produce: () => void }) {
       await audio.play(
         next,
         from,
-        record ? { track: t, monitor, device: input, leadIn: count ? seconds : 0 } : undefined,
+        record ? { track: t, monitor, device: input, leadIn: count ? (p.productionTempo?.timeSignature?.numerator??4)*(4/(p.productionTempo?.timeSignature?.denominator??4))*60/p.bpm : 0 } : undefined,
       );
       enumerate();
       setMode(record ? 'record' : 'play');
-      message(record ? 'Recording · ' + t.name : 'Playback');
+      message((record ? 'Recording · ' + t.name : 'Playback')+(audio.stretchFallback?' · One or more sources use Resample fallback':''));
     } catch (e) {
       await audio.stop();
       setMode('idle');
@@ -738,20 +742,20 @@ export default function Studio({ produce }: { produce: () => void }) {
         </div>
         <label className="v-bpm">
           <input
-            disabled={running}
+            disabled={mode==='busy'}
             type="number"
             aria-label="BPM"
             key={p.bpm}
             defaultValue={p.bpm}
-            min="40"
-            max="240"
+            min="10"
+            max="522"
             onKeyDown={(e) => {
               if (e.key === 'Enter') e.currentTarget.blur();
             }}
             onBlur={(e) => {
-              const bpm = clamp(Number(e.target.value) || p.bpm, 40, 240);
+              const bpm = clampBpm(e.target.value)??p.bpm;
               e.target.value = String(bpm);
-              if (bpm !== p.bpm) change({ ...p, bpm });
+              if (bpm !== p.bpm) change({ ...p, midiGridBpm:p.midiOverlays?.length ? p.midiGridBpm??p.bpm : undefined, bpm });
             }}
           />
           BPM
@@ -1007,7 +1011,9 @@ export default function Studio({ produce }: { produce: () => void }) {
                   </div>
                   <div className="v-lane" style={{backgroundSize:`${seconds*zoom}px 100%, ${seconds*zoom/4}px 100%`}}>
                     <button className={'v-clip v-midi-clip '+((o.muted ?? false)?'muted':'')} disabled={running||locked}
-                      style={{left:(o.startMs??0)*zoom/1000,width:Math.max(32,(midiOverlayEnd(o)-(o.startMs??0)/1000)*zoom)}}
+                      style={{left:timelineTempo.ticksToSeconds((o.startMs??0)*midiScale/1000)*zoom,
+                        width:Math.max(32,(timelineTempo.ticksToSeconds(midiOverlayEnd(o)*midiScale)
+                          -timelineTempo.ticksToSeconds((o.startMs??0)*midiScale/1000))*zoom)}}
                       onClick={()=>void run(switchMode)} title="Edit the notes in Production">
                       <Music2 size={12}/><b>{o.notes.length} notes · Piano Roll in Production</b>
                     </button>

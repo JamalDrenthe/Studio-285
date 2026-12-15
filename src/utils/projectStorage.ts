@@ -1,3 +1,4 @@
+import { clampBpm, validateTempoAutomation, validateTempoSegments, validateTimeSignature } from '../tempo/tempoMap';
 import { DAW_BRAND } from '../config/brand';
 import {
   INITIAL_MIXER_CHANNELS,
@@ -126,7 +127,10 @@ function isValidSnapshot(candidate: unknown): candidate is DawProjectSnapshot {
   const s = candidate as Partial<DawProjectSnapshot>;
   return (
     s.version === 1 &&
-    typeof s.bpm === 'number' &&
+    Number.isFinite(s.bpm) && clampBpm(s.bpm)===s.bpm &&
+    (s.tempoAutomation===undefined||!!validateTempoAutomation(s.tempoAutomation)) &&
+    (s.tempoMap===undefined||!!validateTempoSegments(s.tempoMap)) &&
+    (s.timeSignature===undefined||!!validateTimeSignature(s.timeSignature)) &&
     Array.isArray(s.mixerChannels) &&
     Array.isArray(s.playlistTracks) &&
     Array.isArray(s.playlistClips) &&
@@ -383,3 +387,5 @@ export function setActiveProjectInLibrary(
   persistProjectLibrary(nextLibrary, storage);
   return nextLibrary;
 }
+
+export function exportProjectJson(project:SavedProjectRecord){return JSON.stringify(project,null,2);}

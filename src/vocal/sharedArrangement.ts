@@ -1,3 +1,5 @@
+import { audioMode, barTick, clipRefBpm, getTempoMap, gridBar, lengthFromTick, offsetSeconds, sourceSeconds } from '../tempo/projectTempo';
+import { clampBpm } from '../tempo/tempoMap';
 import { clamp, track, type Session, type Track, type Clip } from './model';
 import type { DawProjectSnapshot, PlaylistClip, PlaylistTrack, TrackCategory } from '../types/daw';
 import { createBlankArrangementSnapshot } from '../utils/projectStorage';
@@ -16,7 +18,7 @@ const category = (t: Track): TrackCategory => t.bus === 'Vocals' ? 'vocal' :
     /perc/i.test(t.name) ? 'perc' : /guitar/i.test(t.name) ? 'guitar' : 'fx';
 
 export function vocalToProduction(session: Session, previous?: DawProjectSnapshot): DawProjectSnapshot {
-  if (session.bpm < 40 || session.bpm > 240) throw Error('Tempo is outside the sync range.');
+  if (typeof session.bpm!=='number'||clampBpm(session.bpm)!==session.bpm) throw Error('Tempo is outside the sync range.');
   const base = previous ?? createBlankArrangementSnapshot();
   const currentVocalIds = new Set(session.tracks.map(t=>t.id));
   const nativeTracks = previous ? previous.playlistTracks.flatMap(t => {
@@ -53,15 +55,22 @@ export function vocalToProduction(session: Session, previous?: DawProjectSnapsho
     return { row, t, before };
   });
   const byId = new Map(rows.map(a => [a.t.id, a.row.id]));
+  const tempoData=session.productionTempo??previous;
+  const score=getTempoMap({...tempoData,bpm:session.bpm});
   const seconds = barSeconds(session.bpm);
   const audio = session.clips.map(c => {
-    const end = (c.start + c.length) / seconds;
+    const start=score.secondsToTicks(c.start);
+    const physicalBars=lengthFromTick(score.secondsToTicks(c.start+c.length)-start);
+    const end=gridBar(start)+physicalBars;
     const trackId = byId.get(c.track);
-    if (!trackId || end > 90) throw Error('A clip runs beyond the 90-bar Production playlist.');
+    if (!trackId || end > 91) throw Error('A clip runs beyond the 90-bar Production playlist.');
     const prev = previous?.playlistClips.find(old => old.id === c.id && old.audioAssetId === toProductionAsset(c.asset));
     return {
-      id: c.id, type:'audio' as const, trackId, name:c.name, startBar:1 + c.start / seconds,
-      lengthBars:c.length / seconds, audioOffsetBars:c.offset / seconds, muted:c.muted,
+      id: c.id, type:'audio' as const, trackId, name:c.name, startBar:gridBar(start),
+      lengthBars:c.productionTiming?.mode&&c.productionTiming.mode!=='none'?c.productionTiming.lengthBars:physicalBars,
+      audioOffsetBars:c.offset / seconds, muted:c.muted,stretchMode:c.productionTiming?.mode??'none' as const,
+      sourceBpm:c.productionTiming?.sourceBpm??prev?.sourceBpm??session.bpm,
+      sourceDurationSeconds:c.length,sourceOffsetSeconds:c.offset,
       audioAssetId:toProductionAsset(c.asset), color:session.tracks.find(t=>t.id===c.track)!.color,
       audioTrimDb:c.trim, audioFadeInSeconds:c.fadeIn, audioFadeOutSeconds:c.fadeOut,
       waveformPeaks:prev?.waveformPeaks, waveformSourceSeconds:prev?.waveformSourceSeconds,
@@ -70,6 +79,8 @@ export function vocalToProduction(session: Session, previous?: DawProjectSnapsho
   const end = Math.max(1, ...audio.map(c => c.startBar + c.lengthBars));
   return {
     ...base, vocalSessionId:session.id, bpm:session.bpm, masterVolumeDb:session.master.level,
+    tempoAutomation:tempoData?.tempoAutomation,tempoMap:tempoData?.tempoMap,
+    timeSignature:tempoData?.timeSignature,metronomeEnabled:tempoData?.metronomeEnabled,
     playlistTracks:[...rows.map(a=>a.row), ...nativeTracks],
     playlistClips:[...nativeClips,...audio],
     loopEnabled:previous?.loopEnabled ?? false, loopEndBar:Math.max(base.loopEndBar, Math.ceil(end)),
@@ -110,16 +121,18 @@ export function productionToVocal(p: DawProjectSnapshot, original: Session, name
     };
   });
   const map = new Map(rows.map(t=>[t.productionId,t.vocal.id]));
-  const seconds = barSeconds(p.bpm);
+  const score=getTempoMap(p);
   function transferClip(c: PlaylistClip): Clip {
     const trackId = map.get(c.trackId);
     if (!trackId) throw Error('A Production clip is missing its track.');
     const originalClip = oldClips.get(c.id);
     return { id:c.id, asset:toVocalAsset(c.audioAssetId!),track:trackId,name:c.name,
-      start:(c.startBar-1)*seconds,offset:(c.audioOffsetBars ?? 0)*seconds,length:c.lengthBars*seconds,
+      start:score.ticksToSeconds(barTick(c.startBar)),offset:offsetSeconds(c,p.bpm),length:sourceSeconds(c,p.bpm),
+      productionTiming:{mode:audioMode(c),sourceBpm:clipRefBpm(c,p.bpm),lengthBars:c.lengthBars},
       trim:c.audioTrimDb ?? originalClip?.trim ?? 0,fadeIn:c.audioFadeInSeconds ?? originalClip?.fadeIn ?? 0,
       fadeOut:c.audioFadeOutSeconds ?? originalClip?.fadeOut ?? 0,muted:!!c.muted };
   }
-  return {...original,name,bpm:p.bpm,tracks:rows.length ? rows.map(t=>t.vocal) : [track('Lead Vocal',0)],
+  return {...original,name,bpm:p.bpm,productionTempo:{tempoAutomation:p.tempoAutomation,tempoMap:score.toJSON(),
+    timeSignature:p.timeSignature,metronomeEnabled:p.metronomeEnabled},tracks:rows.length ? rows.map(t=>t.vocal) : [track('Lead Vocal',0)],
     clips:clips.map(transferClip), master:{...original.master,level:clamp(p.masterVolumeDb,-60,10)}};
 }

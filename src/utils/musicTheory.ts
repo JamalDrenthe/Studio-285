@@ -39,16 +39,17 @@ export function snapPitchToScale(midi: number, scale: readonly number[] = C_MINO
   return midi;
 }
 
-export function formatDawTimecode(barFloat: number, bpm: number): { timecode: string; barLabel: string } {
+export function formatDawTimecode(barFloat: number, bpm: number, elapsed?: number, signature:{numerator:number;denominator:number}={numerator:4,denominator:4}): { timecode: string; barLabel: string } {
   const safeBar = Math.max(1, barFloat);
-  const wholeBar = Math.floor(safeBar);
-  const fracBar = safeBar - wholeBar;
-  const beatFloat = fracBar * 4;
+  const position=(safeBar-1)*signature.denominator;
+  const fullMeasures=position/signature.numerator;
+  const wholeBar=Math.floor(fullMeasures)+1;
+  const beatFloat=position%signature.numerator;
   const beat = Math.floor(beatFloat) + 1;
   const ticks = Math.floor((beatFloat - Math.floor(beatFloat)) * 1000);
 
   const totalBeats = (safeBar - 1) * 4;
-  const totalSeconds = (totalBeats * 60) / Math.max(40, bpm);
+  const totalSeconds = elapsed ?? (totalBeats * 60) / Math.max(10, bpm);
   // Offset base display to match 01:42:16:08 around Bar 41.01 when playing from start or drop
   const hrs = Math.floor(totalSeconds / 3600);
   const mins = Math.floor((totalSeconds % 3600) / 60);

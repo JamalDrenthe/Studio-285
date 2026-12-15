@@ -1,3 +1,4 @@
+import { clampBpm, validateTempoAutomation, validateTempoSegments, validateTimeSignature } from '../tempo/tempoMap';
 import { validateMidiOverlays } from '../utils/midiRows';
 import { buffer, channelData, type Library } from './audio';
 import { validPreset, id, type Session, type Preset } from './model';
@@ -109,7 +110,11 @@ export function checkSession(p: Session) {
     !p ||
     typeof p.name !== 'string' ||
     (p.midiOverlays!==undefined && !validateMidiOverlays(p.midiOverlays)) ||
-    !num(p.bpm, 40, 240) ||
+    typeof p.bpm!=='number' || clampBpm(p.bpm)!==p.bpm ||
+    (p.midiGridBpm!==undefined&&clampBpm(p.midiGridBpm)!==p.midiGridBpm) ||
+    (p.productionTempo?.tempoAutomation!==undefined&&!validateTempoAutomation(p.productionTempo.tempoAutomation)) ||
+    (p.productionTempo?.tempoMap!==undefined&&!validateTempoSegments(p.productionTempo.tempoMap)) ||
+    (p.productionTempo?.timeSignature!==undefined&&!validateTimeSignature(p.productionTempo.timeSignature)) ||
     !Array.isArray(p.tracks) ||
     !p.tracks.length ||
     p.tracks.length > 48 ||
@@ -140,7 +145,10 @@ export function checkSession(p: Session) {
         !num(c.length, 0.001, 600) ||
         !num(c.trim, -60, 24) ||
         !num(c.fadeIn, 0, 600) ||
-        !num(c.fadeOut, 0, 600),
+        !num(c.fadeOut, 0, 600) ||
+        (c.productionTiming!==undefined&&(!c.productionTiming||
+          !['none','resample','stretch','slice'].includes(c.productionTiming.mode)||
+          !num(c.productionTiming.sourceBpm,10,522)||!num(c.productionTiming.lengthBars,.0001,360))),
     ) ||
     !['level', 'vocals', 'music', 'room', 'echo', 'threshold', 'ratio', 'ceiling'].every((k) =>
       num(p.master?.[k as keyof Session['master']], -60, 20),
