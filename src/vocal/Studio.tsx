@@ -6,7 +6,6 @@ import { JdBrandMark } from '../components/shared/JdBrandMark';
 import {
   AudioWaveform,
   ChevronDown,
-  ChevronRight,
   Circle,
   Cloud,
   Download,
@@ -27,7 +26,6 @@ import {
   Save,
   Scissors,
   SkipBack,
-  SlidersHorizontal,
   SlidersVertical,
   Square,
   Trash2,
@@ -76,8 +74,9 @@ import type { VocalDocument } from '../firebase/studioCloud';
 import { StudioAccountCenter } from '../components/shared/StudioAccountCenter';
 import { PrivateSamplePacks } from '../components/shared/PrivateSamplePacks';
 import { dawAudioEngine } from '../audio/DawAudioEngine';
-import { Recording, LegacyPanel, LivePanel, Macro, Meter, Range, time, tint, Wave } from './Controls';
+import { Recording, LegacyPanel, LivePanel, Meter, Range, time, tint, Wave } from './Controls';
 import { WaveEditor } from './WaveEditor';
+import { MasterPluginPanel } from './MasterPluginPanel';
 import { editRegion } from './regions';
 import { canLoadPrivateStarter, getPrivateStarter } from './privateStarter';
 import { readMidiRecovery, recoverMidiMetadata } from './privateMidiRecovery';
@@ -110,6 +109,13 @@ export default function Studio({ produce, initialCommand }: { produce: () => voi
   const chromeMenu = useRef<HTMLDivElement>(null);
   const menuToggle = useRef<HTMLButtonElement>(null);
   const [mixerVisible, setMixerVisible] = useState(true);
+  const mixerToggle = useRef<HTMLButtonElement>(null);
+  const mixerHeading = useRef<HTMLHeadingElement>(null);
+  const focusMixerOnOpen = useRef(false);
+  useEffect(() => {
+    if (mixerVisible && focusMixerOnOpen.current) mixerHeading.current?.focus();
+    focusMixerOnOpen.current = false;
+  }, [mixerVisible]);
   const [masterVisible, setMasterVisible] = useState(false);
   const masterToggle = useRef<HTMLButtonElement>(null);
   const masterHeading = useRef<HTMLHeadingElement>(null);
@@ -931,7 +937,10 @@ export default function Studio({ produce, initialCommand }: { produce: () => voi
           <span>BPM</span>
         </div>
         <div className="v-transport-views">
-          <button type="button" aria-expanded={mixerVisible} aria-controls="v-mixer-panel" onClick={() => setMixerVisible(visible => !visible)}><SlidersVertical size={17} /> Mixer</button>
+          <button type="button" ref={mixerToggle} aria-expanded={mixerVisible} aria-controls="v-mixer-panel" onClick={() => {
+            focusMixerOnOpen.current = !mixerVisible;
+            setMixerVisible(!mixerVisible);
+          }}><SlidersVertical size={17} /> Mixer</button>
           <button type="button" ref={masterToggle} aria-expanded={masterVisible} aria-controls="v-master-panel" onClick={() => setMasterVisible(visible => !visible)}><SlidersVertical size={17} /> Master</button>
         </div>
       </div>
@@ -942,7 +951,7 @@ export default function Studio({ produce, initialCommand }: { produce: () => voi
           <button type="button" onClick={() => midiSwitchDecision.current?.('without')}>Open Production without MIDI</button>
         </div>
       </div>}
-      <div className="v-body">
+      <div className={"v-body" + (!mixerVisible && !masterVisible ? " v-timeline-only" : "")}>
         <main>
           <div className="v-tools">
             <h3>
@@ -1179,103 +1188,24 @@ export default function Studio({ produce, initialCommand }: { produce: () => voi
               <div className="v-headline" style={{ left: `calc(var(--v-track-header) + ${cursor * zoom}px)` }} />
             </div>
           </div>
-          <section className="v-mixer-panel" id="v-mixer-panel" aria-labelledby="v-mixer-title" hidden={!mixerVisible}>
-            <div className="v-tools">
-              <h3 id="v-mixer-title">
-                <SlidersHorizontal size={15} />
-                Mixer
-              </h3>
-              <small>{p.tracks.length} INSERTS</small>
-              <button
-                title="Balance active clips, faders and compression around the lead"
-                disabled={!p.clips.length || locked || running}
-                className="v-auto"
-                onClick={autoMix}
-              >
-                Auto Mix
-              </button>
-              <i />
-              <button aria-pressed={tab === 'Routing'} onClick={() => panel('Routing')}>
-                Routing & Master <ChevronRight size={13} />
-              </button>
-            </div>
-            <div className="v-strips">
-              {p.tracks.map((a, i) => (
-                <div
-                  className={'v-strip ' + (a === t ? 'focus' : '')}
-                  style={tint(a.color)}
-                  key={a.id}
-                  onClick={() => {
-                    if (mode !== 'record' && a !== t) choose(a);
-                  }}
-                >
-                  <b>{a.name}</b>
-                  <input
-                    aria-label={a.name + ' pan'}
-                    title={'Pan ' + a.pan}
-                    type="range"
-                    min="-100"
-                    max="100"
-                    value={a.pan}
-                    onDoubleClick={() => update({ pan: 0 }, a)}
-                    onChange={(e) => update({ pan: +e.target.value }, a, true)}
-                  />
-                  <div>
-                    <input
-                      type="range"
-                      aria-label={a.name + ' volume'}
-                      min="-60"
-                      max="10"
-                      step=".5"
-                      value={a.volume}
-                      onDoubleClick={() => update({ volume: 0 }, a)}
-                      onChange={(e) => update({ volume: +e.target.value }, a, true)}
-                    />
-                    <Meter node={() => audio.graph?.strips[i]?.meter} vertical />
-                  </div>
-                  <output>{a.volume.toFixed(1)} dB</output>
-                </div>
-              ))}
-              <div className="v-strip master" style={tint('#f8cf82')}>
-                <button type="button" aria-label="Show Master controls" aria-controls="v-master-panel" onClick={() => {
-                  if (masterVisible) masterHeading.current?.focus();
-                  else setMasterVisible(true);
-                }}>Master</button>
-                <small>STEREO</small>
-                <div>
-                  <input
-                    type="range"
-                    aria-label="Master volume"
-                    min="-60"
-                    max="10"
-                    step=".5"
-                    value={p.master.level}
-                    onChange={(e) => master('level', +e.target.value)}
-                  />
-                  <Meter node={() => audio.graph?.meter} vertical />
-                </div>
-                <output>{p.master.level.toFixed(1)} dB</output>
-              </div>
-              <div className="v-macros">
-                <h4>
-                  {t.name}
-                </h4>
-                <div>
-                  {(['low', 'high', 'room', 'echo'] as (keyof Live)[]).map((k, i) => (
-                    <Macro
-                      key={k}
-                      label={['Body', 'Air', 'Room', 'Delay'][i]}
-                      param={liveParams[k]}
-                      value={m.live[k]}
-                      set={(n) => mix({ live: { ...m.live, [k]: n } })}
-                    />
-                  ))}
-                </div>
-              </div>
-            </div>
-          </section>
         </main>
-        <aside>
+        <aside className="v-rack-dock" hidden={!mixerVisible && !masterVisible} aria-label="Vocal Studio racks">
+          <MasterPluginPanel values={p.master} update={master} source={() => audio.masterStereo}
+            heading={masterHeading} open={masterVisible}
+            onClose={() => {
+              setMasterVisible(false);
+              masterToggle.current?.focus();
+            }} />
+          <section className="v-mixer-panel" id="v-mixer-panel" aria-labelledby="v-mixer-title" hidden={!mixerVisible}>
+            <header className="v-rack-header">
+              <div><small>TRACK PROCESSING</small><h3 id="v-mixer-title" ref={mixerHeading} tabIndex={-1}>Mixer rack</h3></div>
+              <button type="button" className="v-auto" title="Balance active clips, faders and compression around the lead"
+                disabled={!p.clips.length || locked || running} onClick={autoMix}>Auto Mix</button>
+              <button type="button" aria-label="Hide Mixer controls" onClick={() => {
+                setMixerVisible(false);
+                mixerToggle.current?.focus();
+              }}><X size={15} /></button>
+            </header>
           <div className="v-sidebar">
             <div className="v-row">
               <h3 className="v-grow">
@@ -1328,7 +1258,7 @@ export default function Studio({ produce, initialCommand }: { produce: () => voi
               </button>
             </div>
           </div>
-          <nav>
+          <nav aria-label="Mixer sections">
             {['Live FX', 'Legacy', 'Clip', 'Routing'].map((a) => (
               <button key={a} aria-pressed={tab === a} onClick={() => panel(a)}>
                 {a}
@@ -1337,24 +1267,6 @@ export default function Studio({ produce, initialCommand }: { produce: () => voi
             ))}
           </nav>
           <div className="v-inspector" aria-label="Vocal mixer inspector">
-            <section id="v-master-panel" aria-labelledby="v-master-title" hidden={!masterVisible}>
-              <div className="v-row">
-                <h4 id="v-master-title" ref={masterHeading} tabIndex={-1} className="v-grow">Master · Glue & peak limiter</h4>
-                <button type="button" aria-label="Hide Master controls" onClick={() => {
-                  setMasterVisible(false);
-                  masterToggle.current?.focus();
-                }}><X size={15} /></button>
-              </div>
-              <Range param={['Master level dB', 0, -60, 10, 0.5]} value={p.master.level} set={(n) => master('level', n)} />
-              {(['threshold', 'ratio', 'ceiling'] as const).map((k, i) => (
-                <Range
-                  key={k}
-                  param={[k, [-9, 2, -1][i], [-60, 1, -20][i], [0, 20, 0][i], 0.1]}
-                  value={p.master[k]}
-                  set={(n) => master(k, n)}
-                />
-              ))}
-            </section>
             {tab === 'Live FX' && (
               <LivePanel
                 t={t}
@@ -1559,6 +1471,7 @@ export default function Studio({ produce, initialCommand }: { produce: () => voi
               </>
             )}
           </div>
+          </section>
         </aside>
       </div>
       <footer>
