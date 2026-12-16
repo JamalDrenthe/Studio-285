@@ -827,8 +827,11 @@ export default function Studio({ produce, initialCommand }: { produce: () => voi
     const target = pluginDestination.current;
     pluginDestination.current = null;
     requestAnimationFrame(() => {
-      if (target) document.getElementById(pluginHeading(target))?.focus();
-      else if (pluginOpener.current?.isConnected) pluginOpener.current.focus();
+      if (target) {
+        const heading = document.getElementById(pluginHeading(target));
+        // Don't steal focus if the user already reached a control in the new slot.
+        if (heading && !heading.closest('section')?.contains(document.activeElement)) heading.focus();
+      } else if (pluginOpener.current?.isConnected) pluginOpener.current.focus();
       else menuToggle.current?.focus();
     });
   }

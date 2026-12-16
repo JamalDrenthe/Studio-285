@@ -20,6 +20,17 @@ const pcmPeak=(b,begin,end)=>{
   return peak;
 };
 
+const pcmDifference=(a,b)=>{
+  assert.deepEqual(a.subarray(0,44),b.subarray(0,44));
+  assert.equal(a.length,b.length);
+  let peak=0,sum=0;
+  for(let i=44;i+1<a.length;i+=2){
+    const delta=Math.abs(a.readInt16LE(i)-b.readInt16LE(i));
+    peak=Math.max(peak,delta);sum+=delta*delta;
+  }
+  return {peak,rms:Math.sqrt(sum/((a.length-44)/2))};
+};
+
 test('Three plugins coexist on one Vocal Studio track and retain separate state and audio processing', { timeout: 90000 }, async () => {
   const server = await preview({ preview: { host: '127.0.0.1', port: 0 } });
   const origin = 'http://127.0.0.1:' + server.httpServer.address().port;
@@ -64,6 +75,7 @@ test('Three plugins coexist on one Vocal Studio track and retain separate state 
       assert.equal(ds,await mixer.getByRole('slider',{name:'De-ess dB',exact:true}).inputValue());
       await button('Plug-ins toevoegen').click();
       await add('Room & Delay');
+      await page.waitForFunction(()=>document.activeElement?.id==='v-track-plugin-room-and-delay');
       const echo=effect('Room & Delay').getByRole('slider',{name:'Delay %',exact:true});
       await echo.press('ArrowRight');
       const delay=await echo.inputValue();
@@ -71,9 +83,10 @@ test('Three plugins coexist on one Vocal Studio track and retain separate state 
       assert.equal(await control.inputValue(),ds);
       await launch();
       await add('Glue & Limiter');
+      await page.waitForFunction(()=>document.activeElement?.id==='v-track-plugin-glue-limiter');
       const limit=effect('Glue & Limiter').getByRole('slider',{name:'Spoorlimiet dBFS',exact:true});
       await limit.press('Home');
-      assert.equal(await limit.inputValue(),'-20');
+      await page.waitForFunction(()=>document.querySelector('input[aria-label="Spoorlimiet dBFS"]')?.value==='-20');
       const slots=rack.locator('.v-track-plugin-slot');
       assert.equal(await slots.count(),3);
       for (const name of ['De-esser','Room & Delay','Glue & Limiter']) {
@@ -108,14 +121,16 @@ test('Three plugins coexist on one Vocal Studio track and retain separate state 
         await glue.click();
         const deess=effect('De-esser').getByRole('button',{name:'De-esser ingeschakeld'});
         await deess.click();
-        assert.notDeepEqual(await render(),all,'De-esser has an independent audio effect');
+        assert.ok(pcmDifference(await render(),all).rms>3,'De-esser has an independent audio effect');
         await deess.click();
         const ambience=effect('Room & Delay').getByRole('button',{name:'Room & Delay ingeschakeld'});
         await ambience.click();
         assert.equal(pcmPeak(await render(),53000,77000),0,'Ambience bypass does not bypass the limiter');
         await ambience.click();
         await button('Spoorplugins verbergen').click();
-        assert.deepEqual(await render(),all,'Hiding the rack does not bypass any processor');
+        // Web Audio convolution can vary by one PCM rounding unit between offline renders.
+        const difference=pcmDifference(await render(),all);
+        assert.ok(difference.peak<=2 && difference.rms<0.25, JSON.stringify(difference));
       }
       await page.reload();
       await page.locator('footer').getByText('Ready',{exact:true}).waitFor();
