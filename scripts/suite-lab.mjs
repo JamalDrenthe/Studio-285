@@ -28,7 +28,7 @@ page.on('console', (e) => {
 });
 try {
   await page.goto(origin + '/lab');
-  const report = await page.evaluate(async () => {
+  const report = await page.evaluate(async (long) => {
     const { prepareSuite, suiteGraph, plan, trimLatency } = await import('/src/suite/graph.ts');
     const { device, blank } = await import('/src/suite/spec.ts');
     const { learn } = await import('/src/suite/spectral.ts');
@@ -43,8 +43,8 @@ try {
     async function render(b, d, n, send) {
       const sr = b.sampleRate,
         rec = {
-          tracks: send === undefined ? [[d]] : [[], []],
-          aux: [{ [d.uid]: send }, { [d.uid]: send }],
+          tracks: send === undefined ? [Array.isArray(d) ? d : [d]] : [[], []],
+          aux: send === undefined ? [{}] : [{ [d.uid]: send }, { [d.uid]: send }],
           suite: send === undefined ? undefined : { ...blank(), returns: [d] },
           tempo: { bpm: 120 },
         };
@@ -138,11 +138,31 @@ try {
       await render(mono, space, 'Two returns', 100);
       const zero = device('jd-grid', 'Normal'),
         same = await render(beat, zero, 'normal');
+      space.params.mix = 18;
       if (!same.getChannelData(0).every((x, i) => x === beat.getChannelData(0)[i]))
         throw Error('Normal changed audio');
+      if (long && rate === 48000) {
+        const session = new AudioBuffer({ numberOfChannels: 2, sampleRate: rate, length: rate * 180 });
+        for (let ch = 0; ch < 2; ch++) {
+          const samples = session.getChannelData(ch);
+          const input = lead.getChannelData(ch % lead.numberOfChannels);
+          for (let i = 0; i < samples.length; i++) samples[i] = input[i % input.length];
+        }
+        const out = await render(
+          session,
+          [den, space, echo, device('jd-echo', 'Old School Slap'), grid, guard],
+          '180 s chain',
+        );
+        if (out.length !== session.length || out.numberOfChannels !== 2) throw Error('Long render length');
+        for (let ch = 0; ch < 2; ch++) {
+          const data = out.getChannelData(ch);
+          if (!data.every(Number.isFinite) || !data.subarray(-rate).some((x) => Math.abs(x) > 0.0001))
+            throw Error('Invalid long render');
+        }
+      }
     }
     return metrics;
-  });
+  }, process.env.JD_LONG === '1');
   console.table(report);
   writeFileSync(dir + '/Metrics.json', JSON.stringify(report, null, 2));
   for (const m of report) {

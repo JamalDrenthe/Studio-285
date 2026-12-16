@@ -127,6 +127,11 @@ p.suite = { ...blank(), master: [guard], returns: [device('jd-space')] };
 p.tracks.forEach((row) => (row.aux = { [p.suite.returns[0].uid]: 8 }));
 pack(p, 'NightWindow.s285');
 const server = spawn(process.execPath, ['scripts/studio-local.mjs']);
+await new Promise((ok, no) => {
+  server.stdout.once('data', ok);
+  server.once('error', no);
+  server.once('exit', () => no(Error('Local preview stopped before opening port 5285.')));
+});
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM_PATH,
   args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--mute-audio'],

@@ -123,7 +123,7 @@ export function TakeLanes({
         </button>
         <button
           disabled={span.end - span.start < 0.01}
-          onClick={() => apply({ ...p, clips: editRegion(p, active.x, span, 'comp').clips })}
+          onClick={() => apply({ ...p, clips: editRegion(p, active.x, span, 'compWithFades').clips })}
         >
           Comp word · {active.x.name.split('· ').at(-1)}
         </button>

@@ -6,6 +6,11 @@ import { spawn } from 'node:child_process';
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 const dir = process.argv[2] || '.';
 const server = spawn(process.execPath, ['scripts/studio-local.mjs']);
+await new Promise((ok, no) => {
+  server.stdout.once('data', ok);
+  server.once('error', no);
+  server.once('exit', () => no(Error('Local preview stopped before opening port 5285.')));
+});
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM_PATH,
   args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--mute-audio'],
@@ -95,6 +100,25 @@ try {
   assert.equal(choices.match(/Take [1-4]/g)?.length, 4);
   console.log(choices);
   await shot('Takes');
+  const firstTake = page.locator('svg[aria-label$="Take 1"]').first();
+  await firstTake.scrollIntoViewIfNeeded();
+  const bounds = await firstTake.boundingBox();
+  await page.mouse.move(bounds.x + 0.3 * bounds.width, bounds.y + 15);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + 0.65 * bounds.width, bounds.y + 15, { steps: 10 });
+  await page.mouse.up();
+  await shot('TakeLanes');
+  await b('Comp word · Take 1').click();
+  await page.locator('.v-project').click();
+  const comp = await download('Download session', 'Comp.s285');
+  const rows = JSON.parse(comp.subarray(8, 8 + comp.readUInt32LE(4)).toString()).p.clips;
+  assert.ok(
+    rows.some(
+      (x) => x.name.endsWith('Take 1') && !x.muted && x.length < 1 && x.fadeOut === 0.004 && x.fadeIn === 0.004,
+    ),
+  );
+  assert.equal(rows.filter((x) => x.muted && /Take [1-4]$/.test(x.name)).length, 4);
+  console.log('Take lanes · all four originals retained with a crossfaded word from Take 1');
   assert.deepEqual(errs, []);
 } catch (e) {
   console.error((await page.locator('body').innerText()).slice(-800));
