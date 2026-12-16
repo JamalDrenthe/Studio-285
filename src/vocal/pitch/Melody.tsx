@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Keyboard } from './Keyboard';
 import { readMidiOverlays, validateMidiOverlays, type MidiOverlay } from '../../utils/midiRows';
 import { type Clip, type Session } from '../model';
 import { audioMidi, follow, harmony, linking, midiBytes, projectClock } from './melody';
@@ -33,6 +34,19 @@ export function Melody({
     [info, status] = useState('');
   const overlays = [...(p.midiOverlays ?? []), ...extra],
     overlay = overlays[index];
+  const clock = projectClock(p, c, d);
+  const anchor = clock.seconds(Math.max(a, d.notes.find((n) => n.b > a && n.a < b)?.a ?? a));
+  function addGuide(o: MidiOverlay) {
+    let name = o.name.slice(0, 90),
+      i = 1;
+    while (overlays.some((q) => q.name === name)) name = o.name.slice(0, 90) + ' ' + ++i;
+    const guide = { ...o, name, muted: true };
+    if (!validateMidiOverlays([...(p.midiOverlays ?? []), guide])) throw Error('MIDI exceeds the project limits.');
+    imported([...extra, guide]);
+    pick(overlays.length);
+    options(linking);
+    status('Select Follow MIDI to preview. Save guide stores a muted Piano Roll copy.');
+  }
   const num = (key: Exclude<keyof typeof linking, 'voice'>, title: string, min: number, max: number) => (
     <label>
       {title}{' '}
@@ -108,7 +122,8 @@ export function Melody({
               const file = e.target.files?.[0];
               if (!file) return;
               try {
-                const [o] = await readMidiOverlays([file]);
+                const tracks = await readMidiOverlays([file]);
+                const o = tracks[0];
                 if (!o) throw Error('No MIDI notes');
                 const { map, factor } = projectClock(p, c, d);
                 o.notes = o.notes.map(([pitch, ch, v, t, len]) => {
@@ -121,14 +136,18 @@ export function Melody({
                     Math.max(1, Math.round((map.secondsToTicks((t + len) / 1000) - first) / factor)),
                   ];
                 });
-                imported([...extra, o]);
-                pick(overlays.length);
+                addGuide(o);
               } catch (e) {
                 fail(String(e));
               }
             }}
           />
         </label>
+        <Keyboard
+          toGridMs={(ms) => clock.map.secondsToTicks(anchor + ms / 1000) / clock.factor}
+          received={(notes) => addGuide({ name: 'Keyboard guide', notes })}
+          fail={fail}
+        />
         <i />
         <select value={kind} aria-label="Harmony" onChange={(e) => choose(e.target.value)}>
           {['Third up', 'Third down', 'Fifth', 'Octave', 'Wide Doubles', 'MIDI'].map((q) => (
@@ -205,6 +224,19 @@ export function Melody({
           >
             Align first
           </button>
+          {extra.includes(overlay) && (
+            <button
+              onClick={() =>
+                finish({
+                  ...p,
+                  midiGridBpm: p.midiGridBpm ?? p.bpm,
+                  midiOverlays: [...(p.midiOverlays ?? []), overlay],
+                })
+              }
+            >
+              Save guide
+            </button>
+          )}
           <button onClick={match}>Follow MIDI</button>
           <button onClick={() => void play(d, false)}>Listen</button>
           <small>{info}</small>

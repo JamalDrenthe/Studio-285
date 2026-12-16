@@ -50,6 +50,8 @@ try {
   assert.equal(await pitch.locator('svg [role=button]').count(), 3);
   assert.equal(await page.getByLabel('Root', { exact: true }).inputValue(), '0');
   assert.equal(await page.getByLabel('Scale', { exact: true }).inputValue(), 'major');
+  await b('Measure output').click();
+  await page.locator('[aria-label="Measured output"]').waitFor();
   await page.screenshot({ path: dir + '/JDPitch.png' });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({ path: dir + '/Mobiel.png' });

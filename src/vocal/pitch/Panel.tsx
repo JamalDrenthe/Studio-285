@@ -4,9 +4,10 @@ import { VocalAudio } from '../audio';
 import { clamp, type Clip, type Session } from '../model';
 import type { Region } from '../regions';
 import { tint } from '../Controls';
-import { detect, measureVoice } from './client';
+import { detect, measureVoice, pitchSource } from './client';
 import {
   label,
+  degrees,
   defaultKey,
   nearest,
   settings,
@@ -37,6 +38,30 @@ type Props = {
 export function Panel({ p, c, source, audio, span, tune, close, apply }: Props) {
   const modal = useRef<HTMLDialogElement>(null);
   const [doc, set] = useState<Pitch>();
+  const [measured, setMeasured] = useState<Pitch>();
+  const measurement = useRef<AbortController | null>(null);
+  const [checking, setChecking] = useState(false);
+  function invalidateMeasurement() {
+    measurement.current?.abort();
+    measurement.current = null;
+    setChecking(false);
+    setMeasured(undefined);
+  }
+  async function checkOutput(d: Pitch) {
+    invalidateMeasurement();
+    const ctl = new AbortController();
+    measurement.current = ctl;
+    setChecking(true);
+    try {
+      const processed = await pitchSource(source, d, ctl.signal);
+      const result = await measureVoice(processed, ctl.signal, () => {});
+      if (!ctl.signal.aborted) setMeasured(result);
+    } catch (e) {
+      if (!ctl.signal.aborted) fail(String(e));
+    } finally {
+      if (!ctl.signal.aborted) setChecking(false);
+    }
+  }
   const rev = useRef(0);
   const [full, expand] = useState(false),
     [loop, repeat] = useState(!!span),
@@ -86,6 +111,7 @@ export function Panel({ p, c, source, audio, span, tune, close, apply }: Props) 
   }
   function change(d: Pitch, key = '') {
     stop();
+    invalidateMeasurement();
     rev.current++;
     if (doc && (!key || key !== group.current)) history.current = [...history.current.slice(-49), doc];
     future.current = [];
@@ -99,6 +125,7 @@ export function Panel({ p, c, source, audio, span, tune, close, apply }: Props) 
     const next = from.current.pop();
     if (next && doc) {
       stop();
+      invalidateMeasurement();
       rev.current++;
       to.current.push(doc);
       set(next);
@@ -180,6 +207,7 @@ export function Panel({ p, c, source, audio, span, tune, close, apply }: Props) 
     void load();
     return () => {
       abort.current?.abort();
+      measurement.current?.abort();
       stop();
       el.close();
     };
@@ -245,6 +273,7 @@ export function Panel({ p, c, source, audio, span, tune, close, apply }: Props) 
   }
   const d = doc,
     n = d?.notes[selected[0]];
+  const meterNote = position >= 0 ? d?.notes.find((v) => v.a <= position && v.b > position) : n;
   function note(patch: Partial<Segment>, force = false, key = '') {
     if (d)
       change(
@@ -465,19 +494,18 @@ export function Panel({ p, c, source, audio, span, tune, close, apply }: Props) 
               </button>
             ))}
           </div>
-          {d.key.mode === 'custom' && (
+          {(d.key.mode === 'custom' || (tool === 'JD Tune X' && d.mode === 'auto')) && (
             <div className="jd-row">
               {names.map((_, i) => (
                 <button
                   className="jd-key"
                   disabled={d.key.locked}
                   key={i}
-                  aria-pressed={d.key.allowed.includes(i)}
+                  aria-pressed={degrees(d.key).includes(i)}
                   onClick={() => {
-                    const allowed = d.key.allowed.includes(i)
-                      ? d.key.allowed.filter((j) => j !== i)
-                      : [...d.key.allowed, i];
-                    if (allowed.length) keyPatch({ allowed, source: 'Manual' });
+                    const scale = degrees(d.key);
+                    const allowed = scale.includes(i) ? scale.filter((j) => j !== i) : [...scale, i];
+                    if (allowed.length) keyPatch({ allowed, mode: 'custom', source: 'Manual' });
                   }}
                 >
                   {names[(i + d.key.root) % 12]}
@@ -502,14 +530,14 @@ export function Panel({ p, c, source, audio, span, tune, close, apply }: Props) 
               >
                 GRAPH
               </button>
-              {n && (
+              {meterNote && (
                 <>
                   <i />
                   <b className="jd-meter">
-                    {label(n.center)}　→　{label(target(n, d))}
+                    {label(meterNote.center)}　→　{label(target(meterNote, d))}
                   </b>
-                  <meter min={-100} max={100} value={(target(n, d) - n.center) * 100} />
-                  <b>{Math.round((target(n, d) - n.center) * 100)} ct</b>
+                  <meter min={-100} max={100} value={(target(meterNote, d) - meterNote.center) * 100} />
+                  <b>{Math.round((target(meterNote, d) - meterNote.center) * 100)} ct to target</b>
                   <i />
                 </>
               )}
@@ -585,6 +613,13 @@ export function Panel({ p, c, source, audio, span, tune, close, apply }: Props) 
             </small>
             <i />
             <small>━ Sung　┄ Target</small>
+            <button
+              title="Measure the isolated voice after pitch processing and before clip FX"
+              onClick={() => (checking || measured ? invalidateMeasurement() : void checkOutput(d))}
+              aria-pressed={!!measured}
+            >
+              {checking ? 'Cancel measurement' : measured ? '··· Measured pitch' : 'Measure output'}
+            </button>
             <button onClick={() => scale(Math.max(1, zoom / 2))}>−</button>
             <button onClick={() => scale(Math.min(32, zoom * 2))}>＋</button>
           </div>
@@ -592,6 +627,7 @@ export function Panel({ p, c, source, audio, span, tune, close, apply }: Props) 
             <Grid
               d={d}
               source={source}
+              measured={measured}
               a={start}
               b={end}
               selected={selected}

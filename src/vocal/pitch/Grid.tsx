@@ -4,6 +4,7 @@ import { clamp } from '../model';
 type Props = {
   d: Pitch;
   source: AudioBuffer;
+  measured?: Pitch;
   a: number;
   b: number;
   selected: number[];
@@ -15,9 +16,26 @@ type Props = {
   zoom: number;
   position: number;
 };
-export function Grid({ d, source, a, b, selected, select, change, melody, graph, snap, zoom, position }: Props) {
+export function Grid({
+  d,
+  source,
+  measured,
+  a,
+  b,
+  selected,
+  select,
+  change,
+  melody,
+  graph,
+  snap,
+  zoom,
+  position,
+}: Props) {
   const visible = d.notes.flatMap((n, i) => (within(n, a, b) ? [i] : []));
   const pitches = visible.flatMap((i) => [d.notes[i].center, target(d.notes[i], d)]);
+  if (measured)
+    for (const n of measured.notes)
+      if (within(n, (a * measured.rate) / d.rate, (b * measured.rate) / d.rate)) pitches.push(n.center);
   const lo = Math.max(0, Math.floor(Math.min(...pitches, pitches.length ? 128 : 55)) - 3);
   const hi = Math.min(127, Math.ceil(Math.max(...pitches, pitches.length ? 0 : 67)) + 3);
   const h = Math.max(11, hi - lo + 1) * 22,
@@ -57,6 +75,18 @@ export function Grid({ d, source, a, b, selected, select, change, melody, graph,
     if (m) trace += (line ? 'L' : 'M') + x(j * d.hop).toFixed(1) + ' ' + y(m / 100).toFixed(1);
     line = !!m;
   }
+  const measuredTrace = useMemo(() => {
+    if (!measured) return '';
+    let path = '',
+      line = false;
+    const dt = (measured.hop * d.rate) / measured.rate;
+    for (let i = Math.ceil(a / dt); i * dt < b && i < measured.f0.length; i++) {
+      const m = measured.f0[i];
+      if (m) path += (line ? 'L' : 'M') + x(i * dt).toFixed(1) + ' ' + y(m / 100).toFixed(1);
+      line = !!m;
+    }
+    return path;
+  }, [measured, a, b, w, hi, d.rate]);
   const move = (ids: number[], delta: number) =>
     change({
       ...d,
@@ -179,17 +209,77 @@ export function Grid({ d, source, a, b, selected, select, change, melody, graph,
                 drag.current = { start: e.clientY, id: i, ids, moved: 0 };
               }}
             >
-              <rect
-                x={cx}
-                y={cy - r}
-                width={length}
-                height={r * 2}
-                rx={melody ? r : 4}
-                fill={chosen ? 'var(--ink)' : '#526082'}
-                fillOpacity={chosen ? 0.58 : 0.62}
-                stroke={chosen ? '#eefaff' : '#8fa6c9'}
-                strokeWidth={chosen ? 1.8 : 1}
-              />
+              {melody ? (
+                <path
+                  d={
+                    'M' +
+                    cx +
+                    ' ' +
+                    cy +
+                    'q0 ' +
+                    -r +
+                    ' ' +
+                    length * 0.2 +
+                    ' ' +
+                    -r +
+                    'q' +
+                    length * 0.35 +
+                    ' ' +
+                    -r * 0.45 +
+                    ' ' +
+                    length * 0.65 +
+                    ' ' +
+                    r * 0.35 +
+                    'Q' +
+                    (cx + length) +
+                    ' ' +
+                    (cy - r * 0.8) +
+                    ' ' +
+                    (cx + length) +
+                    ' ' +
+                    cy +
+                    'q0 ' +
+                    r +
+                    ' ' +
+                    -length * 0.2 +
+                    ' ' +
+                    r +
+                    'q' +
+                    -length * 0.4 +
+                    ' ' +
+                    r * 0.5 +
+                    ' ' +
+                    -length * 0.67 +
+                    ' ' +
+                    -r * 0.25 +
+                    'Q' +
+                    cx +
+                    ' ' +
+                    (cy + r * 0.8) +
+                    ' ' +
+                    cx +
+                    ' ' +
+                    cy +
+                    'Z'
+                  }
+                  fill={chosen ? 'var(--ink)' : '#526082'}
+                  fillOpacity={0.65}
+                  stroke={chosen ? '#eefaff' : '#8fa6c9'}
+                  strokeWidth={chosen ? 1.8 : 1}
+                />
+              ) : (
+                <rect
+                  x={cx}
+                  y={cy - r}
+                  width={length}
+                  height={r * 2}
+                  rx={melody ? r : 4}
+                  fill={chosen ? 'var(--ink)' : '#526082'}
+                  fillOpacity={chosen ? 0.58 : 0.62}
+                  stroke={chosen ? '#eefaff' : '#8fa6c9'}
+                  strokeWidth={chosen ? 1.8 : 1}
+                />
+              )}
               {length > 42 && (
                 <text x={cx + 6} y={cy - 2} fontSize="11" fill="white">
                   {label(goal)} {n.locked ? '▣' : n.midi !== undefined ? 'MIDI' : ''}
@@ -209,6 +299,17 @@ export function Grid({ d, source, a, b, selected, select, change, melody, graph,
           );
         })}
         <path d={trace} stroke="#d2fff5" strokeWidth="1.6" fill="none" pointerEvents="none" />
+        {measuredTrace && (
+          <path
+            aria-label="Measured output"
+            d={measuredTrace}
+            stroke="#bc99ff"
+            strokeDasharray="2 3"
+            strokeWidth="2.6"
+            fill="none"
+            pointerEvents="none"
+          />
+        )}
         <polyline
           points={points.map(([t, m]) => x(t) + ',' + y(m)).join(' ')}
           stroke="#f59ace"
