@@ -46,7 +46,7 @@ Kies Master en Clean Master. De drempel start de reductie, de ceiling bewaakt de
 
 ## Ketens en lokale opdrachten
 
-Chain presets bevat Bedroom Vocal voor een gemarkeerd woord, R&B Hook, Drill Drop en Clean Master. De eerste twee schakelen de oude Room & Delay voeding in het voorstel uit. De oude waarden blijven bewaard. Translate Room & Delay vervangt beide oude sends expliciet. De bestaande De-esser en oude projecten blijven ondersteund. Een keten kan na toepassen per instantie worden aangepast.
+Chain presets bevat Bedroom Vocal met Live Clean voor het spoor en echo op het gemarkeerde woord, R&B Hook, Drill Drop en Clean Master. De eerste twee schakelen de oude Room & Delay voeding in het voorstel uit. De oude waarden blijven bewaard. Translate Room & Delay vervangt beide oude sends expliciet. De bestaande De-esser en oude projecten blijven ondersteund. Een keten kan na toepassen per instantie worden aangepast.
 
 Onder Studio menu → Session tools kies je eerst Target clip. Markeer de grenzen van een woord in seconden. Probeer in Local command bijvoorbeeld “Geef het laatste woord van deze selectie een gepunte achtste pingpong echo” of “Zet een tape stop op de beat in de laatste tel vóór maat 17”. Kies Preview action en bevestig alleen als spoor en bereik kloppen. De opdrachten zijn vaste lokale herkenningsregels. Ze herkennen geen gesproken woorden of vrije spoornamen.
 
@@ -112,6 +112,7 @@ npm run build
 npm run test
 node --import tsx scripts/suite-review.mjs suite-review
 node --import tsx scripts/suite-integration.mjs suite-review
+node scripts/suite-chains.mjs suite-review Ketens
 JD_LONG=1 node scripts/suite-lab.mjs suite-review
 node --import tsx scripts/suite-truepeak.mjs suite-review
 npm run studio

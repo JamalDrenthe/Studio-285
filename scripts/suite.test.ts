@@ -6,7 +6,8 @@ import { device, validDevice, validRack, latency, patterns } from '../src/suite/
 import { learn, impulse } from '../src/suite/spectral';
 import { identify, stable } from '../src/suite/analysis';
 import { TempoMap } from '../src/tempo/tempoMap';
-import { validTrackPlugins } from '../src/vocal/model';
+import { validTrackPlugins, session } from '../src/vocal/model';
+import { draft, changes } from '../src/suite/edit';
 import { encodeStereoWav } from '../src/audio/wavExport';
 import * as s from '@libraz/libsonare';
 const rate = 48000;
@@ -34,6 +35,35 @@ test('JD Key · actual WebAssembly, silent, tonic, 4 metronomes and repeated win
   assert.equal(r.keys[0].root, 0);
   assert.equal(r.keys[0].mode, 'major');
   assert.ok(stable([119.7, 120.2], 120));
+});
+test('Bedroom Vocal reserves the marked word for the echo, without learning noise from the voice', () => {
+  const song = session();
+  song.bpm = 120;
+  const t = song.tracks[0];
+  const clip = {
+    id: 'lead',
+    name: 'Lead',
+    track: t.id,
+    asset: 'test',
+    offset: 0,
+    start: 2,
+    length: 8,
+    trim: 0,
+    muted: false,
+    fadeIn: 0,
+    fadeOut: 0,
+  };
+  song.clips = [clip];
+  const span = { start: 5, end: 5.75 };
+  const chain = 'Bedroom Vocal';
+  const preset = draft(song, t, { id: 'jd-clean', chain, span }, clip);
+  assert.equal(preset.d.params.mode, 0);
+  assert.equal(preset.d.profile, undefined);
+  assert.equal(preset.d.range, undefined);
+  assert.deepEqual(preset.extra[1].range, [13440, 14880]);
+  const result = changes(song, t, preset, chain);
+  assert.equal(result.tracks[0].plugins?.find((x) => x.id === 'vocal-de-esser')?.enabled, true);
+  assert.equal(draft(song, t, { id: 'jd-clean', span }, clip).d.params.mode, 1);
 });
 test('Legacy slots, six unique identities, reorder and persisted automation', () => {
   const rows = [

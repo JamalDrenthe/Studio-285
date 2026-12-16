@@ -46,7 +46,8 @@ export function draft(p: Session, t: Track, req: Request, c?: Clip) {
   if (!existing && span && c) {
     if (id === 'jd-echo') Object.assign(d, { ...device('jd-echo', 'Last Word'), range: [start, end] });
     if (id === 'jd-grid') Object.assign(d, { ...device('jd-grid', 'Tape Stop'), range: [drop - beat, drop] });
-    if (id === 'jd-clean') d.params.mode = 1;
+    // For Bedroom Vocal this selection is a word to echo, not a room noise sample.
+    if (id === 'jd-clean' && !chain) d.params.mode = 1;
   }
   if (req.auto && id === 'jd-guard')
     return { d: { ...device('jd-guard'), uid: d.uid }, extra, target, send: 25, translate: false };
