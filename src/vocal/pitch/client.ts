@@ -28,6 +28,12 @@ function mono(b:AudioBuffer,start=0,length=b.duration){
 }
 export const measureVoice=(b:AudioBuffer,s:AbortSignal,onProgress:(n:number)=>void)=>task<Pitch>({type:'analyze',rate:b.sampleRate,samples:mono(b)},s,onProgress)
 export const detect=(b:AudioBuffer,c:{name:string;offset:number;length:number},s:AbortSignal)=>task<Key[]>({type:'key',rate:b.sampleRate,samples:mono(b,c.offset,Math.min(c.length,60)),source:c.name},s)
+export async function clipSource(b:AudioBuffer,c:{pitch?:Pitch;vocalFx?:import('./fx').FX},signal?:AbortSignal){
+ const pitch=await pitchSource(b,c.pitch,signal)
+ if(!c.vocalFx)return pitch
+ const {renderFx}=await import('./fx')
+ return (await renderFx(pitch,c.vocalFx)).audio
+}
 export async function pitchSource(b:AudioBuffer,d?:Pitch,signal?:AbortSignal){
  if(!d||d.bypass)return b
  if(!validPitch(d))throw Error('Invalid pitch edits')

@@ -24,8 +24,8 @@ function Scope({
       const height = (canvas.height = Math.max(1, Math.round(canvas.clientHeight * devicePixelRatio)));
       const ctx = canvas.getContext('2d')!;
       const h = height / source.numberOfChannels;
-      const step = ((view.end - view.start) * source.sampleRate) / w;
-      const from = (clip.offset + view.start) * source.sampleRate;
+      const step = ((view.end - view.start) * (clip.vocalFx?.tempo??1)* source.sampleRate) / w;
+      const from = (clip.offset + view.start) * (clip.vocalFx?.tempo??1)*source.sampleRate;
       channelData(source).forEach((data, channel) => {
         const mid = h * (channel + 0.5);
         ctx.fillStyle = '#41485b';

@@ -1,4 +1,4 @@
-import { pitchSource } from '../vocal/pitch/client';
+import { clipSource } from '../vocal/pitch/client';
 import { TempoMap, TICKS_PER_STEP } from '../tempo/tempoMap';
 import { audioMode, barTick, clipPlaybackBpm, getTempoMap, gridBar, metronomeBeatTicks, offsetSeconds, sourceSeconds, tickFromStep } from '../tempo/projectTempo';
 import { Transport } from '../tempo/transport';
@@ -84,10 +84,11 @@ class DawAudioEngine {
   private editedSources=new Map<string,AudioBuffer>();
   private async prepareEdits(clips:PlaylistClip[],generation=this.playbackSession){
     const rendered=new Map<string,AudioBuffer>();
-    for(const c of clips)if(c.pitch&&!c.muted&&c.audioAssetId){
+    for(const c of clips)if((c.pitch||c.vocalFx)&&!c.muted&&c.audioAssetId){
       const b=this.decodedAssets.get(c.audioAssetId)??this.rackDecoded.get(c.audioAssetId);
       if(!b)throw Error('Missing source for '+c.name);
-      rendered.set(c.id,await pitchSource(b,c.pitch));
+      if(c.vocalFx&&c.vocalFx.tempo!==1&&audioMode(c,useDawStore.getState().globalStretch)!=='none')throw Error('Reset Production stretch or JD tempo first.')
+      rendered.set(c.id,await clipSource(b,c));
       if(generation!==this.playbackSession)return;
     }
     this.editedSources=rendered;
@@ -745,7 +746,7 @@ class DawAudioEngine {
         const startsWithin=start>=floor-1e-6&&start>=tick-1e-6&&start<tick+TICKS_PER_STEP-1e-6;
         if(!startsWithin&&!(resumeActiveClips&&start<position&&endSong>nowSong))return;
         if(this.lastPlayedClipTriggers.has(trigKey))return;
-        const buf=clip.pitch?this.editedSources.get(clip.id):this.decodedAssets.get(clip.audioAssetId)??this.rackDecoded.get(clip.audioAssetId);
+        const buf=clip.pitch||clip.vocalFx?this.editedSources.get(clip.id):this.decodedAssets.get(clip.audioAssetId)??this.rackDecoded.get(clip.audioAssetId);
         const track=state.playlistTracks.find(tr=>tr.id===clip.trackId);
         const out=track&&(this.channels.get(track.mixerInsert)??this.channels.get(18));
         const ctx=this.ctx;

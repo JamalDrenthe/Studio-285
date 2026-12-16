@@ -14,6 +14,7 @@ export interface AutomationPoint {
 }
 
 export interface PlaylistClip {
+  vocalFx?:import('../vocal/pitch/fx').FX;
   pitch?: import('../vocal/pitch/model').Pitch;
   id: string;
   trackId: number;

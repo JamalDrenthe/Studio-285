@@ -185,6 +185,7 @@ export function validTrackPlugins(slots: unknown): slots is TrackPluginSlot[] {
 }
 
 export type Clip = {
+  vocalFx?:import('./pitch/fx').FX;
   pitch?: import('./pitch/model').Pitch;
   id: string;
   asset: string;

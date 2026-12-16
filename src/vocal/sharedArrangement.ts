@@ -66,7 +66,7 @@ export function vocalToProduction(session: Session, previous?: DawProjectSnapsho
     if (!trackId || end > 91) throw Error('A clip runs beyond the 90-bar Production playlist.');
     const prev = previous?.playlistClips.find(old => old.id === c.id && old.audioAssetId === toProductionAsset(c.asset));
     return {
-      ...(c.pitch?{pitch:c.pitch}:{}), id: c.id, type:'audio' as const, trackId, name:c.name, startBar:gridBar(start),
+      ...(c.vocalFx?{vocalFx:c.vocalFx}:{}),...(c.pitch?{pitch:c.pitch}:{}), id: c.id, type:'audio' as const, trackId, name:c.name, startBar:gridBar(start),
       lengthBars:c.productionTiming?.mode&&c.productionTiming.mode!=='none'?c.productionTiming.lengthBars:physicalBars,
       audioOffsetBars:c.offset / seconds, muted:c.muted,stretchMode:c.productionTiming?.mode??'none' as const,stretchReset:c.productionTiming?.reset,
       sourceBpm:c.productionTiming?.sourceBpm??prev?.sourceBpm??session.bpm,
@@ -126,7 +126,7 @@ export function productionToVocal(p: DawProjectSnapshot, original: Session, name
     const trackId = map.get(c.trackId);
     if (!trackId) throw Error('A Production clip is missing its track.');
     const originalClip = oldClips.get(c.id);
-    return { ...(c.pitch?{pitch:c.pitch}:{}),id:c.id, asset:toVocalAsset(c.audioAssetId!),track:trackId,name:c.name,
+    return { ...(c.vocalFx?{vocalFx:c.vocalFx}:{}),...(c.pitch?{pitch:c.pitch}:{}),id:c.id, asset:toVocalAsset(c.audioAssetId!),track:trackId,name:c.name,
       start:score.ticksToSeconds(barTick(c.startBar)),offset:offsetSeconds(c,p.bpm),length:sourceSeconds(c,p.bpm),
       productionTiming:{mode:audioMode(c),sourceBpm:clipRefBpm(c,p.bpm),lengthBars:c.lengthBars,reset:c.stretchReset},
       trim:c.audioTrimDb ?? originalClip?.trim ?? 0,fadeIn:c.audioFadeInSeconds ?? originalClip?.fadeIn ?? 0,

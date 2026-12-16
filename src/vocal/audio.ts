@@ -1,4 +1,4 @@
-import { pitchSource } from './pitch/client';
+import { clipSource } from './pitch/client';
 import { createClipTimeStretch, prepareClipTimeStretch, type ClipTimeStretch } from '../audio/clipTimeStretch';
 import { GRID_BAR_TICKS } from '../tempo/projectTempo';
 import { DEFAULT_TIME_SIGNATURE, PPQN } from '../tempo/tempoMap';
@@ -293,13 +293,13 @@ export class VocalAudio {
       const src = this.assets.get(c.asset);
       if (!src) throw Error('Missing audio · ' + c.name + ' — relink in Clip');
       const slots = t.mix.legacy && !t.mix.bypass ? t.mix.slots : null;
-      const key = JSON.stringify([c.asset, c.offset, c.length, c.trim, c.fadeIn, c.fadeOut, slots, c.pitch, src.sampleRate, src.length]);
+      const key = JSON.stringify([c.asset, c.offset, c.length, c.trim, c.fadeIn, c.fadeOut, slots, c.pitch, c.vocalFx, src.sampleRate, src.length]);
       let entry = this.cache.get(c.id);
       if (!entry || entry.key !== key) {
         const abort=new AbortController();
-        if(c.pitch) {this.progress('JD Pitch · '+c.name);this.cancel=()=>abort.abort();}
+        if(c.pitch||c.vocalFx) {this.progress((c.vocalFx?.engine??'JD Pitch')+' · '+c.name);this.cancel=()=>abort.abort();}
         let prepared:AudioBuffer;
-        try {prepared=await pitchSource(src,c.pitch,abort.signal)} finally {this.cancel=undefined}
+        try {prepared=await clipSource(src,c,abort.signal)} finally {this.cancel=undefined}
         const channels = audioSlice(prepared, c);
         const result = slots
           ? await new Promise<Float32Array[]>((resolve, reject) => {

@@ -79,6 +79,7 @@ import { StudioAccountCenter } from '../components/shared/StudioAccountCenter';
 import { PrivateSamplePacks } from '../components/shared/PrivateSamplePacks';
 import { dawAudioEngine } from '../audio/DawAudioEngine';
 import { Recording, LegacyPanel, LivePanel, Meter, Range, time, tint, Wave } from './Controls';
+import {FxPanel} from './pitch/FxPanel';
 import { Panel as PitchPanel } from './pitch/Panel';
 import type { Region } from './regions';
 import { WaveEditor } from './WaveEditor';
@@ -141,6 +142,7 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
     document.addEventListener('pointerdown', dismiss);
     return () => document.removeEventListener('pointerdown', dismiss);
   }, [studioMenu]);
+  const [fxPanel,openFx]=useState(false)
   const [pitchPanel,openPitch]=useState<{span?:Region;tune:boolean}>()
   const requestedPitch=useRef(initialPitch)
   const [editing, showEditor] = useState(false);
@@ -452,7 +454,7 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
       storageError = ' · Storage full — download original now';
     }
     if (old) {
-      change({ ...p, clips: p.clips.map((x) => (x.asset === old ? { ...x, asset: key, pitch: undefined } : x)) });
+      change({ ...p, clips: p.clips.map((x) => (x.asset === old ? { ...x, asset: key, pitch: undefined, vocalFx: undefined } : x)) });
       message('Relinked' + storageError);
       return;
     }
@@ -637,7 +639,7 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
         if (!b) throw Error('Relink ' + c.name + ' first');
         return b
           .getChannelData(0)
-          .subarray(Math.round(c.offset * b.sampleRate), Math.round((c.offset + c.length) * b.sampleRate));
+          .subarray(Math.round(c.offset * (c.vocalFx?.tempo??1)*b.sampleRate), Math.round((c.offset + c.length) * (c.vocalFx?.tempo??1)*b.sampleRate));
       });
       change(next);
       message('Auto Mix · clip gain, faders, compression & backing ducking · Ctrl Z to undo');
@@ -1042,7 +1044,7 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
               <AudioWaveform size={15} /> Edit
             </button>
             {src&&<><button className="jd-launch" disabled={locked||running} onClick={()=>openPitch({tune:true})}>Tune to Beat</button>
-            <button disabled={locked||running} onClick={()=>openPitch({tune:false})}>Edit Pitch</button></>}
+            <button disabled={locked||running} onClick={()=>openPitch({tune:false})}>Edit Pitch</button><button disabled={locked||running} onClick={()=>openFx(true)}>JD Real-TimeFX</button></>}
             <button disabled={locked || running || !c} title="Split at cursor · S" onClick={split}>
               <Scissors size={15} />
             </button>
@@ -1337,12 +1339,13 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
           </nav>
           <div className="v-inspector" aria-label="Vocal mixer inspector">
             {tab === 'Live FX' && (
+              <>{c&&src&&<button className="jd-launch" disabled={locked||running} onClick={()=>openFx(true)}>JD Real-TimeFX · {c.vocalFx?.engine??'Clip'}</button>}
               <LivePanel
                 t={t}
                 lead={t === p.tracks[0]}
                 apply={mix}
                 meter={audio.graph?.strips[p.tracks.indexOf(t)]?.meter}
-              />
+              /></>
             )}
             {tab === 'Legacy' && (
               <fieldset disabled={running || locked}>
@@ -1404,12 +1407,12 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
                                 key={key}
                                 param={[
                                   ['Start s', 'In s', 'Length s', 'Fade in', 'Fade out', 'Trim dB'][i],
-                                  key === 'length' ? src.duration - c.offset : 0,
+                                  key === 'length' ? src.duration/(c.vocalFx?.tempo??1) - c.offset : 0,
                                   key === 'trim' ? -36 : key === 'length' ? 0.001 : 0,
                                   [
                                     Math.min(1199, Math.max(end(p) + 30, 60)),
-                                    src.duration - 0.001,
-                                    src.duration - c.offset,
+                                    src.duration/(c.vocalFx?.tempo??1) - 0.001,
+                                    src.duration/(c.vocalFx?.tempo??1) - c.offset,
                                     c.length,
                                     c.length,
                                     18,
@@ -1420,7 +1423,7 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
                                 set={(n) =>
                                   edit(
                                     key === 'offset'
-                                      ? { offset: n, length: Math.min(c.length, src.duration - n) }
+                                      ? { offset: n, length: Math.min(c.length, src.duration/(c.vocalFx?.tempo??1) - n) }
                                       : { [key]: n },
                                   )
                                 }
@@ -1435,8 +1438,8 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
                                     src
                                       .getChannelData(0)
                                       .subarray(
-                                        Math.round(c.offset * src.sampleRate),
-                                        Math.round((c.offset + c.length) * src.sampleRate),
+                                        Math.round(c.offset * (c.vocalFx?.tempo??1)*src.sampleRate),
+                                        Math.round((c.offset + c.length) * (c.vocalFx?.tempo??1)*src.sampleRate),
                                       ),
                                   ).trim,
                                 })
@@ -1444,7 +1447,7 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
                             >
                               Auto level
                             </button>
-                            <button onClick={() => edit({ offset: 0, length: src.duration, trim: 0 })}>
+                            <button onClick={() => edit({ offset: 0, length: src.duration/(c.vocalFx?.tempo??1), trim: 0 })}>
                               Restore
                             </button>
                             <button onClick={() => download(floatWav(src), c.name + ' dry')}>Dry WAV</button>
@@ -1551,6 +1554,7 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
         <span>48 kHz · Stereo</span>
         <span>Vocal Studio 2</span>
       </footer>
+      {fxPanel&&c&&src&&<FxPanel p={p} c={c} source={src} audio={audio} close={()=>openFx(false)} apply={next=>{change(next);openFx(false);message('JD Real-TimeFX · Ctrl Z to undo')}}/>}
       {pitchPanel&&c&&src&&<PitchPanel {...pitchPanel} p={p} c={c} source={src} audio={audio} close={()=>openPitch(undefined)} apply={next=>{change(next);openPitch(undefined);message('Vocal edit applied · Ctrl Z to undo')}}/>}
       {editing && c && src && (
         <WaveEditor

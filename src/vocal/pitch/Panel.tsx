@@ -23,7 +23,8 @@ export function Panel({p,c,source,audio,span,tune,close,apply}:Props){
  const abort=useRef<AbortController|null>(null),preview=useRef<AudioBufferSourceNode|null>(null),job=useRef<VocalAudio|null>(null),frame=useRef(0)
  const track=p.tracks.find(t=>t.id===c.track)!
  const rate=doc?.rate??source.sampleRate
- const start=Math.round((c.offset+(span&&scope==='Selection'?span.start:0))*rate),end=Math.min(doc?.length??source.length,Math.round((c.offset+(span&&scope==='Selection'?span.end:c.length))*rate))
+ const speed=c.vocalFx?.tempo??1
+ const start=Math.round(speed*(c.offset+(span&&scope==='Selection'?span.start:0))*rate),end=Math.min(doc?.length??source.length,Math.round(speed*(c.offset+(span&&scope==='Selection'?span.end:c.length))*rate))
  function stop(){
  cancelAnimationFrame(frame.current)
  preview.current?.stop();preview.current?.disconnect();preview.current=null
@@ -88,13 +89,13 @@ export function Panel({p,c,source,audio,span,tune,close,apply}:Props){
  if(solo){s.midiOverlays=[];s.tracks=s.tracks.map(t=>({...t,mute:false,solo:false}))}
  const output=await player.renderMix(s)
  if(job.current!==player)return
- const node=ctx.createBufferSource(),from=c.start+start/rate-c.offset,duration=(end-start)/rate
+ const node=ctx.createBufferSource(),from=c.start+start/rate/speed-c.offset,duration=(end-start)/rate/speed
  node.buffer=output;node.connect(ctx.destination);node.loop=loop;node.loopStart=from;node.loopEnd=from+duration
  preview.current=node;node.onended=()=>{if(preview.current===node)stop()}
  const time=ctx.currentTime
  node.start(time,Math.max(0,from),loop?undefined:duration)
  listen(dry?'A · Original':'B · Preview')
- const tick=()=>{seek(start+(ctx.currentTime-time)%duration*rate);frame.current=requestAnimationFrame(tick)}
+ const tick=()=>{seek(start+(ctx.currentTime-time)%duration*rate*speed);frame.current=requestAnimationFrame(tick)}
  tick()
  }catch(e){if(job.current===player){stop();fail(String(e))}}
  }
@@ -164,7 +165,7 @@ export function Panel({p,c,source,audio,span,tune,close,apply}:Props){
  <button aria-pressed={solo} onClick={()=>isolate(!solo)}>Solo</button>
  <button aria-pressed={!solo} onClick={()=>isolate(false)}>In Mix</button>
  <button aria-pressed={loop} onClick={()=>repeat(!loop)}>Loop Selection</button>
- <span>{playing||((end-start)/rate).toFixed(2)+' s · '+d.f0.filter(x=>!x).length+' unvoiced frames'}</span><i/>
+ <span>{playing||((end-start)/rate/speed).toFixed(2)+' s · '+d.f0.filter(x=>!x).length+' unvoiced frames'}</span><i/>
  <button className="primary" disabled={!!status} onClick={()=>finish(sessionFor(d))}>Apply to clip</button>
  </div>
  </>}

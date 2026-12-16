@@ -1,3 +1,4 @@
+import {validFx} from './pitch/fx';
 import { validPitch,validKey } from './pitch/model';
 import { clampBpm, validateTempoAutomation, validateTempoSegments, validateTimeSignature } from '../tempo/tempoMap';
 import { validateMidiOverlays } from '../utils/midiRows';
@@ -138,6 +139,7 @@ export function checkSession(p: Session) {
     new Set(p.clips.map((c) => c.id)).size !== p.clips.length ||
     p.clips.some(
       (c) =>
+        (c.vocalFx!==undefined&&(!validFx(c.vocalFx)||(c.vocalFx.tempo!==1&&c.productionTiming&&c.productionTiming.mode!=='none'))) ||
         (c.pitch!==undefined&&!validPitch(c.pitch)) ||
         typeof c.id !== 'string' ||
         typeof c.asset !== 'string' ||
@@ -276,7 +278,7 @@ export async function unpack(file: File) {
       !Number.isInteger(frames) ||
       frames < 1 ||
       frames > 600 * rate ||
-      p.clips.some((c) => c.asset === asset && (c.offset + c.length) * rate > frames + 1)
+      p.clips.some((c) => c.asset === asset && (c.offset + c.length) * (c.vocalFx?.tempo??1) * rate > frames + 1)
     )
       throw Error('Invalid audio reference');
     const values: Float32Array[] = [];
