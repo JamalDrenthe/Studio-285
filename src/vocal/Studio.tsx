@@ -89,7 +89,7 @@ import { Panel as PitchPanel } from './pitch/Panel';
 import type { Region } from './regions';
 import { WaveEditor } from './WaveEditor';
 import { MasterPluginPanel } from './MasterPluginPanel';
-import { PluginCatalog, TrackPluginRack, pluginHeading } from './PluginCatalog';
+import { PluginCatalog, TrackPluginRack, pluginHeading, type ClipPluginId } from './PluginCatalog';
 import { editRegion } from './regions';
 import { canLoadPrivateStarter, getPrivateStarter } from './privateStarter';
 import { readMidiRecovery, recoverMidiMetadata } from './privateMidiRecovery';
@@ -122,6 +122,7 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
   const [hiddenRackFor, setHiddenRackFor] = useState('');
   const pluginCatalog = useRef<HTMLDialogElement>(null);
   const pluginDestination = useRef<TrackPluginId | null>(null);
+  const clipPluginLaunch = useRef<(() => void) | null>(null);
   const pluginOpener = useRef<HTMLElement | null>(null);
   const chromeMenu = useRef<HTMLDivElement>(null);
   const menuToggle = useRef<HTMLButtonElement>(null);
@@ -823,6 +824,7 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
     return bpm;
   }
   function openPluginCatalog(opener: HTMLElement | null) {
+    clipPluginLaunch.current = null;
     pluginOpener.current = opener;
     pluginDestination.current = null;
     pluginCatalog.current?.showModal();
@@ -847,7 +849,21 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
       ? { ...a, plugins: a.plugins?.map(existing => existing.id === slot.id ? slot : existing) } : a) },
       previous?.enabled === slot.enabled);
   }
+  function pickClipPlugin(id: ClipPluginId) {
+    if (!c || !src || locked || running) return;
+    clipPluginLaunch.current = () => {
+      if (id === 'realtime-fx') openFx(true);
+      else openPitch({tune:id === 'tune-to-beat'});
+    };
+    pluginCatalog.current?.close();
+  }
   function finishPluginCatalog() {
+    const launch = clipPluginLaunch.current;
+    clipPluginLaunch.current = null;
+    if (launch) {
+      requestAnimationFrame(launch);
+      return;
+    }
     const target = pluginDestination.current;
     pluginDestination.current = null;
     requestAnimationFrame(() => {
@@ -861,7 +877,8 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
   }
   return (
     <div className="v-studio" style={tint(t.color)}>
-      <PluginCatalog onSuite={req=>{pluginCatalog.current?.close();suite(req)}} panel={pluginCatalog} track={t} onPick={pickStudioPlugin} onDismiss={finishPluginCatalog} />
+      <PluginCatalog onSuite={req=>{pluginCatalog.current?.close();suite(req)}} panel={pluginCatalog} track={t} onPick={pickStudioPlugin} onClip={pickClipPlugin}
+        clipUnavailable={!c || !src ? 'Selecteer eerst een audioclip om deze effecten te openen.' : locked || running ? 'Stop de opname of wacht tot de bewerking klaar is.' : ''} onDismiss={finishPluginCatalog} />
       <header className="v-head" aria-label="Vocal Studio project">
         <div className="v-chrome-menu" ref={chromeMenu} onKeyDown={(event) => {
           if (studioMenu && event.key === 'Escape') {
@@ -1060,8 +1077,6 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
               <AudioWaveform size={15} /> Edit
             </button>
             <button disabled={running||locked} className="jd-launch" onClick={()=>suite({id:'jd-key'})}>JD Suite</button>
-            {src&&<><button className="jd-launch" disabled={locked||running} onClick={()=>openPitch({tune:true})}>Tune to Beat</button>
-            <button disabled={locked||running} onClick={()=>openPitch({tune:false})}>Edit Pitch</button><button disabled={locked||running} onClick={()=>openFx(true)}>JD Real-TimeFX</button></>}
             <button disabled={locked || running || !c} title="Split at cursor · S" onClick={split}>
               <Scissors size={15} />
             </button>

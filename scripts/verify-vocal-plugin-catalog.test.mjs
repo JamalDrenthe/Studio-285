@@ -55,7 +55,11 @@ test('Three plugins coexist on one Vocal Studio track and retain separate state 
       const add = name => picker.getByRole('button',{name,exact:true}).click();
       await button('Select Lead Vocal').click();
       await launch();
-      assert.equal(await picker.locator('.v-plugin-choice').count(),3);
+      assert.equal(await picker.locator('.v-plugin-choice').count(),6);
+      for (const name of ['Tune to Beat','Edit Pitch','JD Real-TimeFX']) {
+        assert.equal(await picker.getByRole('button',{name,exact:true}).isDisabled(),true);
+        assert.equal(await page.locator('.v-tools').getByRole('button',{name,exact:true}).count(),0);
+      }
       const bounds = await picker.boundingBox();
       assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width + 1);
       await page.keyboard.press('Escape');
@@ -107,6 +111,16 @@ test('Three plugins coexist on one Vocal Studio track and retain separate state 
       if(width===1440){
         await page.locator('.v-tools input[type=file]').setInputFiles({name:'Chain test.wav',mimeType:'audio/wav',buffer:tone()});
         await page.getByText('Chain test.wav',{exact:true}).waitFor();
+        for (const name of ['Tune to Beat','Edit Pitch','JD Real-TimeFX']) {
+          await launch();
+          await add(name);
+          await picker.waitFor({state:'hidden'});
+          const close = button(name === 'JD Real-TimeFX' ? 'Close FX' : 'Close pitch');
+          await close.waitFor();
+          assert.equal(await page.locator('dialog[open]').count(),1);
+          await close.click();
+          await close.waitFor({state:'hidden'});
+        }
         const render=async()=>{
           await button('Studio menu').click();
           const [dl]=await Promise.all([page.waitForEvent('download'),button('Export WAV').click()]);
