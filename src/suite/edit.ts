@@ -9,7 +9,14 @@ import {
   type Pattern,
   type Point,
 } from './spec';
-import { validTrackPlugins, type Clip, type Session, type Track, type TrackPluginSlot } from '../vocal/model';
+import {
+  liveParams,
+  validTrackPlugins,
+  type Clip,
+  type Session,
+  type Track,
+  type TrackPluginSlot,
+} from '../vocal/model';
 import type { Region } from '../vocal/regions';
 import { getTempoMap, metronomeBeatTicks } from '../tempo/projectTempo';
 export type Target = 'insert' | 'master' | 'returns';
@@ -107,7 +114,9 @@ export function changes(p: Session, t: Track, state: Draft, chain?: string, remo
   const plugins = [...classic, ...swap(old.filter(isDevice))];
   if (!validTrackPlugins(plugins)) throw Error('Check the range and device settings. Maximum 16 slots.');
   const mix =
-    chain === 'Bedroom Vocal' ? { ...t.mix, live: { ...t.mix.live, deEss: t.mix.live.deEss || 18 } } : t.mix;
+    chain === 'Bedroom Vocal'
+      ? { ...t.mix, live: { ...t.mix.live, deEss: t.mix.live.deEss || liveParams.deEss[1] } }
+      : t.mix;
   return { ...p, tracks: p.tracks.map((row) => (row === t ? { ...row, plugins, mix } : row)) };
 }
 export function range(a: number, b: number): Point | undefined {

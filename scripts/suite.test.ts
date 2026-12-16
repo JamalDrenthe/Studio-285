@@ -6,7 +6,7 @@ import { device, validDevice, validRack, latency, patterns } from '../src/suite/
 import { learn, impulse } from '../src/suite/spectral';
 import { identify, stable } from '../src/suite/analysis';
 import { TempoMap } from '../src/tempo/tempoMap';
-import { validTrackPlugins, session } from '../src/vocal/model';
+import { validTrackPlugins, session, validPreset } from '../src/vocal/model';
 import { draft, changes } from '../src/suite/edit';
 import { encodeStereoWav } from '../src/audio/wavExport';
 import * as s from '@libraz/libsonare';
@@ -40,6 +40,7 @@ test('Bedroom Vocal reserves the marked word for the echo, without learning nois
   const song = session();
   song.bpm = 120;
   const t = song.tracks[0];
+  t.mix.live.deEss = 0;
   const clip = {
     id: 'lead',
     name: 'Lead',
@@ -62,6 +63,9 @@ test('Bedroom Vocal reserves the marked word for the echo, without learning nois
   assert.equal(preset.d.range, undefined);
   assert.deepEqual(preset.extra[1].range, [13440, 14880]);
   const result = changes(song, t, preset, chain);
+  assert.ok(validPreset(result.tracks[0].mix));
+  assert.equal(result.tracks[0].mix.live.deEss, 4);
+  assert.equal(t.mix.live.deEss, 0);
   assert.equal(result.tracks[0].plugins?.find((x) => x.id === 'vocal-de-esser')?.enabled, true);
   assert.equal(draft(song, t, { id: 'jd-clean', span }, clip).d.params.mode, 1);
 });

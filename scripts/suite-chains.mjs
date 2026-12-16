@@ -73,10 +73,13 @@ try {
     }
     await ui.getByLabel('Chain preset').selectOption({ label: name });
     await press('B · Preview');
-    await ui
-      .locator('footer')
-      .getByText(/B · (Mix|Selection)/)
-      .waitFor();
+    const status = ui.locator('footer [role=status]');
+    await status
+      .filter({ hasText: /B · (Mix|Selection)/ })
+      .waitFor()
+      .catch(async (err) => {
+        throw Error(name + ' · ' + (await status.innerText()), { cause: err });
+      });
     if (mobile) {
       await b('Apply · Master').scrollIntoViewIfNeeded();
       assert.ok(await ui.evaluate((e) => e.scrollWidth <= e.clientWidth + 1));
