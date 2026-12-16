@@ -6,6 +6,7 @@ import type {Region} from '../regions'
 import {tint} from '../Controls'
 import {detect,measureVoice} from './client'
 import {label,defaultKey,nearest,settings,profiles,names,target,within,validPitch,type Segment,type Key,type Pitch,type Params,type Preset} from './model'
+import {Melody} from './Melody'
 import {Grid} from './Grid'
 import './pitch.css'
 type Props={p:Session;c:Clip;source:AudioBuffer;audio:VocalAudio;span?:Region;tune:boolean;close:()=>void;apply:(s:Session)=>void}
@@ -18,6 +19,7 @@ export function Panel({p,c,source,audio,span,tune,close,apply}:Props){
  const [ref,reference]=useState(p.clips.find(x=>x.track!==c.track&&!x.muted&&p.tracks.some(t=>t.id===x.track&&t.bus==='Music'))?.id??c.id)
  const [scope,setScope]=useState(span?'Selection':'Clip')
  const [playing,listen]=useState(''),[position,seek]=useState(-1)
+ const [tool,choose]=useState<'JD Pitch'|'JD Melody'|'JD Tune X'>('JD Pitch')
  const [advanced,more]=useState(false)
  const history=useRef<Pitch[]>([]),future=useRef<Pitch[]>([]),group=useRef('')
  const abort=useRef<AbortController|null>(null),preview=useRef<AudioBufferSourceNode|null>(null),job=useRef<VocalAudio|null>(null),frame=useRef(0)
@@ -117,7 +119,7 @@ export function Panel({p,c,source,audio,span,tune,close,apply}:Props){
  if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='z'){e.preventDefault();undo(e.shiftKey)}
  if(d&&e.code==='Space'&&!(e.target instanceof HTMLInputElement)&&!(e.target instanceof HTMLButtonElement)){e.preventDefault();if(playing)stop();else void play(d,false)}
  }}>
- <div className="jd-title"><strong><Activity size={18}/> JD Pitch</strong><span>{track.name} / {c.name}</span><i/>
+ <div className="jd-title"><strong><Activity size={18}/> {tool}</strong><button onClick={()=>choose('JD Pitch')} aria-pressed={tool==='JD Pitch'}>JD Pitch</button><button onClick={()=>choose('JD Melody')} aria-pressed={tool==='JD Melody'}>JD Melody</button><span>{track.name} / {c.name}</span><i/>
  {d&&<>
  <select aria-label="Scope" value={scope} onChange={e=>setScope(e.target.value)}><option>Clip</option>{span&&<option>Selection</option>}</select>
  <select aria-label="Pitch preset" value={d.params.name} onChange={e=>change(auto({...d,params:settings(e.target.value as Preset)}))}>{Object.keys(profiles).map(name=><option key={name}>{name}</option>)}</select>
@@ -139,6 +141,7 @@ export function Panel({p,c,source,audio,span,tune,close,apply}:Props){
  {keys.map(k=><button key={k.root+k.mode} disabled={d.key.locked} onClick={()=>{const next=auto({...d,key:k});change(next);void play(next,false)}}>▷ {names[k.root]} {k.mode}</button>)}
  </div>
  {d.key.mode==='custom'&&<div className="jd-row">{names.map((_,i)=><button className="jd-key" disabled={d.key.locked} key={i} aria-pressed={d.key.allowed.includes(i)} onClick={()=>{const allowed=d.key.allowed.includes(i)?d.key.allowed.filter(j=>j!==i):[...d.key.allowed,i];if(allowed.length)keyPatch({allowed,source:'Manual'})}}>{names[(i+d.key.root)%12]}</button>)}</div>}
+ {tool==='JD Melody'&&<Melody {...{p,c,d,a:start,b:end,change,finish,play,fail}}/>}
  <div className="jd-params">
  {param('amount','Center',100)}{param('variation','Variation',100)}{param('transition','Transition',200,0,' ms')}{param('speed','Retune Speed',250,0,' ms')}{param('transpose','Transpose',24,-24,' st',.01)}
  {advanced&&<>{param('max','Max correction',1200,0,' ct')}{param('min','Min note',300,0,' ms')}{param('a4','A4',460,420,' Hz')}{param('tolerance','Tolerance',100,0,' ct')}</>}
@@ -149,13 +152,18 @@ export function Panel({p,c,source,audio,span,tune,close,apply}:Props){
  <small>{d.notes.filter(n=>within(n,start,end)).length} notes · Single voice only. Chords and stacked vocals can mislead detection.</small>
  <i/><small>━ Sung　┄ Target</small>
  <button onClick={()=>scale(Math.max(1,zoom/2))}>−</button><button onClick={()=>scale(Math.min(32,zoom*2))}>＋</button></div>
- <Grid d={d} source={source} a={start} b={end} selected={selected} select={select} change={change} zoom={zoom} position={position} melody={false} graph={false} snap={false}/>
+ <Grid d={d} source={source} a={start} b={end} selected={selected} select={select} change={change} zoom={zoom} position={position} melody={tool==='JD Melody'} graph={false} snap={false}/>
  {n&&<div className="jd-note"><b>{label(n.center)} → {label(target(n,d))} · {Math.round(100*(target(n,d)-n.center))} ct</b>
  <button onClick={()=>note({locked:!n.locked},true)} aria-pressed={!!n.locked}>Lock note</button>
  <button disabled={n.locked} onClick={()=>note({manual:nearest(n.center,d.key)})}>Center note</button>
  <label>Fine <input type="number" step={1} value={Math.round(100*(target(n,d)-Math.round(n.center)))} disabled={n.locked} onChange={e=>note({manual:clamp(Math.round(n.center)+Number(e.target.value)/100,0,127)},false,'fine')}/> ct</label>
  <button disabled={n.locked||n.b-n.a<rate*.06} onClick={()=>{const mid=Math.round((n.a+n.b)/2);change({...d,notes:d.notes.flatMap(v=>v===n?[{...n,b:mid},{...n,a:mid}]:[v])})}}>Split</button>
  <button disabled={n.locked||!d.notes[selected[0]+1]||d.notes[selected[0]+1]?.locked} onClick={()=>{const i=selected[0],notes=d.notes.slice();notes.splice(i,2,{...n,b:notes[i+1].b});change({...d,notes});select([i])}}>Merge next</button>
+ {tool==='JD Melody'&&<>
+ {([['gain','Gain dB',-36,18],['drift','Drift %',-100,100],['mod','Modulation %',-100,100],['delay','Timing ms',-250,250]] as const).map(([field,title,min,max])=><label key={field}>{title} <input type="number" disabled={n.locked} min={min} max={max} value={n[field]??0} onChange={e=>note({[field]:clamp(+e.target.value,min,max)},false,field)}/></label>)}
+ <label>Start ms <input type="number" disabled={n.locked||selected.length!==1} value={Math.round(n.a*1000/rate)} onChange={e=>note({a:clamp(Math.round(+e.target.value*rate/1000),d.notes[selected[0]-1]?.b??0,n.b-1)},false,'a')}/></label>
+ <label>End ms <input type="number" disabled={n.locked||selected.length!==1} value={Math.round(n.b*1000/rate)} onChange={e=>note({b:clamp(Math.round(+e.target.value*rate/1000),n.a+1,d.notes[selected[0]+1]?.a??d.length)},false,'b')}/></label>
+ </>}
  <button disabled={n.locked} onClick={()=>note({manual:undefined,midi:undefined,gain:0,mod:0,drift:0,auto:false,delay:0})}>Reset note</button><i/><small>Shift · Multi select　 Alt · Fine drag</small></div>}
  {!n&&<div className="jd-error">Select a detected note. For silence or chords, try an isolated voice.</div>}
  <div className="jd-status">
