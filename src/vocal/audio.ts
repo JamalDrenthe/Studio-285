@@ -4,6 +4,7 @@ import { DEFAULT_TIME_SIGNATURE, PPQN } from '../tempo/tempoMap';
 import { getTempoMap, metronomeBeatTicks } from '../tempo/projectTempo';
 import { fetchMidiWaves, midiSessionEnd, prepareMidiPlayback } from './midiPlayback';
 import { equalizer } from './equalizer';
+import { createMasterPlugin } from './masterPlugin';
 import { gain, clamp, stages, type Clip, type Session, type Track } from './model';
 import { encodeStereoWav } from '../audio/wavExport';
 
@@ -50,13 +51,8 @@ export function audioSlice(b: AudioBuffer, c: Clip) {
 const worklet = (ctx: BaseAudioContext, name: string, inputs = 1) =>
   new AudioWorkletNode(ctx, name, { numberOfInputs: inputs, outputChannelCount: [2] });
 function mixGraph(ctx: BaseAudioContext, p: Session, at: number, from: number) {
-  const master = ctx.createGain(),
-    glue = worklet(ctx, 'studio-compressor'),
-    limit = worklet(ctx, 'vocal-limit'),
-    meter = ctx.createAnalyser();
-  glue.parameters.get('attack')!.value = 0.015;
-  glue.parameters.get('release')!.value = 0.15;
-  master.connect(glue).connect(limit).connect(meter).connect(ctx.destination);
+  const masterPlugin = createMasterPlugin(ctx);
+  const master = masterPlugin.input;
   const buses = { Vocals: ctx.createGain(), Music: ctx.createGain(), Master: master };
   buses.Vocals.connect(master);
   buses.Music.connect(master);
@@ -164,10 +160,7 @@ function mixGraph(ctx: BaseAudioContext, p: Session, at: number, from: number) {
   });
   function sync(p: Session) {
     const m = p.master;
-    master.gain.value = gain(m.level);
-    glue.parameters.get('threshold')!.value = m.threshold;
-    glue.parameters.get('ratio')!.value = m.ratio;
-    limit.parameters.get('ceiling')!.value = gain(m.ceiling);
+    masterPlugin.sync(m);
     buses.Vocals.gain.value = gain(m.vocals);
     buses.Music.gain.value = gain(m.music);
     verbOut.gain.value = gain(m.room);
@@ -182,13 +175,14 @@ function mixGraph(ctx: BaseAudioContext, p: Session, at: number, from: number) {
     strips,
     midiGains,
     sync,
-    meter,
+    meter: masterPlugin.output,
+    stereo: masterPlugin.stereo,
     close() {
-      meter.disconnect();
+      masterPlugin.close();
       midiGains.forEach(g=>g.disconnect());
       feedback.disconnect();
       for (const s of strips) s.lfo.stop();
-      for (const node of [glue, limit, ...strips.flatMap((s) => [s.comp, s.clean, s.duck])]) {
+      for (const node of strips.flatMap((s) => [s.comp, s.clean, s.duck])) {
         node.port.postMessage('dispose');
         node.disconnect();
       }
@@ -537,6 +531,7 @@ export class VocalAudio {
       this.capture!.port.postMessage(Math.round(this.at * ctx.sampleRate));
     }
   }
+  get masterStereo() { return this.graph?.stereo ?? this.monitored?.graph.stereo; }
   wave: number[] = [];
   recorded?: Promise<AudioBuffer | null>;
   position() {
