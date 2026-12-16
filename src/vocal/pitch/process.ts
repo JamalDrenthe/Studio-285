@@ -30,7 +30,7 @@ export function trajectory(d:Pitch){
  const delta=target(n,d)-n.center
  const centered=auto?auto[j*2]:delta
  const snap=Math.abs(delta)*100<p.tolerance?0:centered
- const motion=(n.center-actual)*(1-p.variation/100)
+ const motion=auto&&p.speed===0?0:(n.center-actual)*(1-p.variation/100)
  const keep=1-p.humanize/100*clamp((ms-200)/350,0,1)*.65
  const flex=1-p.flex/100*clamp(Math.abs(actual-n.center)*2,0,1)
  const attack=p.speed?ease(ms/p.speed):1

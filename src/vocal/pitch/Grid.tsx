@@ -38,7 +38,7 @@ export function Grid({d,source,a,b,selected,select,change,melody,graph,snap,zoom
  const move=(ids:number[],delta:number)=>change({...d,notes:d.notes.map((n,i)=>ids.includes(i)&&!n.locked?{...n,manual:clamp(target(n,d)+delta,0,127)}:n)})
  const points=ink.length?ink:d.points
  return <div className="jd-grid">
- <svg viewBox={'0 0 '+w+' '+h} style={{width:zoom*100+'%',height:h}} preserveAspectRatio="none" aria-label="Pitch and time"
+ <svg viewBox={'0 0 '+w+' '+h} style={{width:zoom*100+'%',height:h}} preserveAspectRatio="none" aria-label="Pitch and time" data-graph={graph}
  onPointerDown={e=>{if(graph){e.currentTarget.setPointerCapture(e.pointerId);drawing.current=[point(e)];setInk(drawing.current)}}}
  onPointerMove={e=>{
  if(drawing.current){const p=point(e),last=drawing.current.at(-1)!;if(Math.abs(p[0]-last[0])>d.hop*.5){drawing.current.push(p);setInk([...drawing.current])}}

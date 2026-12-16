@@ -13,6 +13,7 @@ type Props={p:Session;c:Clip;source:AudioBuffer;audio:VocalAudio;span?:Region;tu
 export function Panel({p,c,source,audio,span,tune,close,apply}:Props){
  const modal=useRef<HTMLDialogElement>(null)
  const [doc,set]=useState<Pitch>()
+ const rev=useRef(0)
  const [full,expand]=useState(false),[loop,repeat]=useState(!!span),[solo,isolate]=useState(false),[zoom,scale]=useState(1)
  const [status,say]=useState(''),[error,fail]=useState(''),[selected,select]=useState<number[]>([])
  const [keys,options]=useState<Key[]>([]),[local,override]=useState(!!c.pitch&&c.pitch.key.source!==p.pitchKey?.source)
@@ -20,6 +21,7 @@ export function Panel({p,c,source,audio,span,tune,close,apply}:Props){
  const [scope,setScope]=useState(span?'Selection':'Clip')
  const [playing,listen]=useState(''),[position,seek]=useState(-1)
  const [tool,choose]=useState<'JD Pitch'|'JD Melody'|'JD Tune X'>('JD Pitch')
+ const [snap,quantize]=useState(true),[showGraph,show]=useState(true)
  const [advanced,more]=useState(false)
  const history=useRef<Pitch[]>([]),future=useRef<Pitch[]>([]),group=useRef('')
  const abort=useRef<AbortController|null>(null),preview=useRef<AudioBufferSourceNode|null>(null),job=useRef<VocalAudio|null>(null),frame=useRef(0)
@@ -33,20 +35,20 @@ export function Panel({p,c,source,audio,span,tune,close,apply}:Props){
  job.current?.cancel?.();job.current=null;listen('');seek(-1)
  }
  function change(d:Pitch,key=''){
- stop()
+ stop();rev.current++
  if(doc&&(!key||key!==group.current))history.current=[...history.current.slice(-49),doc]
  future.current=[];group.current=key;set(d);fail('')
  }
  function undo(redo=false){
  const from=redo?future:history,to=redo?history:future
  const next=from.current.pop()
- if(next&&doc){stop();to.current.push(doc);set(next);group.current=''}
+ if(next&&doc){stop();rev.current++;to.current.push(doc);set(next);group.current=''}
  }
  function auto(d:Pitch,a=start,b=end):Pitch{
  return {...d,bypass:false,range:[a,b],notes:d.notes.map(n=>!n.locked&&n.manual===undefined&&within(n,a,b)?{...n,auto:true}:n)}
  }
  async function load(keyOnly=false){
- abort.current?.abort();const ctl=new AbortController();abort.current=ctl
+ const version=rev.current;abort.current?.abort();const ctl=new AbortController();abort.current=ctl
  fail('');say('Analyzing…')
  try{
  const beat=p.clips.find(b=>b.id===ref),wave=beat&&audio.assets.get(beat.asset)
@@ -56,11 +58,12 @@ export function Panel({p,c,source,audio,span,tune,close,apply}:Props){
  if(beat&&wave&&(keyOnly||tune||!next.key.source||!p.pitchKey&&!c.pitch)){
  say('Detecting key…')
  const list=await detect(wave,beat,ctl.signal)
- if(ctl.signal.aborted)return
+ if(ctl.signal.aborted||rev.current!==version)return
  options(list)
  if(!next.key.locked&&list[0]&&(keyOnly||!p.pitchKey&&!c.pitch))next.key=list[0]
  if(!list.length)fail('No clear key. Select a root and scale manually.')
  }
+ if(rev.current!==version)return
  if(tune&&!keyOnly)next=auto({...next,params:settings()},start,end)
  if(keyOnly)change(next)
  else {
@@ -119,7 +122,7 @@ export function Panel({p,c,source,audio,span,tune,close,apply}:Props){
  if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='z'){e.preventDefault();undo(e.shiftKey)}
  if(d&&e.code==='Space'&&!(e.target instanceof HTMLInputElement)&&!(e.target instanceof HTMLButtonElement)){e.preventDefault();if(playing)stop();else void play(d,false)}
  }}>
- <div className="jd-title"><strong><Activity size={18}/> {tool}</strong><button onClick={()=>choose('JD Pitch')} aria-pressed={tool==='JD Pitch'}>JD Pitch</button><button onClick={()=>choose('JD Melody')} aria-pressed={tool==='JD Melody'}>JD Melody</button><span>{track.name} / {c.name}</span><i/>
+ <div className="jd-title"><strong><Activity size={18}/> {tool}</strong><button onClick={()=>choose('JD Pitch')} aria-pressed={tool==='JD Pitch'}>JD Pitch</button><button onClick={()=>choose('JD Melody')} aria-pressed={tool==='JD Melody'}>JD Melody</button><button onClick={()=>choose('JD Tune X')} aria-pressed={tool==='JD Tune X'}>JD Tune X</button><span>{track.name} / {c.name}</span><i/>
  {d&&<>
  <select aria-label="Scope" value={scope} onChange={e=>setScope(e.target.value)}><option>Clip</option>{span&&<option>Selection</option>}</select>
  <select aria-label="Pitch preset" value={d.params.name} onChange={e=>change(auto({...d,params:settings(e.target.value as Preset)}))}>{Object.keys(profiles).map(name=><option key={name}>{name}</option>)}</select>
@@ -137,13 +140,29 @@ export function Panel({p,c,source,audio,span,tune,close,apply}:Props){
  <select value={d.key.root} disabled={d.key.locked} aria-label="Root" onChange={e=>keyPatch({root:+e.target.value,source:'Manual'})}>{names.map((q,i)=><option value={i} key={q}>{q}</option>)}</select>
  <select disabled={d.key.locked} aria-label="Scale" value={d.key.mode} onChange={e=>keyPatch({mode:e.target.value as Key['mode'],source:'Manual'})}>{['major','minor','chromatic','custom'].map(q=><option key={q}>{q}</option>)}</select>
  <button aria-pressed={d.key.locked} onClick={()=>keyPatch({locked:!d.key.locked})}>{d.key.locked?'Locked':'Lock key'}</button>
- <button aria-pressed={local} onClick={()=>{if(local&&p.pitchKey)keyPatch(p.pitchKey);override(!local)}}>{local?'Clip key':'Project key'}</button><small>{d.key.source}</small><i/>
+ <button aria-pressed={local} onClick={()=>{if(local&&p.pitchKey)keyPatch(p.pitchKey);else if(!local)keyPatch({locked:false});override(!local)}}>{local?'Clip key':'Project key'}</button><small>{d.key.source}</small><i/>
  {keys.map(k=><button key={k.root+k.mode} disabled={d.key.locked} onClick={()=>{const next=auto({...d,key:k});change(next);void play(next,false)}}>▷ {names[k.root]} {k.mode}</button>)}
  </div>
  {d.key.mode==='custom'&&<div className="jd-row">{names.map((_,i)=><button className="jd-key" disabled={d.key.locked} key={i} aria-pressed={d.key.allowed.includes(i)} onClick={()=>{const allowed=d.key.allowed.includes(i)?d.key.allowed.filter(j=>j!==i):[...d.key.allowed,i];if(allowed.length)keyPatch({allowed,source:'Manual'})}}>{names[(i+d.key.root)%12]}</button>)}</div>}
- {tool==='JD Melody'&&<Melody {...{p,c,d,a:start,b:end,change,finish,play,fail}}/>}
+ {tool==='JD Tune X'&&<div className="jd-row">
+ <button aria-pressed={d.mode==='auto'} onClick={()=>change(auto({...d,mode:'auto'}))}>AUTO</button>
+ <button aria-pressed={d.mode==='midi'} onClick={()=>change({...d,mode:'midi'})}>MIDI</button>
+ <button aria-pressed={d.mode==='graph'} onClick={()=>{show(true);change({...d,mode:'graph',range:[start,end]})}}>GRAPH</button>
+ {n&&<><i/><b className="jd-meter">{label(n.center)}　→　{label(target(n,d))}</b><meter min={-100} max={100} value={(target(n,d)-n.center)*100}/><b>{Math.round((target(n,d)-n.center)*100)} ct</b><i/></>}
+ <button aria-pressed={showGraph} onClick={()=>show(!showGraph)}>Show grid</button>
+ <small>Monitor · Existing Live FX during recording. Tune after capture.</small>
+ </div>}
+ {tool==='JD Tune X'&&d.mode==='graph'&&<div className="jd-row">
+ <button aria-pressed={snap} onClick={()=>quantize(!snap)}>Snap</button>
+ <button aria-pressed={d.smooth} onClick={()=>change({...d,smooth:!d.smooth})}>{d.smooth?'Smooth':'Linear'}</button>
+ <button disabled={!n} onClick={()=>n&&change({...d,points:[[Math.max(n.a,start),Math.round(n.center)],[Math.min(n.b,end),Math.round(n.center)]]})}>Flatten note</button>
+ <button onClick={()=>change({...d,points:[]})}>Reset curve</button>
+ <small>Tap to set or delete anchors. Drag for a curve. Locked notes keep their targets.</small>
+ </div>}
+ {(tool==='JD Melody'||tool==='JD Tune X'&&d.mode==='midi')&&<Melody {...{p,c,d,a:start,b:end,change,finish,play,fail}}/>}
  <div className="jd-params">
- {param('amount','Center',100)}{param('variation','Variation',100)}{param('transition','Transition',200,0,' ms')}{param('speed','Retune Speed',250,0,' ms')}{param('transpose','Transpose',24,-24,' st',.01)}
+ {param('amount',tool==='JD Tune X'?'Amount':'Center',100)}{param('variation','Variation',100)}{param('transition','Transition',200,0,' ms')}{param('speed','Retune Speed',250,0,' ms')}{param('transpose','Transpose',24,-24,' st',.01)}
+ {tool==='JD Tune X'&&<>{param('humanize','Humanize',100)}{param('flex','Flex',100)}{param('low','Register low',180,55,' Hz')}{param('high','Register high',1200,300,' Hz')}</>}
  {advanced&&<>{param('max','Max correction',1200,0,' ct')}{param('min','Min note',300,0,' ms')}{param('a4','A4',460,420,' Hz')}{param('tolerance','Tolerance',100,0,' ct')}</>}
  </div>
  <div className="jd-row">
@@ -152,9 +171,9 @@ export function Panel({p,c,source,audio,span,tune,close,apply}:Props){
  <small>{d.notes.filter(n=>within(n,start,end)).length} notes · Single voice only. Chords and stacked vocals can mislead detection.</small>
  <i/><small>━ Sung　┄ Target</small>
  <button onClick={()=>scale(Math.max(1,zoom/2))}>−</button><button onClick={()=>scale(Math.min(32,zoom*2))}>＋</button></div>
- <Grid d={d} source={source} a={start} b={end} selected={selected} select={select} change={change} zoom={zoom} position={position} melody={tool==='JD Melody'} graph={false} snap={false}/>
+ {(tool!=='JD Tune X'||showGraph)&&<Grid d={d} source={source} a={start} b={end} selected={selected} select={select} change={change} zoom={zoom} position={position} melody={tool==='JD Melody'} graph={tool==='JD Tune X'&&d.mode==='graph'} snap={snap}/>}
  {n&&<div className="jd-note"><b>{label(n.center)} → {label(target(n,d))} · {Math.round(100*(target(n,d)-n.center))} ct</b>
- <button onClick={()=>note({locked:!n.locked},true)} aria-pressed={!!n.locked}>Lock note</button>
+ <button onClick={()=>note({locked:!n.locked,manual:n.locked?n.manual:target(n,d)},true)} aria-pressed={!!n.locked}>Lock note</button>
  <button disabled={n.locked} onClick={()=>note({manual:nearest(n.center,d.key)})}>Center note</button>
  <label>Fine <input type="number" step={1} value={Math.round(100*(target(n,d)-Math.round(n.center)))} disabled={n.locked} onChange={e=>note({manual:clamp(Math.round(n.center)+Number(e.target.value)/100,0,127)},false,'fine')}/> ct</label>
  <button disabled={n.locked||n.b-n.a<rate*.06} onClick={()=>{const mid=Math.round((n.a+n.b)/2);change({...d,notes:d.notes.flatMap(v=>v===n?[{...n,b:mid},{...n,a:mid}]:[v])})}}>Split</button>

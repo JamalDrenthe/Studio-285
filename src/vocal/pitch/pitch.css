@@ -20,7 +20,7 @@
 .jd-pitch .jd-params input{width:100%;grid-column:span 2;accent-color:var(--ink);height:15px}
 .jd-grid{overflow:auto;max-height:34vh;min-height:160px;background:#0a111c;position:relative;scrollbar-color:#50617b #161d27}
 .jd-grid svg{touch-action:pan-x;min-width:670px;user-select:none;display:block}
-.jd-grid output{position:absolute;top:10px;left:45%;background:#030911;padding:7px;border-radius:6px;pointer-events:none}
+.jd-grid svg[data-graph=true]{touch-action:none}.jd-pitch meter{width:125px;height:20px;accent-color:var(--ink)}.jd-grid output{position:absolute;top:10px;left:45%;background:#030911;padding:7px;border-radius:6px;pointer-events:none}
 .jd-pitch.full .jd-grid{max-height:54vh}
 .jd-pitch .jd-note{background:#151c28;padding:8px 16px;display:flex;gap:7px;align-items:center;flex-wrap:wrap}
 .jd-pitch .jd-error{color:#ffc49c;padding:8px 16px}
