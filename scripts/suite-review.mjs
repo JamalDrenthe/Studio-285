@@ -250,7 +250,7 @@ try {
   compare(denPreview, (await download('Mix WAV', 'DenoiseMix.wav')).subarray(44), 'Denoise preview and WAV');
   await b('Apply · Lead').click();
   await page.locator('button[title^=Undo]').first().click();
-  compare(dry, await wav('Undo.wav'), 'undo');
+  compare(dry.subarray(44), (await wav('Undo.wav')).subarray(44), 'undo');
   await page.locator('button[title^=Redo]').first().click();
   await wav('Denoise.wav');
   for (const [name, preset] of [
@@ -294,7 +294,7 @@ try {
   await page.reload();
   await page.locator('footer').getByText('Ready', { exact: true }).waitFor();
   await open('Saved.s285');
-  compare(mixed, await wav('Reopened.wav'), 'reopen');
+  compare(mixed.subarray(44), (await wav('Reopened.wav')).subarray(44), 'reopen');
   let peak = 0;
   for (let i = 44; i < mixed.length; i += 2) peak = Math.max(peak, Math.abs(mixed.readInt16LE(i)) / 32768);
   console.log('sample peak dBFS', 20 * Math.log10(peak));

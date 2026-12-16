@@ -1,4 +1,7 @@
 # JD Studio 285 • Vocal Tools
+
+De basismeting hieronder hoort bij de eerste zangpreview. Volg [de gecombineerde preview](STUDIO-SUITE.md) voor de huidige startinstructies, takebanen en aanvullende controles.
+
 Basis 16 december 2026. Cloudflare Pages studio-285 koppelt studio.jamaldrenthe.com aan JamalDrenthe/Studio-285 main f1e5896d49348468d8693961f0ff7d8cd536f852. Build 5eda9ed8 was bij aanvang de productiebuild. Publicatie blijft uit.
 
 ## Inventarisatie en toetsing
@@ -90,11 +93,11 @@ Maak voor grote wijzigingen een lokale versie via Session tools → Save version
 
 | Gebied | Uitgevoerde controle | Wat openstaat |
 | :--- | :--- | :--- |
-| Opname en arrangement | Vier gesimuleerde passes van 2,50 s, één actieve take. Comp via bestaande woordselectie, korte fades, maatsoort 3/8, kopiëren van sectie met MIDI en volume | Grafische take lanes, overlappende crossfades, punchcompensatie na herhaald seeken met een echte interface, secties met gestretchte Production clips |
+| Opname en arrangement | Vier gesimuleerde passes van 2,50 s, één actieve take. Comp via woordselectie en grafische takebanen met maximaal 4 ms overlap, maatsoort 3/8, kopiëren van sectie met MIDI en volume | Punchcompensatie na herhaald seeken met een echte interface, secties met gestretchte Production clips |
 | Pitch en timing | Toetsen voor A/B, undo, opslaan, heropenen, trim, akkoordwaarschuwing, vergrendeling, MIDI, tempoverloop en afzonderlijke harmonie | Eén actief automatisch bereik per clip. Een nieuwe automatische selectie vervangt het eerdere bereik. Timing verschuift binnen de noot en kan randen afkappen. Geen vrije woordvervorming of formanten per noot. Dezelfde noot kan bij een tweede analyse anders worden gesplitst |
 | Productie en mixer | Bestaande patronen, rack, meerdere inserts, sends, ducking, sidechain en master getest. Ghost notes, gids, projecttoonsoort en clipfreeze toegevoegd | Volledige patroonvariaties, microtiming en choke groups, extra zangbussen, automatisering van alle nieuwe regelaars, CPU meting na freeze en gebruikscontrole over alle projecten |
 | Besturing | Lokale commandovoorbeelden via expliciete clipkeuze. Virtueel MIDI toetsenbord getest met drie noten en een eigen backing track | Geen algemene MCP bediening, geen automatische herkenning van spoornamen, geen live doorkoppeling van een fysiek MIDI klavier naar de zang |
-| Luisteren en apparaten | Headless Chromium 158.0.8127.0 onder Linux, vensters van 1440 pixels en 390 × 844. Synthetische adem, vibrato, lage en zachte tonen, snelle herhalingen, stilte en akkoord. Bestaande tests voor gegevensscheiding en herstel | Geen menselijke luisterkalibratie met natuurlijke zang of rap, geen gemeten CREPE vergelijking, geen echte geluidskaart, Edge, Chrome distributie, Safari op Mac of iOS. Geen schrijfacties in live cloudprojecten |
+| Luisteren en apparaten | Headless Chromium 158.0.8127.0 onder Linux, vensters van 1440 pixels en 390 × 844. Synthetische adem, vibrato, lage en zachte tonen, snelle herhalingen, stilte en akkoord. Bestaande tests voor gegevensscheiding en herstel | Geen menselijke luisterkalibratie met natuurlijke zang of rap, geen echte geluidskaart, Edge, Chrome distributie, Safari op Mac of iOS. Geen schrijfacties in live cloudprojecten |
 
 De vergelijking met GreanTeaDawy gebruikte de bestaande functies van Studio als uitgangspunt. De eerste uitbreiding betreft takes, markers en bronbeheer. De volgende groep betreft MIDI, uitgelijnde stems en bounce. Het lokaal kiezen, beluisteren en toepassen van een bewerking is de derde groep. Dit is een gedeeltelijke implementatie van de gevraagde vijf fasen.
 

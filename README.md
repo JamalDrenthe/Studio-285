@@ -1,5 +1,7 @@
 # JD Studio 285
 
+[Bekijk de lokale preview, testprojecten, meetresultaten en herstelstappen voor JD Suite en Vocal Tools](STUDIO-SUITE.md).
+
 [Open de studio](https://studio.jamaldrenthe.com/) · [Alternatief studioadres](https://285.jamaldrenthe.com/) · [Productsite](https://studio285.jamaldrenthe.com/)
 
 JD Studio 285 is een browserstudio met Production en Vocal Studio. Arrangeer audio en MIDI, beheer tempo en automatisering en werk met Playlist, Channel Rack en Piano Roll. Vocal Studio biedt opname, monitoring, spoorbediening en ingebouwde effecten. De-esser, Glue & Limiter en Room & Delay zijn tegelijk per spoor bruikbaar. De master heeft eigen instellingen en stereometing. Projecten kunnen worden opgeslagen, opnieuw geopend en geëxporteerd naar WAV.

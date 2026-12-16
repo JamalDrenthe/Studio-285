@@ -1,5 +1,11 @@
 JD Studio 285 • Vocal Tools • 16 December 2026
 
+JD Suite
+@audio/dynamics-limiter 0.3.1 (MIT, Dmitry Iv, see LICENSE-audiojs.txt).
+realtime-bpm-analyzer 6.3.1 (Apache 2.0, see realtime-bpm-analyzer-license.txt).
+Local MP3 encoding uses the existing @breezystack/lamejs 1.2.7 build.
+See licenses/studio-mp3.txt for source, license and rebuild instructions.
+
 Analysis worker
 @libraz/libsonare 2.0.0 (Apache 2.0)
 See LICENSE-sonare.txt and NOTICE-sonare.txt, including third party acknowledgements.

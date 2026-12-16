@@ -95,6 +95,7 @@ export function KeyPanel({
   const [details, expand] = useState(false),
     [section, limit] = useState(!!span);
   const abort = useRef<AbortController>(undefined),
+    clickMix = useRef<GainNode>(undefined),
     sound = useRef<AudioBufferSourceNode[]>([]),
     taps = useRef<number[]>([]);
   const clip = p.clips.find((x) => x.id === id),
@@ -120,6 +121,8 @@ export function KeyPanel({
       s.disconnect();
     });
     sound.current = [];
+    clickMix.current?.disconnect();
+    clickMix.current = undefined;
   };
   useEffect(() => {
     const timer = auto ? setTimeout(() => void analyze(), 0) : undefined;
@@ -183,10 +186,15 @@ export function KeyPanel({
       if (token.signal.aborted) return;
       const start = ctx.currentTime + 0.04,
         len = Math.min(35, duration);
+      // Reserve headroom for a full scale beat and the additional click.
+      const monitor = ctx.createGain();
+      clickMix.current = monitor;
+      monitor.gain.value = 0.8;
+      monitor.connect(ctx.destination);
       function play(buffer: AudioBuffer, time: number, pos: number, duration: number) {
         const node = ctx.createBufferSource();
         node.buffer = buffer;
-        node.connect(ctx.destination);
+        node.connect(monitor);
         node.start(time, pos, duration);
         sound.current.push(node);
       }
