@@ -14,9 +14,18 @@ const catalog = {
 const order: TrackPluginId[] = ['glue-limiter','vocal-de-esser','room-and-delay'];
 export const pluginHeading = (id: TrackPluginId) => 'v-track-plugin-' + id;
 
-export function PluginCatalog({ panel, track, onPick,onSuite, onDismiss }: {
+export type ClipPluginId = 'tune-to-beat' | 'edit-pitch' | 'realtime-fx';
+const clipPlugins: {id:ClipPluginId;title:string;description:string}[] = [
+  {id:'tune-to-beat',title:'Tune to Beat',description:'Stem de geselecteerde audioclip af op de beat.'},
+  {id:'edit-pitch',title:'Edit Pitch',description:'Bewerk de toonhoogte van de geselecteerde audioclip.'},
+  {id:'realtime-fx',title:'JD Real-TimeFX',description:'Open de creatieve effecten voor de geselecteerde audioclip.'},
+];
+
+export function PluginCatalog({ panel, track, onPick,onSuite, onClip, clipUnavailable, onDismiss }: {
   panel: RefObject<HTMLDialogElement | null>;
   track: Track;
+  onClip: (id: ClipPluginId) => void;
+  clipUnavailable: string;
   onSuite:(req:Request)=>void;
   onPick: (id: TrackPluginId) => void;
   onDismiss: () => void;
@@ -40,6 +49,18 @@ export function PluginCatalog({ panel, track, onPick,onSuite, onDismiss }: {
           <span className="v-plugin-scope">{installed ? 'Geplaatst' : 'Toevoegen'}</span>
         </button>;
       })}
+    </div>
+    <h4>Clipeffecten</h4>
+    <p id="v-clip-plugin-help" className="v-plugin-note">{clipUnavailable || 'Deze effecten bewerken de geselecteerde audioclip.'}</p>
+    <div className="v-plugin-items">
+      {clipPlugins.map(({id,title,description}) => <button key={id} type="button" className="v-plugin-choice"
+        aria-label={title} aria-describedby={'v-clip-description-' + id + ' v-clip-plugin-help'}
+        disabled={!!clipUnavailable} onClick={() => onClip(id)}>
+        <span className="v-plugin-icon"><AudioLines size={20} aria-hidden="true" /></span>
+        <span className="v-plugin-copy"><span className="v-plugin-name">{title}</span>
+          <small id={'v-clip-description-' + id}>{description}</small></span>
+        <span className="v-plugin-scope">Openen</span>
+      </button>)}
     </div>
     <Catalog pick={onSuite}/>
     <p className="v-plugin-note">Voeg meerdere effecten toe aan hetzelfde spoor. De masteruitgang heeft zijn eigen Glue &amp; Limiter.</p>
