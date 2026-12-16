@@ -10,7 +10,7 @@ import {
   FolderOpen,
   Globe,
   Layers,
-  Ellipsis,
+  Menu,
   Magnet,
   Piano,
   Pause,
@@ -193,7 +193,6 @@ export const TopTransportBar: React.FC<{vocal:()=>void}> = ({vocal}) => {
             <span>{projectFilename}</span>
           </button>
           <div className="production-account">
-            <StudioAccountCenter compact />
             <div ref={moreRoot} className="relative" onKeyDown={event => {
               if (event.key !== 'Escape' || !moreOpen) return;
               event.stopPropagation();
@@ -201,11 +200,12 @@ export const TopTransportBar: React.FC<{vocal:()=>void}> = ({vocal}) => {
               moreButton.current?.focus();
             }}>
               <button type="button" ref={moreButton} aria-controls="production-more-tools"
-                aria-expanded={moreOpen} aria-label="More studio tools" title="More studio tools"
+                aria-expanded={moreOpen} aria-label="Studio menu" title="Studio menu"
                 onClick={() => setMoreOpen(value => !value)} className="production-pad">
-                <Ellipsis aria-hidden="true"/>
+                <Menu aria-hidden="true"/>
               </button>
               <div id="production-more-tools" hidden={!moreOpen} className="production-more">
+                <StudioAccountCenter />
                 <StudioRecordings menuItem />
                 {([['copilot', 'AI Copilot'], ['mcpInspector', 'Connections']] as const).map(([id, label]) =>
                   <button type="button" key={id} onClick={() => {setMoreOpen(false); setActiveModal(id);}}>{label}</button>)}

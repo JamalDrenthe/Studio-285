@@ -26,18 +26,26 @@ test('one compact Production toolbar keeps primary controls accessible on deskto
     await tabs.getByRole('tab', { name: 'Channel Rack' }).press('Home');
     assert.equal(await playlist.getAttribute('aria-selected'), 'true');
 
-    const more = header.getByRole('button', { name: 'More studio tools' });
+    const more = header.getByRole('button', { name: 'Studio menu' });
+    const account = header.getByRole('button', { name: 'Accountcentrum', exact: true });
+    assert.equal(await account.count(), 0);
     await more.click();
+    await account.waitFor();
     await header.getByRole('button', { name: 'AI Copilot', exact: true }).waitFor();
-    await more.press('Escape');
+    await account.press('Escape');
     assert.equal(await more.getAttribute('aria-expanded'), 'false');
+    assert.equal(await more.evaluate(el => document.activeElement === el), true);
 
     for (const width of [1440, 900, 768, 390, 320]) {
       await page.setViewportSize({ width, height: 844 });
-      for (const name of ['Vocal Studio','Play arrangement','Stop playback','Open vocal recorder','Metronome','Accountcentrum','AI Stem','Spatial 3D','Quantize','Neural Synth','Morph','Time Warp']) {
+      for (const name of ['Vocal Studio','Play arrangement','Stop playback','Open vocal recorder','Metronome','Studio menu','AI Stem','Spatial 3D','Quantize','Neural Synth','Morph','Time Warp']) {
         const rect = await header.getByRole('button', { name, exact: true }).boundingBox();
         assert.ok(rect && rect.x >= 0 && rect.x + rect.width <= width + 1, name + ' at ' + width);
       }
+      await more.click();
+      const accountBounds = await account.boundingBox();
+      assert.ok(accountBounds && accountBounds.x >= 0 && accountBounds.x + accountBounds.width <= width + 1);
+      await account.press('Escape');
       const bpm = await header.getByRole('spinbutton', { name: 'BPM', exact: true }).boundingBox();
       assert.ok(bpm && bpm.x >= 0 && bpm.x + bpm.width <= width);
       assert.equal(await header.evaluate(el => el.scrollWidth <= el.clientWidth + 1), true);
