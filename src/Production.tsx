@@ -10,7 +10,7 @@ import { BottomStatusBar } from './components/shared/BottomStatusBar';
 import { TopTransportBar } from './components/shared/TopTransportBar';
 import { useDawStore } from './store/useDawStore';
 
-export default function Production({ vocal }: { vocal: (command?:'record'|'input'|'count') => void }) {
+export default function Production({ vocal }: { vocal: (command?:'record'|'input'|'count',clipId?:string) => void }) {
   const samplePlaybackWarning = useDawStore((s) => s.samplePlaybackWarning);
   const activeView = useDawStore((s) => s.activeView);
   const showVocal=useCallback(()=>vocal(),[vocal]);
@@ -29,7 +29,7 @@ export default function Production({ vocal }: { vocal: (command?:'record'|'input
         </p>
       )}
       <main className="flex-1 flex flex-col min-h-0 overflow-hidden">
-        {activeView === 'playlist' && <PlaylistView />}
+        {activeView === 'playlist' && <PlaylistView editPitch={id=>vocal(undefined,id)} />}
         {activeView === 'channelRack' && <ChannelRackView />}
         {activeView === 'pianoRoll' && <PianoRollView />}
         {activeView === 'mixer' && <MixerView />}

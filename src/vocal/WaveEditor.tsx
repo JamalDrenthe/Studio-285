@@ -62,7 +62,7 @@ export function WaveEditor({
   clip,
   source,
   audio,
-  onClose,
+  onClose,onPitch,
   apply,
 }: {
   p: Session;
@@ -70,6 +70,7 @@ export function WaveEditor({
   clip: Clip;
   source: AudioBuffer;
   audio: VocalAudio;
+  onPitch:(span:Region)=>void;
   onClose: () => void;
   apply: (span: Region, action: RegionAction, db: number) => void;
 }) {
@@ -199,6 +200,8 @@ export function WaveEditor({
         <button disabled={busy} onClick={() => setView(full)}>
           Fit clip
         </button>
+        <button disabled={locked} onClick={()=>onPitch(span)}>Fix a Note</button>
+        <button disabled={locked} onClick={()=>onPitch(span)}>Edit Pitch</button>
         <small>Source audio · drag to select</small>
       </div>
       <div className="v-edit-times">

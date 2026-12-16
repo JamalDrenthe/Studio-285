@@ -92,7 +92,7 @@ function ClipWaveform({ clip, width, bpm }: { clip: PlaylistClip; width: number;
   </svg>;
 }
 
-export const PlaylistView: React.FC = () => {
+export const PlaylistView: React.FC<{editPitch?:(id:string)=>void}> = ({editPitch}) => {
   const tracks = useDawStore((s) => s.playlistTracks);
   const clips = useDawStore((s) => s.playlistClips);
   const lowLightSource = useDawStore(s => s.lowLightSource);
@@ -1004,6 +1004,7 @@ export const PlaylistView: React.FC = () => {
             if(clipBpm.trim()&&clampBpm(clipBpm)===undefined)return;
             useDawStore.getState().fitClipTempo(chosenAudio.id,clampBpm(clipBpm));setStretchMenu(null);
           }}>Fit to tempo</button>
+          {editPitch&&chosenAudio.audioAssetId?.startsWith('playlist:')&&<button type="button" className="block rounded px-2 py-1 text-left hover:bg-teal-900" onClick={()=>{setStretchMenu(null);editPitch(chosenAudio.id)}}>Edit Pitch</button>}
           {chosenAudio.stretchReset&&<button type="button" className="block rounded px-2 py-1 text-left hover:bg-teal-900" onClick={()=>{useDawStore.getState().resetClipStretch(chosenAudio.id);setStretchMenu(null);}}>Reset stretch</button>}
           {([['none','Free · fixed duration'],['resample','Resample · pitch follows'],['stretch','Stretch · preserve pitch'],['slice','Slice Stretch']] as const).map(([m,label])=>
             <button type="button" key={m} className="block rounded px-2 py-1 text-left hover:bg-teal-900 focus-visible:outline"

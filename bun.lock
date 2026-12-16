@@ -5,9 +5,15 @@
     "": {
       "name": "react-example",
       "dependencies": {
+        "@audio/tune": "0.7.0",
+        "@audio/tune-curve": "0.4.0",
+        "@audio/tune-midi": "1.0.2",
+        "@audio/tune-snap": "2.0.4",
         "@breezystack/lamejs": "1.2.7",
         "@google/genai": "^3.9.0",
+        "@libraz/libsonare": "2.0.0",
         "@modelcontextprotocol/sdk": "^1.32.2",
+        "@soundtouchjs/audio-worklet": "2.1.1",
         "@tailwindcss/vite": "^4.3.3",
         "@types/ws": "^8.18.2",
         "@vitejs/plugin-react": "^6.1.1",
@@ -19,6 +25,7 @@
         "motion": "^12.23.24",
         "react": "^19.0.1",
         "react-dom": "^19.0.1",
+        "signalsmith-stretch": "1.3.2",
         "tone": "^15.1.22",
         "vite": "^8.3.0",
         "ws": "^8.23.2",
@@ -38,6 +45,28 @@
     },
   },
   "packages": {
+    "@audio/note": ["@audio/note@1.1.0", "", {}, "sha512-6OqB5FzzQXi7QVCx2KziS+tSe5ndYIn4C1znADBFU112o9+oNdBmOygcBNUqtWEWsndFpWR4BiI56ctbmwHqPw=="],
+
+    "@audio/pitch-pyin": ["@audio/pitch-pyin@2.1.0", "", { "dependencies": { "fourier-transform": "^2.2.0" } }, "sha512-3zrytphqDnqHvPnOjH3/Aha864/qSMBR1YEZXm05wzOPyuK4ajEsiGGRFUEoLKxeettqpAFAesyq/uqY5BwXZg=="],
+
+    "@audio/pitch-yin": ["@audio/pitch-yin@1.1.1", "", {}, "sha512-ahAovPe8yLTDOW11nTqcgvx9C2yK05m1ub4AjX5rAyGS1Z/QTqyW8WvKeAfAaCbvof2b62zihsI6YRQcXA6jkw=="],
+
+    "@audio/resample-sinc": ["@audio/resample-sinc@1.4.0", "", {}, "sha512-hFIhk9awEVmA7wSOaUDJCAXV9QcQnrbIpEoxLUM0hXAwXETCxX3XL+L41Zjx99hT4nk8cMYoDtHCdeBzNUUdcw=="],
+
+    "@audio/shift-psola": ["@audio/shift-psola@1.2.1", "", { "dependencies": { "@audio/resample-sinc": "^1.1.0", "@audio/stretch-psola": "^1.0.1" } }, "sha512-JQQwu3seW4haKZ4QKcJ55VkrHl5ZAs3bGVmj7sOgqMt6G8qUnijXT39MG1w9QdIbMn581NSTtgXi5yrqCRuDnA=="],
+
+    "@audio/stretch-psola": ["@audio/stretch-psola@1.2.5", "", { "dependencies": { "@audio/stretch-wsola": "^2.0.0" } }, "sha512-+sqeNfBC7jaOFjV3p9HFdjLU6SdshhrHJ3HITs+1CdI36JdLZrX/6lU5E27PV4b0Dd/gcGQxgvSDM1dnK20PnQ=="],
+
+    "@audio/stretch-wsola": ["@audio/stretch-wsola@2.0.1", "", {}, "sha512-RqTw4JhwdsMydPED/HyPi/rdsffDZUj3B3zpjkpGVvmgaQZtTXXKJCZ404bkUCn5lR5DSSoumug0YMI9rw9i2A=="],
+
+    "@audio/tune": ["@audio/tune@0.7.0", "", { "dependencies": { "@audio/tune-curve": "^0.4.0", "@audio/tune-midi": "^1.0.2", "@audio/tune-snap": "^2.0.2" } }, "sha512-7YXBAKc3Pu1zwelEy4t5AXqHA23YTsRI6rBA7iQQvpPbOT9rNo8NL5akeqMfaeuctJ2oIt7T/zrWiFxCCTMpKg=="],
+
+    "@audio/tune-curve": ["@audio/tune-curve@0.4.0", "", { "dependencies": { "@audio/pitch-pyin": "^2.1.0" } }, "sha512-aWpHcKFP0S8Jegp9xU9Hwtm5TAh7SeFeZEuXH1S4Ltr7UHXvdm+tQW8NFXEv3wtKkq4osAbFQztAi2Xq88gxyg=="],
+
+    "@audio/tune-midi": ["@audio/tune-midi@1.0.2", "", { "dependencies": { "@audio/note": "^1.0.0", "@audio/pitch-yin": "^1.0.0", "@audio/shift-psola": "^1.0.0" } }, "sha512-T/E4gDR6Tj/gi/mVz194cMS03+rzO1x/Hvger+lQ71niBV4lyh0J42uMMkhnLMmZmbdyaV1C8h2G2S1xXKKDwQ=="],
+
+    "@audio/tune-snap": ["@audio/tune-snap@2.0.4", "", { "dependencies": { "@audio/note": "^1.1.0", "@audio/pitch-pyin": "^2.1.0", "@audio/tune-curve": "^0.4.0" } }, "sha512-Hjb14VsXJoqJWSEJzYivAYBpm49NyRN87rqlIQ+/X01lkJs9ZDHxiVBHlmPHR7gOlGhb/s/UEGiTpMnWJ6anSw=="],
+
     "@babel/runtime": ["@babel/runtime@7.29.19", "", {}, "sha512-+JezpAGYSxs8/Yd+4fNxF/LkLzqd/YXn6RGpTsU4peX1EhXkUUYJ/A4fgEDh74BRCaznV/1jaN7ovUS+xN/Hbg=="],
 
     "@breezystack/lamejs": ["@breezystack/lamejs@1.2.7", "", {}, "sha512-6wc7ck65ctA75Hq7FYHTtTvGnYs6msgdxiSUICQ+A01nVOWg6rqouZB8IdyteRlfpYYiFovkf67dIeOgWIUzTA=="],
@@ -204,6 +233,8 @@
 
     "@js-sdsl/ordered-map": ["@js-sdsl/ordered-map@4.4.2", "", {}, "sha512-iUKgm52T8HOE/makSxjqoWhe95ZJA1/G1sYsGev2JDKUSS14KAgg1LHb+Ba+IPow0xflbnSkOsZcO08C7w1gYw=="],
 
+    "@libraz/libsonare": ["@libraz/libsonare@2.0.0", "", {}, "sha512-+gnzjeq81+DEUdvqdKS5VB0lkXtp7vYTLiruDhwltnU4aZCJoprk44/jgzIsG/lFH83E6yd8pbDdVUuorw2ihA=="],
+
     "@modelcontextprotocol/sdk": ["@modelcontextprotocol/sdk@1.32.2", "", { "dependencies": { "@hono/node-server": "^1.19.9 || ^2.0.5", "ajv": "^8.17.1", "ajv-formats": "^3.0.1", "content-type": "^1.0.5", "cors": "^2.8.5", "cross-spawn": "^7.0.5", "eventsource": "^3.0.2", "eventsource-parser": "^3.0.0", "express": "^5.2.1", "express-rate-limit": "^8.2.1", "hono": "^4.11.4", "jose": "^6.1.3", "json-schema-typed": "^8.0.2", "pkce-challenge": "^5.0.0", "raw-body": "^3.0.0", "zod": "^3.25 || ^4.0", "zod-to-json-schema": "^3.25.1" }, "peerDependencies": { "@cfworker/json-schema": "^4.1.1" }, "optionalPeers": ["@cfworker/json-schema"] }, "sha512-SWsVtH/0vULSQStoZ6xxH2K09Li8fXYTMC64ZeogCdpZ3XSi1eCPOByV1OpuJxuI3OcmHhosDWYyii07tpPsLw=="],
 
     "@opentelemetry/api": ["@opentelemetry/api@1.10.0", "", {}, "sha512-lMkyes8iHrG+mk6WH7X70MdCLI2RS0FwNBY1PyQ8UemaijE2m5mv5A0Niy3HtbYTFrgkUEQjFMXmSAk2hQDuPQ=="],
@@ -293,6 +324,14 @@
     "@rolldown/binding-win32-x64-msvc": ["@rolldown/binding-win32-x64-msvc@1.4.0", "", { "os": "win32", "cpu": "x64" }, "sha512-5o9rlhYacTJjg6lmW/FxDNzVUhXja0OIsEZ0eexT5aauCaFlWu4bv5zCt2ZcXq3Wq2C6RWSEHjBemldmwIOj4A=="],
 
     "@rolldown/pluginutils": ["@rolldown/pluginutils@1.1.2", "", {}, "sha512-9r1cDtD0TxNBF9lVoW3Xj29xy+K+6581w4SN++wpqCDp+PG7i6hL1iU6H3pxy0ULkApALahn4s8uvN/AsKAIWA=="],
+
+    "@soundtouchjs/audio-worklet": ["@soundtouchjs/audio-worklet@2.1.1", "", { "dependencies": { "@soundtouchjs/core": "2.1.1", "@soundtouchjs/interpolation-strategy-lanczos": "2.1.1", "@soundtouchjs/worklet-base": "2.1.1" } }, "sha512-itxSW62gbtDKoFo6eEr4PXzVz3oF+wCVREupFi5JiUR31tWWwCizr+2XezYD1SnkrSDfdmZvvviTtoyejYeD0Q=="],
+
+    "@soundtouchjs/core": ["@soundtouchjs/core@2.1.1", "", { "dependencies": { "@soundtouchjs/interpolation-strategy-lanczos": "2.1.1" } }, "sha512-ccBiG9/zHdM1Sx1RUkXWBgRYFI1HCiUHHwRK8gAvVNgmcafBgUzRP6Czn7pUPcHgSQus+i3Eu3DlfBR24wqspA=="],
+
+    "@soundtouchjs/interpolation-strategy-lanczos": ["@soundtouchjs/interpolation-strategy-lanczos@2.1.1", "", {}, "sha512-EX4qVLnOJ9pKfL7iSPJSJDKDAoZ4d7JO7KTKMPVo2XIhlmT/2hTZC5dWL/R9Jv3XC7kyQeteeGcogWP6DPi47A=="],
+
+    "@soundtouchjs/worklet-base": ["@soundtouchjs/worklet-base@2.1.1", "", { "dependencies": { "@soundtouchjs/core": "2.1.1" } }, "sha512-H/QMyW8yB91WX1CVSVCeOXNPdv1m71Zi0KQlvcX3f+159GNUo8kckmXV0cHpni9SCqVhCHMS/lapbBKl4tc6nQ=="],
 
     "@tailwindcss/node": ["@tailwindcss/node@4.3.5", "", { "dependencies": { "@jridgewell/remapping": "^2.3.5", "enhanced-resolve": "^5.24.5", "jiti": "^2.7.0", "lightningcss": "1.33.0", "magic-string": "^1.1.0", "source-map-js": "^1.2.1", "tailwindcss": "4.3.5" } }, "sha512-yT53FzV4ke0cr/BguDxhWMpm5MJu1O2muzk+tKw6lKHjODAsYArBbWwFbJiaksfzFv1tpkO9QHGzmfs1hJT66g=="],
 
@@ -526,6 +565,8 @@
 
     "forwarded": ["forwarded@0.2.0", "", {}, "sha512-buRG0fpBtRHSTCOASe6hD258tEubFoRLb4ZNA6NxMVHNw2gOcwHo9wyablzMzOA5z9xA9L1KNjk/Nt6MT9aYow=="],
 
+    "fourier-transform": ["fourier-transform@2.8.0", "", {}, "sha512-4vlENSXkGsoYdTUc+iejfuu2niTNo3PMsCf/AOjSnjIPI0t5eS7TVaYHTDGuXSAOdh4I0Ldj7EDNp6AuRlRytA=="],
+
     "fraction.js": ["fraction.js@5.3.4", "", {}, "sha512-1X1NTtiJphryn/uLQz3whtY6jK3fTqoE3ohKs0tT+Ujr1W59oopxmoEh7Lu5p6vBaPbgoM0bzveAW4Qi5RyWDQ=="],
 
     "framer-motion": ["framer-motion@12.43.0", "", { "dependencies": { "motion-dom": "^12.43.0", "motion-utils": "^12.39.0", "tslib": "^2.4.0" }, "peerDependencies": { "@emotion/is-prop-valid": "*", "react": "^18.0.0 || ^19.0.0", "react-dom": "^18.0.0 || ^19.0.0" }, "optionalPeers": ["@emotion/is-prop-valid", "react", "react-dom"] }, "sha512-1eaL3RvR/kAlbG7UYcpMptEyzPoENO0c6w7ZnB3/hh2vSAz/6uGAFn6fdoqTBguNstf3MsFhJHsD/0DHiclG+g=="],
@@ -743,6 +784,8 @@
     "side-channel-map": ["side-channel-map@1.0.1", "", { "dependencies": { "call-bound": "^1.0.2", "es-errors": "^1.3.0", "get-intrinsic": "^1.2.5", "object-inspect": "^1.13.3" } }, "sha512-VCjCNfgMsby3tTdo02nbjtM/ewra6jPHmpThenkTYh8pG9ucZ/1P8So4u4FGBek/BjpOVsDCMoLA/iuBKIFXRA=="],
 
     "side-channel-weakmap": ["side-channel-weakmap@1.0.2", "", { "dependencies": { "call-bound": "^1.0.2", "es-errors": "^1.3.0", "get-intrinsic": "^1.2.5", "object-inspect": "^1.13.3", "side-channel-map": "^1.0.1" } }, "sha512-WPS/HvHQTYnHisLo9McqBHOJk2FkHO/tlpvldyrnem4aeQp4hai3gythswg6p01oSoTl58rcpiFAjF2br2Ak2A=="],
+
+    "signalsmith-stretch": ["signalsmith-stretch@1.3.2", "", {}, "sha512-tJqRbwPCoWLSHXwO29UQ75u72IwPsHns3RG+TKzuOAp7OduJiJMzEtz32JEFbPFQcTR7aiKCIVc+/Kzw8bMZUw=="],
 
     "source-map-js": ["source-map-js@1.3.0", "", {}, "sha512-pdUVfIWcK0kCgK831ibqkZDcL7I9zljjOu0TQFnA+fiQ6y1CYqYB7RkTOHHO45FGMg5P/Mvk/+4ToQ7gAYAL5Q=="],
 

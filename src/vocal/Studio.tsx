@@ -79,6 +79,8 @@ import { StudioAccountCenter } from '../components/shared/StudioAccountCenter';
 import { PrivateSamplePacks } from '../components/shared/PrivateSamplePacks';
 import { dawAudioEngine } from '../audio/DawAudioEngine';
 import { Recording, LegacyPanel, LivePanel, Meter, Range, time, tint, Wave } from './Controls';
+import { Panel as PitchPanel } from './pitch/Panel';
+import type { Region } from './regions';
 import { WaveEditor } from './WaveEditor';
 import { MasterPluginPanel } from './MasterPluginPanel';
 import { PluginCatalog, TrackPluginRack, pluginHeading } from './PluginCatalog';
@@ -97,7 +99,7 @@ function download(blob: Blob, name: string, extension = '.wav') {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 type Mode = 'idle' | 'busy' | 'play' | 'record';
-export default function Studio({ produce, initialCommand }: { produce: () => void; initialCommand?:'record'|'input'|'count' }) {
+export default function Studio({ produce, initialCommand, initialPitch }: { initialPitch?:string;  produce: () => void; initialCommand?:'record'|'input'|'count' }) {
   const [audio] = useState(() => new VocalAudio()),
     [p, set] = useState(session),
     [selected, select] = useState(''),
@@ -139,6 +141,8 @@ export default function Studio({ produce, initialCommand }: { produce: () => voi
     document.addEventListener('pointerdown', dismiss);
     return () => document.removeEventListener('pointerdown', dismiss);
   }, [studioMenu]);
+  const [pitchPanel,openPitch]=useState<{span?:Region;tune:boolean}>()
+  const requestedPitch=useRef(initialPitch)
   const [editing, showEditor] = useState(false);
   const [checking, check] = useState(false);
   const [armedId, setArmedId] = useState('');
@@ -284,6 +288,9 @@ export default function Studio({ produce, initialCommand }: { produce: () => voi
     select(next.tracks[0].id);
     pick(next.clips.find((a) => a.track === next.tracks[0].id && !a.muted)?.id ?? '');
     seek(0);
+    openPitch(undefined)
+    const request=next.clips.find(x=>x.id===requestedPitch.current)
+    if(request){select(request.track);pick(request.id);seek(request.start);openPitch({tune:false});requestedPitch.current=undefined}
     message(next.clips.some((a) => !lib.has(a.asset)) ? 'Missing audio · select a clip to relink' : 'Ready');
     dialog.current?.close();
   }
@@ -445,7 +452,7 @@ export default function Studio({ produce, initialCommand }: { produce: () => voi
       storageError = ' · Storage full — download original now';
     }
     if (old) {
-      change({ ...p, clips: p.clips.map((x) => (x.asset === old ? { ...x, asset: key } : x)) });
+      change({ ...p, clips: p.clips.map((x) => (x.asset === old ? { ...x, asset: key, pitch: undefined } : x)) });
       message('Relinked' + storageError);
       return;
     }
@@ -1034,6 +1041,8 @@ export default function Studio({ produce, initialCommand }: { produce: () => voi
             >
               <AudioWaveform size={15} /> Edit
             </button>
+            {src&&<><button className="jd-launch" disabled={locked||running} onClick={()=>openPitch({tune:true})}>Tune to Beat</button>
+            <button disabled={locked||running} onClick={()=>openPitch({tune:false})}>Edit Pitch</button></>}
             <button disabled={locked || running || !c} title="Split at cursor · S" onClick={split}>
               <Scissors size={15} />
             </button>
@@ -1542,6 +1551,7 @@ export default function Studio({ produce, initialCommand }: { produce: () => voi
         <span>48 kHz · Stereo</span>
         <span>Vocal Studio 2</span>
       </footer>
+      {pitchPanel&&c&&src&&<PitchPanel {...pitchPanel} p={p} c={c} source={src} audio={audio} close={()=>openPitch(undefined)} apply={next=>{change(next);openPitch(undefined);message('Vocal edit applied · Ctrl Z to undo')}}/>}
       {editing && c && src && (
         <WaveEditor
           clip={c}
@@ -1549,6 +1559,7 @@ export default function Studio({ produce, initialCommand }: { produce: () => voi
           track={t}
           audio={audio}
           source={src}
+          onPitch={span=>{showEditor(false);openPitch({span,tune:false})}}
           onClose={() => showEditor(false)}
           apply={(span, action, gain) => {
             const { clips, part } = editRegion(p, c, span, action, gain);

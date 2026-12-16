@@ -1,3 +1,4 @@
+import { pitchSource } from './pitch/client';
 import { createClipTimeStretch, prepareClipTimeStretch, type ClipTimeStretch } from '../audio/clipTimeStretch';
 import { GRID_BAR_TICKS } from '../tempo/projectTempo';
 import { DEFAULT_TIME_SIGNATURE, PPQN } from '../tempo/tempoMap';
@@ -292,10 +293,14 @@ export class VocalAudio {
       const src = this.assets.get(c.asset);
       if (!src) throw Error('Missing audio · ' + c.name + ' — relink in Clip');
       const slots = t.mix.legacy && !t.mix.bypass ? t.mix.slots : null;
-      const key = JSON.stringify([c.asset, c.offset, c.length, c.trim, c.fadeIn, c.fadeOut, slots]);
+      const key = JSON.stringify([c.asset, c.offset, c.length, c.trim, c.fadeIn, c.fadeOut, slots, c.pitch, src.sampleRate, src.length]);
       let entry = this.cache.get(c.id);
       if (!entry || entry.key !== key) {
-        const channels = audioSlice(src, c);
+        const abort=new AbortController();
+        if(c.pitch) {this.progress('JD Pitch · '+c.name);this.cancel=()=>abort.abort();}
+        let prepared:AudioBuffer;
+        try {prepared=await pitchSource(src,c.pitch,abort.signal)} finally {this.cancel=undefined}
+        const channels = audioSlice(prepared, c);
         const result = slots
           ? await new Promise<Float32Array[]>((resolve, reject) => {
               const worker = new Worker(new URL('./render.worker.ts', import.meta.url), { type: 'module' });
@@ -388,10 +393,10 @@ export class VocalAudio {
       return set&&set.mode!=='none'?score.ticksToSeconds(score.secondsToTicks(c.start)+set.lengthBars*GRID_BAR_TICKS):c.start+b.get(c.id)!.duration;
     }))+tail;
   }
-  async export(p: Session) {
+  async renderMix(p: Session, tail?: number) {
     const buffers = await this.prepare(p, 0);
     if (!buffers.size && !p.midiOverlays?.some(o=>!(o.muted ?? false))) throw Error('No active clips');
-    const duration = this.duration(p, buffers);
+    const duration = this.duration(p, buffers) + (tail===undefined ? 0 : tail-Math.max(2,315/p.bpm));
     if (duration > 1200) throw Error('Mix exceeds 20 minutes');
     const ctx = new OfflineAudioContext(2, Math.ceil(duration * 48000), 48000);
     await ctx.audioWorklet.addModule(moduleURL);
@@ -402,7 +407,10 @@ export class VocalAudio {
     const midi=await fetchMidiWaves(p.midiOverlays??[],ctx,false);
     prepareMidiPlayback(ctx,p.midiOverlays??[],midi,graph.midiGains,0,0,false,timingOf(p));
     this.progress('Mixdown · 48 kHz');
-    return encodeStereoWav(await ctx.startRendering());
+    return ctx.startRendering();
+  }
+  async export(p:Session){
+    return encodeStereoWav(await this.renderMix(p));
   }
   private requestInput(device: string) {
     if (!navigator.mediaDevices?.getUserMedia) throw Error('Use HTTPS or localhost to access a microphone');

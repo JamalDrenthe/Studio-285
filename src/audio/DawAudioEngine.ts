@@ -1,3 +1,4 @@
+import { pitchSource } from '../vocal/pitch/client';
 import { TempoMap, TICKS_PER_STEP } from '../tempo/tempoMap';
 import { audioMode, barTick, clipPlaybackBpm, getTempoMap, gridBar, metronomeBeatTicks, offsetSeconds, sourceSeconds, tickFromStep } from '../tempo/projectTempo';
 import { Transport } from '../tempo/transport';
@@ -80,6 +81,17 @@ class DawAudioEngine {
   private transport=new Transport();
   private mapFloor=0;
   private stretchChange=0;
+  private editedSources=new Map<string,AudioBuffer>();
+  private async prepareEdits(clips:PlaylistClip[],generation=this.playbackSession){
+    const rendered=new Map<string,AudioBuffer>();
+    for(const c of clips)if(c.pitch&&!c.muted&&c.audioAssetId){
+      const b=this.decodedAssets.get(c.audioAssetId)??this.rackDecoded.get(c.audioAssetId);
+      if(!b)throw Error('Missing source for '+c.name);
+      rendered.set(c.id,await pitchSource(b,c.pitch));
+      if(generation!==this.playbackSession)return;
+    }
+    this.editedSources=rendered;
+  }
   private queuedNotes=new Set<{at:number;until:number;node:GainNode}>();
   private tempoVoices=new Set<{at:number;key:string;set:(ratio:number,at:number)=>void;cancel:(at:number)=>void;
     stop:(at?:number)=>void;sourceBpm:number}>();
@@ -458,6 +470,9 @@ class DawAudioEngine {
         samplePlaybackWarning: `${missing} audio file(s) could not be loaded. Those clips or channels will be silent.`,
       });
       const live=useDawStore.getState();
+      if(live.transportMode==='song')try {await this.prepareEdits(live.playlistClips,session)}catch(e){
+        if(session===this.playbackSession){this.stop();useDawStore.setState({samplePlaybackWarning:String(e)})}return;
+      }
       if(live.playlistClips.some(c=>c.type==='audio'&&['stretch','slice'].includes(audioMode(c,live.globalStretch)))) await prepareClipTimeStretch(ctx);
       if(session!==this.playbackSession||!useDawStore.getState().isPlaying)return;
       this.transport.start(getTempoMap(live,live.transportMode==='pat'),ctx.currentTime+.045,this.mapFloor);
@@ -730,7 +745,7 @@ class DawAudioEngine {
         const startsWithin=start>=floor-1e-6&&start>=tick-1e-6&&start<tick+TICKS_PER_STEP-1e-6;
         if(!startsWithin&&!(resumeActiveClips&&start<position&&endSong>nowSong))return;
         if(this.lastPlayedClipTriggers.has(trigKey))return;
-        const buf=this.decodedAssets.get(clip.audioAssetId)??this.rackDecoded.get(clip.audioAssetId);
+        const buf=clip.pitch?this.editedSources.get(clip.id):this.decodedAssets.get(clip.audioAssetId)??this.rackDecoded.get(clip.audioAssetId);
         const track=state.playlistTracks.find(tr=>tr.id===clip.trackId);
         const out=track&&(this.channels.get(track.mixerInsert)??this.channels.get(18));
         const ctx=this.ctx;
@@ -951,6 +966,7 @@ class DawAudioEngine {
       if(!wave||wave.numberOfChannels>2)throw Error('One selected audio file is not available in this browser.');
       render.decodedAssets.set(asset,wave);
     }
+    await render.prepareEdits(clips);
     const at=(tick:number)=>Math.max(0,map.ticksToSeconds(tick)-start);
     for(let i=Math.floor(firstTick/TICKS_PER_STEP);i<=Math.ceil(map.secondsToTicks(end)/TICKS_PER_STEP);i++){
       const tick=tickFromStep(i),time=at(tick);
@@ -1039,6 +1055,7 @@ class DawAudioEngine {
     if(clips.some(c=>c.type==='audio'&&['stretch','slice'].includes(audioMode(c,state.globalStretch)))) {
       if(!await prepareClipTimeStretch(ctx))throw Error('WAV export cannot preserve pitch on this browser. Choose Resample explicitly.');
     }
+    await offline.prepareEdits(clips);
     offline.buildGraph(ctx, state, false);
     const at=(tick:number)=>tempo.ticksToSeconds(tick);
     for (let i=0;i<steps;i++){

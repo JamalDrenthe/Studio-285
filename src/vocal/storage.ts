@@ -1,3 +1,4 @@
+import { validPitch,validKey } from './pitch/model';
 import { clampBpm, validateTempoAutomation, validateTempoSegments, validateTimeSignature } from '../tempo/tempoMap';
 import { validateMidiOverlays } from '../utils/midiRows';
 import { buffer, channelData, type Library } from './audio';
@@ -107,7 +108,7 @@ export async function saveMidiBackup(p: Session, user: string) {
 export function checkSession(p: Session) {
   const num = (v: number, lo = -100, hi = 100) => Number.isFinite(v) && v >= lo && v <= hi;
   if (
-    !p ||
+    !p || (p.pitchKey!==undefined&&!validKey(p.pitchKey)) ||
     typeof p.name !== 'string' ||
     (p.midiOverlays!==undefined && !validateMidiOverlays(p.midiOverlays)) ||
     typeof p.bpm!=='number' || clampBpm(p.bpm)!==p.bpm ||
@@ -137,6 +138,7 @@ export function checkSession(p: Session) {
     new Set(p.clips.map((c) => c.id)).size !== p.clips.length ||
     p.clips.some(
       (c) =>
+        (c.pitch!==undefined&&!validPitch(c.pitch)) ||
         typeof c.id !== 'string' ||
         typeof c.asset !== 'string' ||
         typeof c.name !== 'string' ||

@@ -6,6 +6,7 @@ import { useDawStore } from './store/useDawStore';
 const Production = lazy(() => import('./Production'));
 
 export default function App() {
+  const [pitchId,requestPitch]=useState<string>()
   const [vocal, setVocal] = useState(!new URLSearchParams(location.search).has('production'));
   const [recorderCommand,setRecorderCommand]=useState<'record'|'input'|'count'|undefined>();
   const setSunoStatus = useDawStore((s) => s.setSunoStatus);
@@ -92,15 +93,17 @@ export default function App() {
     };
   }, [setAiAssets, setAiJob, setLyriaStatus, setSunoStatus, setTelemetry, vocal]);
 
-  if (vocal) return <Studio produce={() => {setRecorderCommand(undefined);setVocal(false);}} initialCommand={recorderCommand} />;
+  if (vocal) return <Studio initialPitch={pitchId} produce={() => {setRecorderCommand(undefined);setVocal(false);}} initialCommand={recorderCommand} />;
 
   return (
     <Suspense fallback={<p>Loading Production…</p>}>
       <Production
-        vocal={(command) => {
+        vocal={(command,clipId) => {
           dawAudioEngine.stop();
           void import('./vocal/linkedProduction').then(async ({syncActiveProductionToVocal}) => {
-            await syncActiveProductionToVocal(true);
+            const synced=await syncActiveProductionToVocal(true);
+            if(clipId&&!synced)throw Error('Save a project with a local audio clip before editing pitch.');
+            requestPitch(clipId);
             dawAudioEngine.releaseLinkedVocalAudio();
             setRecorderCommand(command);
             setVocal(true);
