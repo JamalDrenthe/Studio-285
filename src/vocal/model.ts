@@ -185,6 +185,7 @@ export function validTrackPlugins(slots: unknown): slots is TrackPluginSlot[] {
 }
 
 export type Clip = {
+  frozenFrom?:string;
   vocalFx?:import('./pitch/fx').FX;
   pitch?: import('./pitch/model').Pitch;
   id: string;
@@ -201,6 +202,7 @@ export type Clip = {
   productionTiming?:{mode:StretchMode; sourceBpm:number;lengthBars:number;reset?:{lengthBars:number;mode:StretchMode;sourceBpm?:number}};
 };
 export type Session = {
+  sections?:import('./sections').Section[];
   pitchKey?: import('./pitch/model').Key;
   id:string; name:string; bpm:number; tracks:Track[]; clips:Clip[]; midiOverlays?:MidiOverlay[]; midiGridBpm?:number; productionTempo?:Omit<TempoProject,'bpm'>;
   master:{level:number; vocals:number; music:number; room:number; echo:number; threshold:number; ratio:number; ceiling:number};

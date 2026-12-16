@@ -507,7 +507,7 @@ export class VocalAudio {
   async play(
     p: Session,
     from: number,
-    record?: { track: Track; monitor: boolean; device: string; leadIn: number; awaitInput?:AbortSignal },
+    record?: { track: Track; monitor: boolean; device: string; leadIn: number; awaitInput?:AbortSignal;loop?:import('./sections').Loop },
   ) {
     const ctx = await this.init();
     this.stretchFallback=false;
@@ -515,7 +515,18 @@ export class VocalAudio {
     const playback = record
       ? { ...p, clips: p.clips.filter((c) => c.track !== record.track.id || c.start + c.length <= from) }
       : p;
-    const [buffers,midi] = await Promise.all([this.prepare(playback, from),
+    const loop=record?.loop
+    let backing:AudioBuffer|undefined
+    if(loop){
+      const session={...playback,productionTempo:{...playback.productionTempo,metronomeEnabled:false}}
+      if(playback.clips.some(c=>!c.muted)||playback.midiOverlays?.some(o=>!o.muted)){
+        const rendered=await this.renderMix(session)
+        backing=ctx.createBuffer(2,Math.round(loop.length*ctx.sampleRate),ctx.sampleRate)
+        const start=Math.round(from*ctx.sampleRate)
+        for(let i=0;i<2;i++)backing.getChannelData(i).set(rendered.getChannelData(i).subarray(start,start+backing.length))
+      }
+    }
+    const [buffers,midi] = await Promise.all([loop?new Map<string,AudioBuffer>():this.prepare(playback, from),
       fetchMidiWaves(p.midiOverlays??[],ctx,true)]);
     if (record) {
       if(record.awaitInput?.aborted)throw record.awaitInput.reason;
@@ -534,10 +545,14 @@ export class VocalAudio {
     this.at = ctx.currentTime + (record?.awaitInput ? 0.016 : 0.12) + (record?.leadIn ?? 0);
     this.until = this.duration(p, buffers);
     const { graph, sources } = this.schedule(ctx, p, buffers, this.at, from);
+    if(backing){
+      const src=ctx.createBufferSource();src.buffer=backing;src.loop=true;src.connect(ctx.destination)
+      src.start(this.at);sources.push(src)
+    }
     this.sources = sources;
     this.graph = graph;
     const timing=timingOf(p);
-    this.midiTransport=prepareMidiPlayback(ctx,p.midiOverlays??[],midi,graph.midiGains,this.at,from,true,timing);
+    this.midiTransport=prepareMidiPlayback(ctx,loop?[]:p.midiOverlays??[],midi,graph.midiGains,this.at,from,true,timing);
     this.tempoState={bpm:p.bpm,meta:p.productionTempo};
     this.minimumEnd=this.duration({...p,midiOverlays:undefined},buffers);
     if (record) {

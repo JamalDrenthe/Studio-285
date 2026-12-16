@@ -99,3 +99,8 @@
   .spliced-actions button { min-height: 36px; }
   .spliced-grip { min-height: 42px !important; }
 }
+.spliced-annotations { font-size: 11px; margin: 4px 0; max-height: 160px; overflow: auto; overflow-wrap: anywhere; }
+.spliced-annotations summary { cursor: pointer; color: #aef7e7; }
+.spliced-annotations input, .spliced-annotations select {
+  flex: 1 1 70px; width: 75px; padding: 5px; background: #101721; color: white; border-radius: 5px;
+}

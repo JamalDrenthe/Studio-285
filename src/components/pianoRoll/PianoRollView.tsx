@@ -10,6 +10,7 @@ import {
   Unlock,
   VolumeX,
 } from 'lucide-react';
+import {degrees,names,validKey} from '../../vocal/pitch/model'
 import { dawAudioEngine } from '../../audio/DawAudioEngine';
 import { useDawStore } from '../../store/useDawStore';
 import {
@@ -55,6 +56,22 @@ export const PianoRollView: React.FC = () => {
   const midiClips=clips.filter(c=>c.midi);
   const activeMidi=midiClips.find(c=>c.id===pickedMidi) ?? (pickedMidi==='native'?undefined:midiClips[0]);
   const notes = allNotes.filter(n=>n.midiClipId===activeMidi?.id);
+  const projectKey=useDawStore(s=>s.savedProjects.find(p=>p.id===s.activeProjectId)?.snapshot.pitchKey)
+  const key=projectKey&&validKey(projectKey)?projectKey:undefined
+  const allowed=key?degrees(key).map(v=>(v+key.root)%12):C_MINOR_PENTATONIC_SEMITONES
+  const [ghosts,showGhosts]=useState(false)
+  function vocalGuide(){
+    const s=useDawStore.getState()
+    const label='Vocal Guide '+crypto.randomUUID().slice(0,6)
+    const factor=15000/s.bpm
+    const usable=notes.filter(n=>!n.muted)
+    if(!usable.length)return
+    try{
+      const data=buildMidiRows([{name:label,muted:true,startMs:Math.round(((activeMidi?.startBar??1)-1)*16*factor),notes:usable.map(n=>[n.pitch,n.midiChannel??0,Math.round(n.velocity*127),Math.round(n.startStep*factor),Math.max(1,Math.round(n.durationSteps*factor))])}],s)
+      useDawStore.setState({playlistTracks:[...s.playlistTracks,...data.tracks],playlistClips:[...s.playlistClips,...data.clips],pianoRollNotes:[...s.pianoRollNotes,...data.notes]})
+      setStatus(label+' · Vocal Studio → Edit Pitch → JD Melody')
+    }catch(e){setStatus(String(e))}
+  }
   const percussion = Array.from(new Set(notes.filter(n=>n.midiChannel===9).map(n=>n.pitch))).sort((a,b)=>a-b);
   const minMidi=activeMidi ? Math.max(0,Math.min(MIN_MIDI,...notes.map(n=>n.pitch))-2) : MIN_MIDI;
   const maxMidi=activeMidi ? Math.min(127,Math.max(72,...notes.map(n=>n.pitch))+2) : MAX_MIDI;
@@ -218,6 +235,8 @@ export const PianoRollView: React.FC = () => {
                 const files=Array.from(e.currentTarget.files??[]);e.currentTarget.value='';if(files.length)void importMidi(files);
               }}/>
             </label>
+            <button type="button" className="text-xs text-teal-300" disabled={!notes.some(n=>!n.muted)} onClick={vocalGuide}>Use as Vocal Guide</button>
+            <button type="button" className="text-xs" aria-pressed={ghosts} onClick={()=>showGhosts(!ghosts)}>Ghost notes {ghosts?'on':'off'}</button>
             {!!midiClips.length&&<select aria-label="MIDI pattern" className="bg-[#0c111b] text-slate-200" value={activeMidi?.id??'native'}
               onChange={e=>{setPickedMidi(e.target.value);setDrumPitch('');}}>
               <option value="native">Native Piano Roll</option>
@@ -309,7 +328,7 @@ export const PianoRollView: React.FC = () => {
                   : 'bg-[#0c111b] border-white/10 text-slate-400'
               }`}
             >
-              <span>SCALE: C Minor Pentatonic / Neural</span>
+              <span>SCALE: {key?names[key.root]+' '+key.mode:'C Minor Pentatonic / Neural'}</span>
               {scaleLock ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
               <span>{scaleLock ? 'LOCK ACTIVE' : 'FREE'}</span>
             </button>
@@ -371,7 +390,7 @@ export const PianoRollView: React.FC = () => {
                 >
                   {/* Horizontal Pitch Rows (Scale Highlighted) */}
                   {pitches.map((midi, idx) => {
-                    const inScale = isPitchInScale(midi, C_MINOR_PENTATONIC_SEMITONES);
+                    const inScale = isPitchInScale(midi, allowed);
                     const black = isBlackKey(midi);
                     return (
                       <div
@@ -427,6 +446,10 @@ export const PianoRollView: React.FC = () => {
                   </svg>
 
                   {/* Polyphonic Notes & Labeled Chord Blocks */}
+                  {ghosts&&allNotes.filter(n=>n.midiClipId!==activeMidi?.id&&!n.muted&&n.pitch<=maxMidi&&n.pitch>=minMidi).map(n=>{
+                    const offset=((clips.find(c=>c.id===n.midiClipId)?.startBar??1)-(activeMidi?.startBar??1))*16
+                    return <div key={n.id} className="absolute pointer-events-none border border-dashed border-slate-400 opacity-50" style={{left:(offset+n.startStep)*gridWidth/steps,top:(maxMidi-n.pitch)*ROW_H+1,width:n.durationSteps*gridWidth/steps,height:ROW_H-2}}/>
+                  })}
                   {notes.map((n) => {
                     const top = (maxMidi - n.pitch) * ROW_H + 1;
                     const left = n.startStep * STEP_WIDTH;

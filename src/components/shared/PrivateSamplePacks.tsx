@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointer
 import { dawAudioEngine } from '../../audio/DawAudioEngine';
 import { useDawStore } from '../../store/useDawStore';
 import './spliced.css';
+import { indexKey, previewRate, readIndex, sampleLabel, type SampleInfo, type Index } from './sampleInfo';
 
 export type SplicedDropTarget = { trackId: number; bar: number };
 type Panel = {
@@ -49,7 +50,12 @@ function readCatalog(data: unknown): Catalog {
   return d;
 }
 
-export function PrivateSamplePacks({ onVocal, onMidi, panel }: { onMidi?: (id: string, name: string) => void; onVocal?: (file: File) => Promise<void>; panel?: Panel } = {}) {
+export function PrivateSamplePacks({ onVocal, onMidi, panel, projectBpm }: { projectBpm?: number; onMidi?: (id: string, name: string) => void; onVocal?: (file: File) => Promise<void>; panel?: Panel } = {}) {
+  const [annotations, setAnnotations] = useState<Index>({});
+  const [sync, setSync] = useState(false);
+  const productionBpm = useDawStore(s => s.bpm);
+  const bpm = projectBpm ?? productionBpm;
+  const player = useRef<HTMLAudioElement>(null);
   const [owner, setOwner] = useState<string | null>(null);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [draft, setDraft] = useState<Catalog | null>(null);
@@ -75,6 +81,10 @@ export function PrivateSamplePacks({ onVocal, onMidi, panel }: { onMidi?: (id: s
             const uid = u?.email === 'info@jamaldrenthe.com' && u.emailVerified ? u.uid : null;
             ownerNow.current = uid;
             setOwner(uid);
+            setSync(false);
+            try {
+              setAnnotations(uid ? readIndex(localStorage.getItem(indexKey(uid)) ?? '{}') : {});
+            } catch { setAnnotations({}); }
             setPicked(null);
             setPack('');
             setFilter('');
@@ -189,12 +199,28 @@ export function PrivateSamplePacks({ onVocal, onMidi, panel }: { onMidi?: (id: s
   const gesture = useRef<{ id: number; row: Row; x: number; y: number; moved: boolean } | null>(null);
   const suppressClick = useRef(false);
   const packs = useMemo(() => [...new Set((catalog?.entries ?? []).map(packName))].sort((a, b) => a.localeCompare(b)), [catalog]);
+  const meta = picked ? annotations[picked.id] ?? {} : {};
+  const rate = previewRate(meta, bpm);
+  function annotate(fields: SampleInfo) {
+    if (!picked || !owner || owner !== ownerNow.current) return;
+    const next = { ...annotations, [picked.id]: { ...meta, ...fields } };
+    setAnnotations(next);
+    setPage(0);
+    try { localStorage.setItem(indexKey(owner), JSON.stringify(next)); }
+    catch { setStatus('Labels zijn alleen in deze sessie beschikbaar. Controleer je opslagruimte.'); }
+  }
+  function applyTempo() {
+    if (!player.current) return;
+    player.current.preservesPitch = true;
+    player.current.playbackRate = sync && rate ? rate : 1;
+  }
+  useEffect(applyTempo, [rate, sync, playing]);
   const matches = useMemo(() => {
     const words = filter.trim().toLowerCase().split(/\s+/).filter(Boolean);
     return (catalog?.entries ?? []).filter((row) =>
-      (!pack || packName(row) === pack) && words.every((word) => row.path.toLowerCase().includes(word)),
+      (!pack || packName(row) === pack) && words.every((word) => (row.path + ' ' + sampleLabel(annotations[row.id])).toLowerCase().includes(word)),
     );
-  }, [catalog, filter, pack]);
+  }, [catalog, filter, pack, annotations]);
 
   async function getFile(row: Row, uid: string, ac: AbortController): Promise<File> {
     if (playing?.id === row.id) return playing.file;
@@ -352,7 +378,7 @@ export function PrivateSamplePacks({ onVocal, onMidi, panel }: { onMidi?: (id: s
                   selectSample(row);
                 }}>
                 <AudioLines size={13} aria-hidden />
-                <span><strong>{filename(row)}</strong><small>{packName(row)}</small></span>
+                <span><strong>{filename(row)}</strong><small>{[packName(row), sampleLabel(annotations[row.id])].filter(Boolean).join(' · ')}</small></span>
               </button>
               {panel && <button className="spliced-grip" type="button" title="Sleep dit sample naar de Playlist"
                 aria-label={'Sleep ' + filename(row)} disabled={busy} {...drag(row, true)} onClick={() => {
@@ -369,7 +395,27 @@ export function PrivateSamplePacks({ onVocal, onMidi, panel }: { onMidi?: (id: s
         </nav>}
         {picked && <div className="spliced-selection">
           <strong title={picked.path}>{filename(picked)}</strong>
-          {playing?.id === picked.id && <audio src={playing.url} controls autoPlay aria-label="Sample afspelen" />}
+          <details className="spliced-annotations">
+            <summary>{sampleLabel(meta) || 'Labels, favoriet en tempo'}</summary>
+            <div className="spliced-actions">
+              <button type="button" aria-pressed={!!meta.star} onClick={() => annotate({ star: !meta.star })}>{meta.star ? '★' : '☆'} Favoriet</button>
+              <select aria-label="Type sample" value={meta.kind ?? ''} onChange={e => annotate({ kind: e.target.value as SampleInfo['kind'] })}>
+                <option value="">Type</option><option value="loop">Loop</option><option value="one shot">One shot</option>
+              </select>
+              <input aria-label="Bron BPM" type="number" placeholder="BPM" value={meta.bpm ?? ''} min={1} max={999}
+                onChange={e => annotate({ bpm: e.target.value ? Math.min(999, Math.max(1, +e.target.value)) : undefined })} />
+              <input aria-label="Toonsoort" placeholder="Toonsoort" maxLength={24} value={meta.key ?? ''} onChange={e => annotate({ key: e.target.value })} />
+              <input aria-label="Tags" placeholder="Tags" maxLength={128} value={meta.tags ?? ''} onChange={e => annotate({ tags: e.target.value })} />
+            </div>
+            <small>Labels blijven in deze browser. Zoek op favoriet, type, toonsoort of tag.</small>
+          </details>
+          {rate && <label style={{ fontSize: 11 }}><input type="checkbox" checked={sync} onChange={e => setSync(e.target.checked)} /> Luister op {bpm} BPM</label>}
+          {playing?.id === picked.id && <audio key={playing.url} ref={player} src={playing.url} controls autoPlay aria-label="Sample afspelen"
+            onLoadedMetadata={e => {
+              applyTempo();
+              const seconds = e.currentTarget.duration;
+              if (Number.isFinite(seconds)) annotate({ seconds });
+            }} />}
           <div className="spliced-actions">
             <button type="button" disabled={busy || waiting} onClick={() => void listen(picked)}><Volume2 size={14} />{waiting ? 'Laden…' : 'Luister'}</button>
             <button type="button" className="spliced-place" aria-label={onMidi ? 'Gebruik als MIDI instrument' : onVocal ? 'Vocal Playlist' : 'Plaats bij afspeelkop'} disabled={busy}

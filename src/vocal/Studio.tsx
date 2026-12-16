@@ -79,6 +79,8 @@ import { StudioAccountCenter } from '../components/shared/StudioAccountCenter';
 import { PrivateSamplePacks } from '../components/shared/PrivateSamplePacks';
 import { dawAudioEngine } from '../audio/DawAudioEngine';
 import { Recording, LegacyPanel, LivePanel, Meter, Range, time, tint, Wave } from './Controls';
+import {loopTakes,type Loop} from './sections'
+import {SessionTools} from './SessionTools'
 import {FxPanel} from './pitch/FxPanel';
 import { Panel as PitchPanel } from './pitch/Panel';
 import type { Region } from './regions';
@@ -142,6 +144,8 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
     document.addEventListener('pointerdown', dismiss);
     return () => document.removeEventListener('pointerdown', dismiss);
   }, [studioMenu]);
+  const [toolsOpen,tools]=useState(false)
+  const loopRecord=useRef<Loop|undefined>(undefined)
   const [fxPanel,openFx]=useState(false)
   const [pitchPanel,openPitch]=useState<{span?:Region;tune:boolean}>()
   const requestedPitch=useRef(initialPitch)
@@ -427,7 +431,7 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
       const now = audio.position();
       if (
         (mode === 'play' && now >= audio.until) ||
-        (mode === 'record' && (now - audio.from >= 589 || audio.mic?.mediaStream.active === false))
+        (mode === 'record' && (now - audio.from >= (loopRecord.current?loopRecord.current.length*loopRecord.current.passes:589) || audio.mic?.mediaStream.active === false))
       ) {
         void stop(true);
         return;
@@ -438,12 +442,14 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
     }, 35);
     return () => clearInterval(timer);
   }, [running, mode, zoom]);
-  async function add(b: AudioBuffer, label: string, target: Track, start: number, recorded = false) {
+  async function add(b: AudioBuffer, label: string, target: Track, start: number, recorded = false,loop?:Loop) {
     if (b.duration > 590 || b.numberOfChannels > 2 || b.duration < 0.01)
       throw Error('Use mono or stereo audio between 10 ms and 9:50');
     const old = relink.current;
-    if (old && p.clips.some((x) => x.asset === old && x.length + x.offset > b.duration + 0.001))
+    if (old && p.clips.some((x) => x.asset === old && (x.length + x.offset) * (x.vocalFx?.tempo ?? 1) > b.duration + 0.001))
       throw Error('Replacement too short');
+    if (old && p.clips.some(x => x.asset === old && x.pitch && Math.abs(x.pitch.length / x.pitch.rate - b.duration) > .002))
+      throw Error('Relink the original recording of the same length to preserve pitch edits.');
     const key = id();
     audio.assets.set(key, b);
     let storageError = '';
@@ -454,7 +460,7 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
       storageError = ' · Storage full — download original now';
     }
     if (old) {
-      change({ ...p, clips: p.clips.map((x) => (x.asset === old ? { ...x, asset: key, pitch: undefined, vocalFx: undefined } : x)) });
+      change({ ...p, clips: p.clips.map((x) => (x.asset === old ? { ...x, asset: key } : x)) });
       message('Relinked' + storageError);
       return;
     }
@@ -473,7 +479,8 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
       muted: false,
     };
     const clips = recorded ? punch(current.current.clips, clip) : current.current.clips;
-    const next = { ...current.current, clips: [...clips, clip] };
+    const takes=loop?loopTakes(current.current.clips,clip,loop,b.sampleRate):undefined
+    const next = { ...current.current, clips: takes?.clips??[...clips, clip] };
     if (!storageError)
       try {
         await save(next, false);
@@ -481,7 +488,7 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
         storageError = ' · Session save failed — download original now';
       }
     change(next);
-    pick(clip.id);
+    pick(takes?.chosen.id??clip.id);
     select(target.id);
     seek(start);
     message(
@@ -571,9 +578,10 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
       setMode('idle');
     };
   }, [checking]);
-  async function play(record = false, point = cursor, next = p, waitForInput=false) {
+  async function play(record = false, point = cursor, next = p, waitForInput=false,loop?:Loop) {
     if (mode === 'busy' || monitorBusy) return;
     const target = record ? recordTarget : null;
+    loopRecord.current=loop;
     const monitorTake = target !== null && monitorId === target.id;
     if (target) {
       audio.stopMonitoring();
@@ -590,7 +598,7 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
       await audio.play(
         next,
         from,
-        target ? { track: target, monitor: monitorTake, device: input, leadIn: count&&!controller ? (p.productionTempo?.timeSignature?.numerator??4)*(4/(p.productionTempo?.timeSignature?.denominator??4))*60/p.bpm : 0, awaitInput:controller?.signal } : undefined,
+        target ? { loop, track: target, monitor: monitorTake, device: input, leadIn: count&&!controller ? (p.productionTempo?.timeSignature?.numerator??4)*(4/(p.productionTempo?.timeSignature?.denominator??4))*60/p.bpm : 0, awaitInput:controller?.signal } : undefined,
       );
       enumerate();
       setMode(record ? 'record' : 'play');
@@ -617,7 +625,7 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
           target.name + ' · ' + String(current.current.clips.filter((x) => x.track === target.id).length + 1).padStart(2, '0'),
           target,
           Math.max(0, audio.from - offset / 1000),
-          true,
+          true,loopRecord.current,
         );
       } else {
         message('Ready');
@@ -889,6 +897,7 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
               </select>
               <Meter node={() => audio.input} />
             </div>
+            <button disabled={running||locked} onClick={()=>{setStudioMenu(false);tools(true)}}>Session tools</button>
             <button disabled={running || locked || !p.clips.length} onClick={() => {
               setStudioMenu(false);
               void run(async () => {
@@ -1554,6 +1563,10 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
         <span>48 kHz · Stereo</span>
         <span>Vocal Studio 2</span>
       </footer>
+      {toolsOpen&&<SessionTools p={p} c={c} t={t} audio={audio} target={recordTarget} close={()=>tools(false)} change={next=>{change(next);tools(false)}}
+      jump={n=>{seek(n);tools(false)}} savePoint={async title=>{await save(p);await saveSession({...p,id:id(),name:title});await saveSession(p)}}
+      select={clip=>{pick(clip.id);select(clip.track);seek(clip.start);tools(false)}} download={download}
+      record={loop=>{tools(false);void play(true,loop.start,p,false,loop)}}/>}
       {fxPanel&&c&&src&&<FxPanel p={p} c={c} source={src} audio={audio} close={()=>openFx(false)} apply={next=>{change(next);openFx(false);message('JD Real-TimeFX · Ctrl Z to undo')}}/>}
       {pitchPanel&&c&&src&&<PitchPanel {...pitchPanel} p={p} c={c} source={src} audio={audio} close={()=>openPitch(undefined)} apply={next=>{change(next);openPitch(undefined);message('Vocal edit applied · Ctrl Z to undo')}}/>}
       {editing && c && src && (
@@ -1780,7 +1793,7 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
           >
             Import Production playlist mix
           </button>
-          <PrivateSamplePacks
+          <PrivateSamplePacks projectBpm={p.bpm}
             onVocal={async (f) => {
               await load(f);
               dialog.current?.close();

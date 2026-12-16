@@ -109,7 +109,7 @@ export async function saveMidiBackup(p: Session, user: string) {
 export function checkSession(p: Session) {
   const num = (v: number, lo = -100, hi = 100) => Number.isFinite(v) && v >= lo && v <= hi;
   if (
-    !p || (p.pitchKey!==undefined&&!validKey(p.pitchKey)) ||
+    !p || (p.sections!==undefined&&(!Array.isArray(p.sections)||p.sections.length>256||p.sections.some(m=>!m||typeof m.id!=='string'||typeof m.name!=='string'||m.name.length>100||!Number.isInteger(m.bar)||!num(m.bar,1,1000)||!Number.isInteger(m.bars)||!num(m.bars,1,256)))) || (p.pitchKey!==undefined&&!validKey(p.pitchKey)) ||
     typeof p.name !== 'string' ||
     (p.midiOverlays!==undefined && !validateMidiOverlays(p.midiOverlays)) ||
     typeof p.bpm!=='number' || clampBpm(p.bpm)!==p.bpm ||
@@ -139,6 +139,7 @@ export function checkSession(p: Session) {
     new Set(p.clips.map((c) => c.id)).size !== p.clips.length ||
     p.clips.some(
       (c) =>
+        (c.frozenFrom!==undefined&&typeof c.frozenFrom!=='string') ||
         (c.vocalFx!==undefined&&(!validFx(c.vocalFx)||(c.vocalFx.tempo!==1&&c.productionTiming&&c.productionTiming.mode!=='none'))) ||
         (c.pitch!==undefined&&!validPitch(c.pitch)) ||
         typeof c.id !== 'string' ||

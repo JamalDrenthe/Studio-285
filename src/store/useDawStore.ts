@@ -1,6 +1,7 @@
 import { clampBpm, DEFAULT_TIME_SIGNATURE, validateTempoAutomation, validateTimeSignature, type TempoAutomation, type TempoSegment, type TimeSignature } from '../tempo/tempoMap';
 import { barTick, fitAudio, getTempoMap, initClipTempo, normalizeProjectTempo, resetAudioStretch, sourceSeconds, stretchAudio, type StretchMode } from '../tempo/projectTempo';
 import { create } from 'zustand';
+import {nearest,validKey} from '../vocal/pitch/model';
 import { DAW_BRAND } from '../config/brand';
 import { STARTER_TITLE } from '../data/starterBeat';
 import type {
@@ -738,7 +739,8 @@ export const useDawStore = create<DawState>((set, get) => ({
   setPianoRollExpressionTab: (pianoRollExpressionTab) => set({ pianoRollExpressionTab }),
   togglePianoRollNote: (rawPitch, startStep, durationSteps = 2, voice, midiClipId) =>
     set((s) => {
-      const pitch = s.pianoRollScaleLock && !midiClipId ? snapPitchToScale(rawPitch) : rawPitch;
+      const key=s.savedProjects.find(p=>p.id===s.activeProjectId)?.snapshot.pitchKey
+      const pitch = s.pianoRollScaleLock && !midiClipId ? key&&validKey(key)?nearest(rawPitch,key):snapPitchToScale(rawPitch) : rawPitch;
       const existing = s.pianoRollNotes.find(
         (n) => n.midiClipId === midiClipId && n.pitch === pitch && startStep >= n.startStep && startStep < n.startStep + n.durationSteps
       );
@@ -928,6 +930,7 @@ export const useDawStore = create<DawState>((set, get) => ({
       stepPatterns: s.stepPatterns,
       legacyRackInSong: s.legacyRackInSong,
       lowLightSource: s.lowLightSource,
+      pitchKey:s.savedProjects.find(p=>p.id===s.activeProjectId)?.snapshot.pitchKey,
       vocalSessionId: saveAsNew ? undefined : s.savedProjects.find(p => p.id === s.activeProjectId)?.snapshot.vocalSessionId,
       selectedStepRowId: s.selectedStepRowId,
       pianoRollNotes: s.pianoRollNotes,

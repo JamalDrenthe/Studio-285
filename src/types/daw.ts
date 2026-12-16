@@ -251,6 +251,7 @@ export interface DawProjectSnapshot {
   legacyRackInSong?: boolean;
   lowLightSource?: LowLightSource;
   vocalSessionId?: string;
+  pitchKey?: import('../vocal/pitch/model').Key;
   selectedStepRowId: string;
   pianoRollNotes: PianoRollNote[];
   pianoRollScaleLock: boolean;

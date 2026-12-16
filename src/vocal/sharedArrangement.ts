@@ -78,7 +78,7 @@ export function vocalToProduction(session: Session, previous?: DawProjectSnapsho
   });
   const end = Math.max(1, ...audio.map(c => c.startBar + c.lengthBars));
   return {
-    ...base, vocalSessionId:session.id, bpm:session.bpm, masterVolumeDb:session.master.level,
+    ...base, pitchKey:session.pitchKey, vocalSessionId:session.id, bpm:session.bpm, masterVolumeDb:session.master.level,
     tempoAutomation:tempoData?.tempoAutomation,tempoMap:tempoData?.tempoMap,
     timeSignature:tempoData?.timeSignature,metronomeEnabled:tempoData?.metronomeEnabled,
     playlistTracks:[...rows.map(a=>a.row), ...nativeTracks],
@@ -126,13 +126,13 @@ export function productionToVocal(p: DawProjectSnapshot, original: Session, name
     const trackId = map.get(c.trackId);
     if (!trackId) throw Error('A Production clip is missing its track.');
     const originalClip = oldClips.get(c.id);
-    return { ...(c.vocalFx?{vocalFx:c.vocalFx}:{}),...(c.pitch?{pitch:c.pitch}:{}),id:c.id, asset:toVocalAsset(c.audioAssetId!),track:trackId,name:c.name,
+    return { ...(originalClip?.frozenFrom?{frozenFrom:originalClip.frozenFrom}:{}),...(c.vocalFx?{vocalFx:c.vocalFx}:{}),...(c.pitch?{pitch:c.pitch}:{}),id:c.id, asset:toVocalAsset(c.audioAssetId!),track:trackId,name:c.name,
       start:score.ticksToSeconds(barTick(c.startBar)),offset:offsetSeconds(c,p.bpm),length:sourceSeconds(c,p.bpm),
       productionTiming:{mode:audioMode(c),sourceBpm:clipRefBpm(c,p.bpm),lengthBars:c.lengthBars,reset:c.stretchReset},
       trim:c.audioTrimDb ?? originalClip?.trim ?? 0,fadeIn:c.audioFadeInSeconds ?? originalClip?.fadeIn ?? 0,
       fadeOut:c.audioFadeOutSeconds ?? originalClip?.fadeOut ?? 0,muted:!!c.muted };
   }
-  return {...original,name,bpm:p.bpm,productionTempo:{tempoAutomation:p.tempoAutomation,tempoMap:score.toJSON(),
+  return {...original,name,pitchKey:p.pitchKey??original.pitchKey,bpm:p.bpm,productionTempo:{tempoAutomation:p.tempoAutomation,tempoMap:score.toJSON(),
     timeSignature:p.timeSignature,metronomeEnabled:p.metronomeEnabled},tracks:rows.length ? rows.map(t=>t.vocal) : [track('Lead Vocal',0)],
     clips:clips.map(transferClip), master:{...original.master,level:clamp(p.masterVolumeDb,-60,10)}};
 }
