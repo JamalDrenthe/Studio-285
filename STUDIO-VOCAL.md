@@ -54,3 +54,7 @@ De cloudtest gebruikt een lokale identiteit, de echte Firestore-emulator en een 
 Gebruik **M** (mute), **S** (solo), de volumeschuif en de panknop direct links van de golfvorm. De faders delen hun waarden met Mixer. Dubbelklik op volume of pan om terug te gaan naar 0 dB of midden.
 
 Met **R** op het spoor kies je de bestemming van de eerstvolgende opname; dit opent de microfoon nog niet. Gebruik daarna **Record** of de toets **R** om te starten. Eén spoor tegelijk kan gewapend zijn; zonder gewapend spoor neemt Studio op het geselecteerde spoor op. **I** schakelt de live microfoonmonitor aan of uit. Kies eerst je ingangsapparaat en draag een koptelefoon om rondzingen te voorkomen. Monitoring neemt op zichzelf niets op en stopt zodra je de opname of het transport stopt. Spoorvolume, pan, mute en solo worden opgeslagen; opnamebewapening en monitoring staan na heropenen uit.
+
+### Studio 285 plug-ins
+
+Via **Studio menu → Plug-ins** kies je **Glue & Limiter** voor de master, of **De-esser** en **Room & Delay** voor het geselecteerde audiospoor. De spoorplugins delen parameters met **Mixer → Live FX**; er ontstaat geen tweede effectketen. Alleen instellingen aanpassen verandert het geluid. Deze bibliotheek is voor de eigen Studio 285 effecten, niet voor het importeren van VST-bestanden.
