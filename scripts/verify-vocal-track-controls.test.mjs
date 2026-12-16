@@ -64,11 +64,14 @@ test('Vocal track headers operate the mixer, arm the correct take, and route inp
     assert.equal(await button('Solo Double').getAttribute('aria-pressed'),'true');
     await button('Solo Double').click();
     await slider('Track volume: Double').press('ArrowLeft');
-    assert.equal(await slider('Double volume').inputValue(),await slider('Track volume: Double').inputValue());
+    const level = await slider('Track volume: Double').inputValue();
+    await button('Select Double').click();
+    await button('Routing').click();
+    assert.equal(await page.getByRole('slider',{name:'Double volume',exact:true}).count(),0);
     await slider('Track pan: Double').press('ArrowRight');
-    assert.equal(await slider('Double pan').inputValue(),'1');
+    assert.equal(await slider('Pan').inputValue(),'1');
     await slider('Track pan: Double').dblclick();
-    assert.equal(await slider('Double pan').inputValue(),'0');
+    assert.equal(await slider('Pan').inputValue(),'0');
     await arm('Lead Vocal').click();
     await arm('Double').tap();
     assert.equal(await arm('Double').getAttribute('aria-pressed'),'true');
@@ -101,6 +104,6 @@ test('Vocal track headers operate the mixer, arm the correct take, and route inp
     await page.locator('.v-track').nth(1).locator('.v-clip').getByText('Double · 01',{exact:true}).waitFor();
     assert.equal(await arm('Double').getAttribute('aria-pressed'),'false');
     assert.equal(await monitor.getAttribute('aria-pressed'),'false');
-    assert.equal(await slider('Track volume: Double').inputValue(),await slider('Double volume').inputValue());
+    assert.equal(await slider('Track volume: Double').inputValue(),level);
   } finally { await browser?.close(); await new Promise(resolve => server.httpServer.close(resolve)); }
 });
