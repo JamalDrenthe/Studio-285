@@ -48,6 +48,9 @@ import {
   session,
   styles,
   track,
+  trackGlueDefaults,
+  type TrackPluginId,
+  type TrackPluginSlot,
   validPreset,
   type Clip,
   type Session,
@@ -78,7 +81,7 @@ import { dawAudioEngine } from '../audio/DawAudioEngine';
 import { Recording, LegacyPanel, LivePanel, Meter, Range, time, tint, Wave } from './Controls';
 import { WaveEditor } from './WaveEditor';
 import { MasterPluginPanel } from './MasterPluginPanel';
-import { PluginCatalog, TrackPluginPanel, type StudioPlugin, type TrackPlugin } from './PluginCatalog';
+import { PluginCatalog, TrackPluginRack, pluginHeading } from './PluginCatalog';
 import { editRegion } from './regions';
 import { canLoadPrivateStarter, getPrivateStarter } from './privateStarter';
 import { readMidiRecovery, recoverMidiMetadata } from './privateMidiRecovery';
@@ -108,10 +111,10 @@ export default function Studio({ produce, initialCommand }: { produce: () => voi
     [devices, inputs] = useState<MediaDeviceInfo[]>([]);
   const [studioMenu, setStudioMenu] = useState(false);
   const [studioSettings, setStudioSettings] = useState(false);
-  const [trackPlugin, setTrackPlugin] = useState<TrackPlugin | null>(null);
+  const [hiddenRackFor, setHiddenRackFor] = useState('');
   const pluginCatalog = useRef<HTMLDialogElement>(null);
-  const trackPluginHeading = useRef<HTMLHeadingElement>(null);
-  const pluginDestination = useRef<StudioPlugin['scope'] | null>(null);
+  const pluginDestination = useRef<TrackPluginId | null>(null);
+  const pluginOpener = useRef<HTMLElement | null>(null);
   const chromeMenu = useRef<HTMLDivElement>(null);
   const menuToggle = useRef<HTMLButtonElement>(null);
   const [mixerVisible, setMixerVisible] = useState(true);
@@ -193,6 +196,7 @@ export default function Studio({ produce, initialCommand }: { produce: () => voi
     m = t.mix,
     c = p.clips.find((c) => c.id === cid && c.track === t.id);
   const src = c && audio.assets.get(c.asset);
+  const rackVisible = !!t.plugins?.length && hiddenRackFor !== t.id;
   const armed = p.tracks.find(track => track.id === armedId);
   const recordTarget = armed ?? t;
   const running = mode === 'record' || mode === 'play',
@@ -269,6 +273,7 @@ export default function Studio({ produce, initialCommand }: { produce: () => voi
     audio.stopMonitoring();
     setMonitorId('');
     setArmedId('');
+    setHiddenRackFor('');
     unpersisted.current.clear();
     audio.assets = lib;
     audio.cache.clear();
@@ -794,24 +799,42 @@ export default function Studio({ produce, initialCommand }: { produce: () => voi
     if (bpm !== next.bpm) change({ ...next, midiGridBpm: next.midiOverlays?.length ? next.midiGridBpm ?? next.bpm : undefined, bpm });
     return bpm;
   }
-  function pickStudioPlugin(plugin: StudioPlugin) {
-    pluginDestination.current = plugin.scope;
-    setMasterVisible(plugin.scope === 'master');
-    setTrackPlugin(plugin.scope === 'track' ? plugin : null);
+  function openPluginCatalog(opener: HTMLElement | null) {
+    pluginOpener.current = opener;
+    pluginDestination.current = null;
+    pluginCatalog.current?.showModal();
+  }
+  function pickStudioPlugin(id: TrackPluginId) {
+    pluginDestination.current = id;
+    const slots = t.plugins ?? [];
+    if (!slots.some(slot => slot.id === id)) {
+      const slot: TrackPluginSlot = id === 'glue-limiter'
+        ? { id, enabled: true, params: { ...trackGlueDefaults } }
+        : { id, enabled: true };
+      change({ ...p, tracks: p.tracks.map(a => a.id === t.id ? { ...a, plugins: [...slots, slot] } : a) });
+    }
+    setHiddenRackFor('');
     pluginCatalog.current?.close();
+  }
+  function updateTrackPlugin(slot: TrackPluginSlot) {
+    const next = current.current;
+    const previous = next.tracks.find(a => a.id === t.id)?.plugins?.find(existing => existing.id === slot.id);
+    change({ ...next, tracks: next.tracks.map(a => a.id === t.id
+      ? { ...a, plugins: a.plugins?.map(existing => existing.id === slot.id ? slot : existing) } : a) },
+      previous?.enabled === slot.enabled);
   }
   function finishPluginCatalog() {
     const target = pluginDestination.current;
     pluginDestination.current = null;
     requestAnimationFrame(() => {
-      if (target === 'master') masterHeading.current?.focus();
-      else if (target === 'track') trackPluginHeading.current?.focus();
+      if (target) document.getElementById(pluginHeading(target))?.focus();
+      else if (pluginOpener.current?.isConnected) pluginOpener.current.focus();
       else menuToggle.current?.focus();
     });
   }
   return (
     <div className="v-studio" style={tint(t.color)}>
-      <PluginCatalog panel={pluginCatalog} trackName={t.name} onPick={pickStudioPlugin} onDismiss={finishPluginCatalog} />
+      <PluginCatalog panel={pluginCatalog} track={t} onPick={pickStudioPlugin} onDismiss={finishPluginCatalog} />
       <header className="v-head" aria-label="Vocal Studio project">
         <div className="v-chrome-menu" ref={chromeMenu} onKeyDown={(event) => {
           if (studioMenu && event.key === 'Escape') {
@@ -828,8 +851,7 @@ export default function Studio({ produce, initialCommand }: { produce: () => voi
             <StudioAccountCenter />
             <button type="button" aria-haspopup="dialog" aria-controls="v-plugin-catalog" onClick={() => {
               setStudioMenu(false);
-              pluginDestination.current = null;
-              pluginCatalog.current?.showModal();
+              openPluginCatalog(menuToggle.current);
             }}>
               <Plug size={18} /> Plug-ins
             </button>
@@ -980,7 +1002,7 @@ export default function Studio({ produce, initialCommand }: { produce: () => voi
           <button type="button" onClick={() => midiSwitchDecision.current?.('without')}>Open Production without MIDI</button>
         </div>
       </div>}
-      <div className={"v-body" + (!mixerVisible && !masterVisible && !trackPlugin ? " v-timeline-only" : "")}>
+      <div className={"v-body" + (!mixerVisible && !masterVisible && !rackVisible ? " v-timeline-only" : "")}>
         <main>
           <div className="v-tools">
             <h3>
@@ -1218,10 +1240,11 @@ export default function Studio({ produce, initialCommand }: { produce: () => voi
             </div>
           </div>
         </main>
-        <aside className="v-rack-dock" hidden={!mixerVisible && !masterVisible && !trackPlugin} aria-label="Vocal Studio racks">
-          {trackPlugin && <TrackPluginPanel plugin={trackPlugin} trackName={t.name} mix={m} apply={mix}
-            heading={trackPluginHeading} onClose={() => {
-              setTrackPlugin(null);
+        <aside className="v-rack-dock" hidden={!mixerVisible && !masterVisible && !rackVisible} aria-label="Vocal Studio racks">
+          {rackVisible && <TrackPluginRack track={t} apply={mix} updateSlot={updateTrackPlugin}
+            onAdd={() => openPluginCatalog(document.activeElement as HTMLElement)}
+            onClose={() => {
+              setHiddenRackFor(t.id);
               menuToggle.current?.focus();
             }} />}
           <MasterPluginPanel values={p.master} update={master} source={() => audio.masterStereo}

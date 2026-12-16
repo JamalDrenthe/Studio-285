@@ -1436,3 +1436,8 @@
 .v-track-plugin { background: linear-gradient(137deg,#223749,#151d2b 61%); }
 .v-plugin-controls { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
 .v-rack-dock :is(#v-track-plugin-title,#v-mixer-title):focus-visible { outline: 2px solid #a6e8f4; outline-offset: 3px; }
+
+.v-track-plugin-slot h4:focus-visible { outline: 2px solid #a6e8f4; outline-offset: 3px; }
+.v-track-plugin-slot .v-row { margin-bottom: 6px; justify-content: space-between; }
+.v-track-plugin-slot .v-row h4 { margin: 0; }
+.v-track-plugin-slot .v-row button { min-width: 39px; }
