@@ -1,7 +1,10 @@
 import { AudioLines, Droplets, Plug, SlidersVertical, X } from 'lucide-react';
 import type { RefObject } from 'react';
+import { Catalog } from '../suite/Editor'
+import type {Request} from '../suite/edit'
+import { isDevice,names,type Device } from '../suite/spec'
 import { Range } from './Controls';
-import { liveParams, trackGlueDefaults, type GlueLimiterParams, type Live, type Param, type Preset, type Track, type TrackPluginId, type TrackPluginSlot } from './model';
+import { liveParams, trackGlueDefaults, type GlueLimiterParams, type Live, type Param, type Preset, type Track, type TrackPluginId, type ClassicSlot } from './model';
 
 const catalog = {
   'glue-limiter': {title:'Glue & Limiter', description:'Compressie en piekbegrenzing op dit spoor.', icon:SlidersVertical},
@@ -11,9 +14,10 @@ const catalog = {
 const order: TrackPluginId[] = ['glue-limiter','vocal-de-esser','room-and-delay'];
 export const pluginHeading = (id: TrackPluginId) => 'v-track-plugin-' + id;
 
-export function PluginCatalog({ panel, track, onPick, onDismiss }: {
+export function PluginCatalog({ panel, track, onPick,onSuite, onDismiss }: {
   panel: RefObject<HTMLDialogElement | null>;
   track: Track;
+  onSuite:(req:Request)=>void;
   onPick: (id: TrackPluginId) => void;
   onDismiss: () => void;
 }) {
@@ -37,6 +41,7 @@ export function PluginCatalog({ panel, track, onPick, onDismiss }: {
         </button>;
       })}
     </div>
+    <Catalog pick={onSuite}/>
     <p className="v-plugin-note">Voeg meerdere effecten toe aan hetzelfde spoor. De masteruitgang heeft zijn eigen Glue &amp; Limiter.</p>
   </dialog>;
 }
@@ -47,10 +52,12 @@ const glueControls: [keyof GlueLimiterParams, Param][] = [
   ['ratio', ['Compressieverhouding', trackGlueDefaults.ratio, 1, 20, .1]],
   ['ceiling', ['Spoorlimiet dBFS', trackGlueDefaults.ceiling, -20, 0, .1]],
 ];
-export function TrackPluginRack({ track, apply, updateSlot, onAdd, onClose }: {
+export function TrackPluginRack({ track, apply, updateSlot, onAction, onSuite, onAdd, onClose }: {
   track: Track;
   apply: (patch: Partial<Preset>) => void;
-  updateSlot: (slot: TrackPluginSlot) => void;
+  updateSlot: (slot: ClassicSlot) => void;
+  onAction:(d:Device,which:string)=>void;
+  onSuite:(req:Request)=>void;
   onAdd: () => void;
   onClose: () => void;
 }) {
@@ -64,6 +71,12 @@ export function TrackPluginRack({ track, apply, updateSlot, onAdd, onClose }: {
     <div className="v-master-modules">
       {mix.bypass && <p>Dit spoor staat op Dry. Kies B · Mix in Mixer om de effecten te horen.</p>}
       {track.plugins?.map(slot=>{
+        if(isDevice(slot))return <section className="v-track-plugin-slot" key={slot.uid}>
+          <div className="v-row"><button onClick={()=>onSuite({id:slot.id,existing:slot,target:'insert'})}>{names[slot.id]}</button>
+          <button onClick={()=>onAction(slot,'bypass')} aria-pressed={slot.enabled}>{slot.enabled?'On':'Off'}</button></div>
+          <small>{slot.preset} · {slot.uid.slice(0,4)}</small>
+          <div className="v-row">{['up','down','copy','remove'].map((a,i)=><button key={a} aria-label={a+' '+names[slot.id]} onClick={()=>onAction(slot,a)}>{['↑','↓','Copy','Remove'][i]}</button>)}</div>
+        </section>;
         const title=catalog[slot.id].title, heading=pluginHeading(slot.id);
         const liveControls: (keyof Live)[]=slot.id==='vocal-de-esser'?['deEss']:['room','echo'];
         return <section key={slot.id} aria-labelledby={heading} className="v-track-plugin-slot">

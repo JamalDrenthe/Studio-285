@@ -1,5 +1,6 @@
 import {validFx} from './pitch/fx';
 import { validPitch,validKey } from './pitch/model';
+import {validSuite} from '../suite/spec'
 import { clampBpm, validateTempoAutomation, validateTempoSegments, validateTimeSignature } from '../tempo/tempoMap';
 import { validateMidiOverlays } from '../utils/midiRows';
 import { buffer, channelData, type Library } from './audio';
@@ -109,7 +110,7 @@ export async function saveMidiBackup(p: Session, user: string) {
 export function checkSession(p: Session) {
   const num = (v: number, lo = -100, hi = 100) => Number.isFinite(v) && v >= lo && v <= hi;
   if (
-    !p || (p.sections!==undefined&&(!Array.isArray(p.sections)||p.sections.length>256||p.sections.some(m=>!m||typeof m.id!=='string'||typeof m.name!=='string'||m.name.length>100||!Number.isInteger(m.bar)||!num(m.bar,1,1000)||!Number.isInteger(m.bars)||!num(m.bars,1,256)))) || (p.pitchKey!==undefined&&!validKey(p.pitchKey)) ||
+    !p || (p.suite!==undefined&&!validSuite(p.suite)) || (p.sections!==undefined&&(!Array.isArray(p.sections)||p.sections.length>256||p.sections.some(m=>!m||typeof m.id!=='string'||typeof m.name!=='string'||m.name.length>100||!Number.isInteger(m.bar)||!num(m.bar,1,1000)||!Number.isInteger(m.bars)||!num(m.bars,1,256)))) || (p.pitchKey!==undefined&&!validKey(p.pitchKey)) ||
     typeof p.name !== 'string' ||
     (p.midiOverlays!==undefined && !validateMidiOverlays(p.midiOverlays)) ||
     typeof p.bpm!=='number' || clampBpm(p.bpm)!==p.bpm ||
@@ -122,7 +123,7 @@ export function checkSession(p: Session) {
     p.tracks.length > 48 ||
     p.tracks.some(
       (t) =>
-        !validPreset(t.mix) ||
+        !validPreset(t.mix) || (t.aux!==undefined&&(!t.aux||typeof t.aux!=='object'||Object.values(t.aux).some(v=>!num(v,0,100)))) ||
         (t.plugins !== undefined && !validTrackPlugins(t.plugins)) ||
         !['Vocals', 'Music', 'Master'].includes(t.bus) ||
         typeof t.name !== 'string' ||
@@ -140,7 +141,7 @@ export function checkSession(p: Session) {
     p.clips.some(
       (c) =>
         (c.frozenFrom!==undefined&&typeof c.frozenFrom!=='string') ||
-        (c.vocalFx!==undefined&&(!validFx(c.vocalFx)||(c.vocalFx.tempo!==1&&c.productionTiming&&c.productionTiming.mode!=='none'))) ||
+        (c.sampleBpm!==undefined&&!num(c.sampleBpm,10,522))|| (c.vocalFx!==undefined&&(!validFx(c.vocalFx)||(c.vocalFx.tempo!==1&&c.productionTiming&&c.productionTiming.mode!=='none'))) ||
         (c.pitch!==undefined&&!validPitch(c.pitch)) ||
         typeof c.id !== 'string' ||
         typeof c.asset !== 'string' ||
@@ -236,7 +237,14 @@ export async function recall(
     await storeAudio(key, b);
     restored.set(asset, key);
   }
-  return { ...p, id: id(), clips: p.clips.map((c) => ({ ...c, asset: restored.get(c.asset)! })) };
+  return relinkRestoredSources(p,restored)
+}
+function relinkRestoredSources(p:Session,restored:Map<string,string>):Session{
+  const next=structuredClone(p)
+  for(const slot of [...next.tracks.flatMap(t=>t.plugins??[]),...next.suite?.master??[]]){
+    if('profile' in slot&&slot.profile)slot.profile.source=restored.get(slot.profile.source)??slot.profile.source
+  }
+  return { ...next, id: id(), clips: next.clips.map((c) => ({ ...c, asset: restored.get(c.asset)! })) };
 }
 
 // Portable session: signature, manifest byte length, UTF-8 manifest and de-duplicated planar float audio.
@@ -296,5 +304,5 @@ export async function unpack(file: File) {
   }
   if (pos !== file.size) throw Error('Unexpected session size');
   for (const [key, b] of lib) await storeAudio(key, b);
-  return { ...p, id: id(), clips: p.clips.map((c) => ({ ...c, asset: restored.get(c.asset)! })) };
+  return relinkRestoredSources(p,restored)
 }

@@ -30,10 +30,14 @@ export function createGlueLimiter(ctx: BaseAudioContext) {
 }
 
 /** Built-in final stereo insert, shared by live playback and offline WAV export. */
-export function createMasterPlugin(ctx: BaseAudioContext) {
+export function createMasterPlugin(ctx: BaseAudioContext, suite?:ReturnType<typeof import('../suite/graph').suiteGraph>) {
   const processor = createGlueLimiter(ctx);
   const output = ctx.createAnalyser();
-  processor.output.connect(output).connect(ctx.destination);
+  const input=ctx.createGain()
+  const edge=suite?suite.master(input):input
+  if(suite?.config.guard)edge.connect(output)
+  else {edge.connect(processor.input);processor.output.connect(output)}
+  output.connect(ctx.destination);
 
   // The stereo meter is a side tap, not an inline effect.
   const splitter = typeof AudioContext !== 'undefined' && ctx instanceof AudioContext ? ctx.createChannelSplitter(2) : undefined;
@@ -44,9 +48,9 @@ export function createMasterPlugin(ctx: BaseAudioContext) {
     splitter.connect(stereo[1], 1);
   }
   return {
-    input: processor.input, output, stereo, sync: processor.sync,
+    input, output, stereo, sync(m:MasterParams){if(suite?.config.guard)input.gain.value=gain(m.level);else processor.sync(m)},
     close() {
-      output.disconnect();
+      input.disconnect();output.disconnect();
       splitter?.disconnect();
       processor.close();
     },

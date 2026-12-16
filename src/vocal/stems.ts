@@ -1,3 +1,4 @@
+import {suiteTail} from '../suite/graph'
 import { encodeStereoWav } from '../audio/wavExport';
 import { VocalAudio } from './audio';
 import { type Session } from './model';
@@ -29,7 +30,7 @@ export async function stemArchive(
   const render = new VocalAudio();
   render.assets = audio.assets;
   const all = await render.prepare(p, 0);
-  const seconds = render.duration(p, all) - Math.max(2, 315 / p.bpm) + tail;
+  const seconds = render.duration(p, all) - suiteTail(p) + tail;
   const frames = Math.ceil(seconds * 48000);
   if (frames * 4 * rows.length > 300_000_000) throw Error('Stem archive too large. Solo a smaller group.');
   for (const [i, row] of rows.entries()) {

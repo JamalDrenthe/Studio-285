@@ -28,6 +28,13 @@ test('loop takes use one source, four phase aligned offsets, last active. Comp p
   assert.equal(clips.filter((c) => c.muted).length, 3);
   const { clips: next, part } = editRegion({ ...p, clips }, clips[1], { start: 0.75, end: 1.75 }, 'comp');
   assert.equal(part.offset, 10.35);
+  const [left,word,right] = next.filter(c=>!c.muted).sort((a,b)=>a.start-b.start)
+  assert.equal(word.id,part.id)
+  assert.equal(left.fadeOut,word.fadeIn)
+  assert.equal(right.fadeIn,word.fadeOut)
+  assert.ok(Math.abs(left.start+left.length-word.start-.004)<1e-8)
+  assert.ok(Math.abs(word.start+word.length-right.start-.004)<1e-8)
+  assert.ok(Math.abs(right.start+right.length-9.6)<1e-8)
   assert.equal(next.filter((c) => c.muted).length, 4);
   assert.ok(next.every((c) => c.asset === 'raw'));
 });

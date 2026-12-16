@@ -793,7 +793,7 @@ export const PlaylistView: React.FC<{editPitch?:(id:string)=>void}> = ({editPitc
                           const mode=audioMode(clip,globalStretch);
                           const showMenu=(x:number,y:number)=>{
                             setClipBpm(clip.sourceBpm===undefined?'':String(Math.round(clip.sourceBpm*100)/100));
-                            setStretchMenu({id:clip.id,x:Math.max(4,Math.min(window.innerWidth-226,x)),y:Math.max(4,Math.min(window.innerHeight-255,y))});
+                            setStretchMenu({id:clip.id,x:Math.max(4,Math.min(window.innerWidth-226,x)),y:Math.max(4,Math.min(window.innerHeight-395,y))});
                           };
                           return (
                             <div
@@ -994,7 +994,7 @@ export const PlaylistView: React.FC<{editPitch?:(id:string)=>void}> = ({editPitc
       </div>
       {stretchMenu&&chosenAudio&&<div className="fixed inset-0 z-[70]" onPointerDown={()=>setStretchMenu(null)}>
         <div role="dialog" aria-label="Audio clip tempo" onPointerDown={e=>e.stopPropagation()}
-          className="fixed w-52 space-y-1 rounded-lg border border-teal-500/60 bg-slate-950 p-2 text-sm text-slate-100 shadow-xl"
+          className="fixed w-52 max-h-[92dvh] overflow-y-auto space-y-1 rounded-lg border border-teal-500/60 bg-slate-950 p-2 text-sm text-slate-100 shadow-xl"
           style={{left:stretchMenu.x,top:stretchMenu.y}}>
           <label className="flex justify-between gap-2 text-xs">Source BPM
             <input autoFocus aria-label="Audio source BPM" type="number" min={10} max={522} step="any" value={clipBpm}
@@ -1004,6 +1004,8 @@ export const PlaylistView: React.FC<{editPitch?:(id:string)=>void}> = ({editPitc
             if(clipBpm.trim()&&clampBpm(clipBpm)===undefined)return;
             useDawStore.getState().fitClipTempo(chosenAudio.id,clampBpm(clipBpm));setStretchMenu(null);
           }}>Fit to tempo</button>
+          {editPitch&&chosenAudio.audioAssetId?.startsWith('playlist:')&&<button type="button" className="block rounded px-2 py-1 text-left hover:bg-teal-900" onClick={()=>{setStretchMenu(null);editPitch('jd-key|'+chosenAudio.id)}}>JD Suite · Key & BPM</button>}
+          {editPitch&&chosenAudio.audioAssetId?.startsWith('playlist:')&&[['jd-echo','Echo Throw · mark word'],['jd-grid','Stop Before Drop']].map(([key,title])=><button key={key} type="button" className="block rounded px-2 py-1 text-left hover:bg-teal-900" onClick={()=>{setStretchMenu(null);editPitch(key+'|'+chosenAudio.id)}}>{title}</button>)}
           {editPitch&&chosenAudio.audioAssetId?.startsWith('playlist:')&&<button type="button" className="block rounded px-2 py-1 text-left hover:bg-teal-900" onClick={()=>{setStretchMenu(null);editPitch(chosenAudio.id)}}>Edit Pitch</button>}
           {chosenAudio.stretchReset&&<button type="button" className="block rounded px-2 py-1 text-left hover:bg-teal-900" onClick={()=>{useDawStore.getState().resetClipStretch(chosenAudio.id);setStretchMenu(null);}}>Reset stretch</button>}
           {([['none','Free · fixed duration'],['resample','Resample · pitch follows'],['stretch','Stretch · preserve pitch'],['slice','Slice Stretch']] as const).map(([m,label])=>

@@ -1,3 +1,4 @@
+import {TakeLanes} from './TakeLanes'
 import { useEffect, useRef, useState } from 'react';
 import { Layers, X } from 'lucide-react';
 import { clamp, id, track, type Clip, type Session, type Track } from './model';
@@ -11,6 +12,7 @@ import { defaultKey, names, settings, within } from './pitch/model';
 import { follow, harmony } from './pitch/melody';
 
 type Props = {
+  launch:(c:Clip,req:import('../suite/edit').Request)=>void;
   p: Session;
   t: Track;
   target: Track;
@@ -24,7 +26,7 @@ type Props = {
   savePoint: (name: string) => Promise<void>;
   download: (b: Blob, n: string, ext: string) => void;
 };
-export function SessionTools({
+export function SessionTools({ launch,
   p,
   t,
   target,
@@ -47,6 +49,7 @@ export function SessionTools({
   const [msg, say] = useState(''),
     [busy, wait] = useState(false),
     [search, query] = useState('');
+  const [wordStart,markStart]=useState(0),[wordEnd,markEnd]=useState(1)
   const [cmd, command] = useState('Stem alleen het refrein van Lead natuurlijk af');
   const [clipId, choose] = useState(c?.id ?? p.clips[0]?.id);
   const [plan, propose] = useState<Session>(),
@@ -107,6 +110,16 @@ export function SessionTools({
     reset();
     const src = clip && audio.assets.get(clip.asset);
     if (!clip || !src) throw Error('Choose a clip with local audio.');
+    const intent=/analyseer|analy[sz]e|vergelijk.*bpm/i.test(cmd)?'jd-key':/ruis|noise/i.test(cmd)?'jd-clean':/pingpong|echo/i.test(cmd)?'jd-echo':/tape.?stop/i.test(cmd)?'jd-grid':/begren[sz]|peakguard|limite(r|er)/i.test(cmd)?'jd-guard':undefined
+    if(intent){
+      const drop=cmd.match(/(?:maat|bar)\s*(\d+)/i)
+      if(intent==='jd-grid'&&(!drop||+drop[1]<2||+drop[1]>1000))throw Error('Choose a drop between bars 2 and 1000.')
+      const region=intent==='jd-echo'||intent==='jd-clean'?{start:wordStart,end:Math.min(clip.length,wordEnd)}:undefined
+      if(region&&region.end<=region.start)throw Error('Mark the word or room tone within the chosen clip.')
+      select(clip)
+      launch(clip,{id:intent,span:region,dropBar:drop?+drop[1]:undefined,auto:true})
+      return
+    }
     const key = /toonsoort|detect key/i.test(cmd),
       third = /terts|third/i.test(cmd),
       midi = cmd.match(/midi\D*(\d+)/i);
@@ -130,7 +143,7 @@ export function SessionTools({
       draft = {
         ...p,
         pitchKey: k,
-        clips: p.clips.map((x) => (x.pitch && !x.pitch.localKey ? { ...x, pitch: { ...x.pitch, key: k } } : x)),
+        clips: p.clips.map((x) => (x.pitch && !x.pitch.localKey && !x.pitch.key.locked ? { ...x, pitch: { ...x.pitch, key: k } } : x)),
       };
       label = 'Project key · ' + names[k.root] + ' ' + k.mode;
     } else {
@@ -404,6 +417,7 @@ export function SessionTools({
             Edit → Use this take.
           </small>
         </div>
+        <TakeLanes p={p} audio={audio} selected={clip} choose={id=>{reset();choose(id)}} listen={listen} apply={commit}/>
         <div className="jd-row">
           <b>Clips & takes</b>
           <input
@@ -494,6 +508,11 @@ export function SessionTools({
           />
           <datalist id="jd-actions">
             {[
+              'Analyseer Beat 1 en laat me 70 en 140 BPM vergelijken',
+              'Leer de ruis uit mijn selectie en laat alleen horen wat je wegneemt',
+              'Geef het laatste woord van deze selectie een gepunte achtste pingpong echo',
+              'Zet een tape stop op de beat in de laatste tel vóór maat 17',
+              'Begrens de master op −1 dBFS en laat zien waar de meeste reductie optreedt',
               'Detecteer de toonsoort van Beat 1',
               'Stem alleen het refrein van Lead natuurlijk af',
               'Maak een terts boven de lead in het refrein',
@@ -502,6 +521,8 @@ export function SessionTools({
               <option value={q} key={q} />
             ))}
           </datalist>
+          {/echo|pingpong|ruis|noise/i.test(cmd)&&<><label>Mark start (s) <input type="number" step=".01" min={0} value={wordStart} onChange={e=>markStart(Math.max(0,+e.target.value))}/></label>
+          <label>Mark end (s) <input type="number" step=".01" value={wordEnd} onChange={e=>markEnd(+e.target.value)}/></label></>}
           <button disabled={!clip} onClick={() => void run(prepare)}>
             Preview action
           </button>

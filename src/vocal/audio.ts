@@ -1,3 +1,4 @@
+import {vocalRouting,plan,suiteGraph,prepareSuite,trimLatency,suiteTail,type Meter} from '../suite/graph'
 import { clipSource } from './pitch/client';
 import { createClipTimeStretch, prepareClipTimeStretch, type ClipTimeStretch } from '../audio/clipTimeStretch';
 import { GRID_BAR_TICKS } from '../tempo/projectTempo';
@@ -52,8 +53,10 @@ export function audioSlice(b: AudioBuffer, c: Clip) {
 const worklet = (ctx: BaseAudioContext, name: string, inputs = 1) =>
   new AudioWorkletNode(ctx, name, { numberOfInputs: inputs, outputChannelCount: [2] });
 function mixGraph(ctx: BaseAudioContext, p: Session, at: number, from: number) {
-  const masterPlugin = createMasterPlugin(ctx);
+  const suite=suiteGraph(ctx,vocalRouting(p),at,from)
+  const masterPlugin = createMasterPlugin(ctx,suite);
   const master = masterPlugin.input;
+  suite.returns(master)
   const buses = { Vocals: ctx.createGain(), Music: ctx.createGain(), Master: master };
   buses.Vocals.connect(master);
   buses.Music.connect(master);
@@ -92,7 +95,8 @@ function mixGraph(ctx: BaseAudioContext, p: Session, at: number, from: number) {
       depth = ctx.createGain();
     lfo.connect(depth).connect(pan.pan);
     lfo.start(at);
-    input.connect(clean).connect(eq.input);
+    suite.insert(input,i).connect(clean).connect(eq.input);
+    suite.send(fader,i)
     const dry = ctx.createGain();
     let trackGlue: ReturnType<typeof createGlueLimiter> | undefined;
     let wet: GainNode | undefined;
@@ -198,7 +202,7 @@ function mixGraph(ctx: BaseAudioContext, p: Session, at: number, from: number) {
     return { input, meter, sync, comp, lfo, clean, duck, closeTrackGlue };
   });
   const midiGains=(p.midiOverlays??[]).map(()=>{
-    const node=ctx.createGain();node.connect(buses.Music);return node;
+    const node=ctx.createGain();suite.align(node).connect(buses.Music);return node;
   });
   function sync(p: Session) {
     const m = p.master;
@@ -217,10 +221,10 @@ function mixGraph(ctx: BaseAudioContext, p: Session, at: number, from: number) {
     strips,
     midiGains,
     sync,
-    meter: masterPlugin.output,
+    suite,meter: masterPlugin.output,
     stereo: masterPlugin.stereo,
     close() {
-      masterPlugin.close();
+      suite.close();masterPlugin.close();
       midiGains.forEach(g=>g.disconnect());
       feedback.disconnect();
       for (const s of strips) { s.lfo.stop(); s.closeTrackGlue(); }
@@ -232,6 +236,7 @@ function mixGraph(ctx: BaseAudioContext, p: Session, at: number, from: number) {
   };
 }
 export class VocalAudio {
+  meters:Meter={}
   assets: Library = new Map();
   ctx?: AudioContext;
   ready?: Promise<void>;
@@ -247,6 +252,7 @@ export class VocalAudio {
   capture?: AudioWorkletNode;
   cancel?: () => void;
   cache = new Map<string, { key: string; b: AudioBuffer }>();
+  private monitorDelay=0
   at = 0;
   from = 0;
   until = 0;
@@ -385,7 +391,7 @@ export class VocalAudio {
     return { graph, sources };
   }
   duration(p: Session, b: Library) {
-    const tail = Math.max(2, (45 / p.bpm) * 7);
+    const tail = suiteTail(p);
     const score=timingOf(p).map;
     return Math.max(midiEnd(p),...p.clips.map(c=>{
       if(!b.has(c.id))return 0;
@@ -396,9 +402,11 @@ export class VocalAudio {
   async renderMix(p: Session, tail?: number) {
     const buffers = await this.prepare(p, 0);
     if (!buffers.size && !p.midiOverlays?.some(o=>!(o.muted ?? false))) throw Error('No active clips');
-    const duration = this.duration(p, buffers) + (tail===undefined ? 0 : tail-Math.max(2,315/p.bpm));
+    const duration = this.duration(p, buffers) + (tail===undefined ? 0 : tail-suiteTail(p));
     if (duration > 1200) throw Error('Mix exceeds 20 minutes');
-    const ctx = new OfflineAudioContext(2, Math.ceil(duration * 48000), 48000);
+    const routing=vocalRouting(p),delay=plan(routing,48000).total
+    const ctx = new OfflineAudioContext(2, Math.ceil(duration * 48000)+delay, 48000);
+    await prepareSuite(ctx,routing)
     await ctx.audioWorklet.addModule(moduleURL);
     if(p.clips.some(c=>c.productionTiming?.mode==='stretch'||c.productionTiming?.mode==='slice')) await prepareClipTimeStretch(ctx);
     this.stretchFallback=false;
@@ -407,9 +415,16 @@ export class VocalAudio {
     const midi=await fetchMidiWaves(p.midiOverlays??[],ctx,false);
     prepareMidiPlayback(ctx,p.midiOverlays??[],midi,graph.midiGains,0,0,false,timingOf(p));
     this.progress('Mixdown · 48 kHz');
-    return ctx.startRendering();
+    this.meters=graph.suite.meters
+    try{return trimLatency(await ctx.startRendering(),delay)}
+    finally{graph.close()}
   }
   async export(p:Session){
+    const config=plan(vocalRouting(p),48000)
+    if(config.devices.length||config.guard){
+      const {mix}=await import('../suite/preview')
+      return encodeStereoWav((await mix(p,this)).b)
+    }
     return encodeStereoWav(await this.renderMix(p));
   }
   private requestInput(device: string) {
@@ -458,6 +473,8 @@ export class VocalAudio {
     }
     let source: MediaStreamAudioSourceNode | undefined, graph: ReturnType<typeof mixGraph> | undefined;
     try {
+      await prepareSuite(ctx,vocalRouting(session))
+      if(generation!==this.monitorGeneration){stream.getTracks().forEach(t=>t.stop());return false}
       source = ctx.createMediaStreamSource(stream);
       graph = mixGraph(ctx, session, ctx.currentTime, 0);
       source.connect(graph.strips[0].input);
@@ -515,6 +532,7 @@ export class VocalAudio {
     const playback = record
       ? { ...p, clips: p.clips.filter((c) => c.track !== record.track.id || c.start + c.length <= from) }
       : p;
+    await prepareSuite(ctx,vocalRouting(p))
     const loop=record?.loop
     let backing:AudioBuffer|undefined
     if(loop){
@@ -551,6 +569,8 @@ export class VocalAudio {
     }
     this.sources = sources;
     this.graph = graph;
+    this.meters=graph.suite.meters
+    this.monitorDelay=backing?0:graph.suite.config.total/ctx.sampleRate
     const timing=timingOf(p);
     this.midiTransport=prepareMidiPlayback(ctx,loop?[]:p.midiOverlays??[],midi,graph.midiGains,this.at,from,true,timing);
     this.tempoState={bpm:p.bpm,meta:p.productionTempo};
@@ -592,14 +612,14 @@ export class VocalAudio {
           }
         };
       });
-      this.capture!.port.postMessage(Math.round(this.at * ctx.sampleRate));
+      this.capture!.port.postMessage(Math.round((this.at+this.monitorDelay) * ctx.sampleRate));
     }
   }
   get masterStereo() { return this.graph?.stereo ?? this.monitored?.graph.stereo; }
   wave: number[] = [];
   recorded?: Promise<AudioBuffer | null>;
   position() {
-    return this.ctx ? this.ctx.currentTime - this.at + this.from : 0;
+    return this.ctx ? this.ctx.currentTime - this.at + this.from - this.monitorDelay : 0;
   }
   sync(p:Session){
     this.graph?.sync(p);

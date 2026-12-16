@@ -1,0 +1,363 @@
+export const names = {
+  'jd-key': 'JD Key & BPM',
+  'jd-clean': 'JD Denoise',
+  'jd-space': 'JD Space',
+  'jd-echo': 'JD Echo',
+  'jd-grid': 'JD TimeGrid',
+  'jd-guard': 'JD PeakGuard',
+} as const;
+export type DeviceId = keyof typeof names;
+export const deviceIds = Object.keys(names) as DeviceId[];
+export const groups = ['Analyze', 'Repair', 'Space', 'Space', 'Creative', 'Dynamics'];
+export const patterns = [
+  'Normal',
+  'Stutter 1/8',
+  'Stutter 1/16',
+  'Triplet Roll',
+  'Tape Stop',
+  'Vinyl Start',
+  'Reverse',
+  'Scratch',
+  'Half Speed',
+  'Pitch Dive',
+  'Glitch Fill',
+  'Volume Pump',
+];
+export type Point = [number, number];
+export type Shape = 'linear' | 'smooth' | 'step';
+export type Lane = { points: Point[]; shape: Shape; off?: boolean };
+export type Pattern = { name: string; color: string; time: Lane; volume: Lane };
+export type Noise = { rate: number; source: string; floor: number; power: number[] };
+export type Device = {
+  id: DeviceId;
+  uid: string;
+  v: 1;
+  enabled: boolean;
+  preset: string;
+  params: Record<string, number>;
+  profile?: Noise;
+  range?: Point;
+  curves?: Pattern[];
+  automation?: Record<string, Lane>;
+  ir?: string;
+};
+export type Suite = {
+  v: 1;
+  master: Device[];
+  returns: Device[];
+  lockedBpm?: boolean;
+  sections?: { tick: number; label: string }[];
+};
+export const blank = (): Suite => ({ v: 1, master: [], returns: [] });
+export type Range = [label: string, initial: number, min: number, max: number, step?: number, options?: string[]];
+const options = (title: string, items: string[], index = 0): Range => [
+  title,
+  index,
+  0,
+  items.length - 1,
+  1,
+  items,
+];
+const mix: Range = ['Mix %', 25, 0, 100],
+  out: Range = ['Output dB', 0, -48, 12, 0.1],
+  threshold: Range = ['Threshold dB', -28, -80, 0],
+  attack: Range = ['Attack ms', 8, 0.1, 250, 0.1],
+  release: Range = ['Release ms', 180, 10, 2000],
+  low: Range = ['Low cut Hz', 150, 0, 1500],
+  high: Range = ['High cut Hz', 7500, 500, 20000],
+  depth: Range = ['Ducking dB', 0, 0, 36, 0.5];
+const scope = { mix, out, threshold, depth, attack, release };
+export const fields: Record<DeviceId, Record<string, Range>> = {
+  'jd-key': {},
+  'jd-clean': {
+    mode: options('Mode', ['Live Clean', 'Learn Noise', 'Gate']),
+    reduction: ['Reduction %', 80, 0, 100],
+    floor: ['Noise floor dB', 0, -20, 20, 0.5],
+    smooth: ['Smoothing %', 65, 0, 98],
+    minimum: ['Maximum reduction dB', 15, 0, 48],
+    hum: options('Hum filter', ['Off', '50 Hz', '60 Hz']),
+    threshold: ['Threshold dB', -42, -90, 0],
+    hysteresis: ['Hysteresis dB', 5, 0, 24],
+    hold: ['Hold ms', 90, 0, 1000],
+    attack,
+    release,
+    mix: ['Mix %', 100, 0, 100],
+  },
+  'jd-space': {
+    mode: options('Room', ['Studio Room', 'Warm Plate', 'Vocal Hall', 'Large Hall', 'Ambient', 'Custom IR']),
+    pre: ['Predelay ms', 15, 0, 250],
+    decay: ['Decay s', 0.6, 0.2, 12, 0.1],
+    size: ['Size %', 50, 1, 100],
+    diffuse: ['Diffusion %', 84, 1, 100],
+    damping: ['Damping %', 55, 0, 100],
+    early: ['Early %', 48, 0, 100],
+    tail: ['Tail %', 72, 0, 100],
+    width: ['Width %', 85, 0, 150],
+    low,
+    high,
+    seed: ['Seed', 285, 1, 65535],
+    trim: ['IR start ms', 0, 0, 12000],
+    end: ['IR end ms', 12000, 1, 12000],
+    normalize: options('Normalize', ['No', 'Yes'], 1),
+    ...scope,
+  },
+  'jd-echo': {
+    mode: options('Mode', ['Mono', 'Stereo', 'Ping Pong', 'Slapback', 'Tape', 'Multi Tap'], 2),
+    division: options('Sync', ['Free', '1/1', '1/2', '1/4', '1/8', '1/16', '1/32', '1/64'], 3),
+    feel: options('Rhythm', ['Straight', 'Dotted', 'Triplet']),
+    ms: ['Left ms', 375, 1, 4000, 0.01],
+    link: options('Stereo link', ['Free right', 'Linked'], 1),
+    right: ['Right ms', 500, 1, 4000, 0.01],
+    feedback: ['Feedback %', 32, 0, 96],
+    cross: ['Cross feedback %', 0, 0, 96],
+    spread: ['Spread %', 100, 0, 100],
+    low,
+    high,
+    mod: ['Modulation ms', 0, 0, 20, 0.1],
+    drive: ['Saturation %', 0, 0, 100],
+    feed: ['Feed %', 100, 0, 100],
+    ...scope,
+  },
+  'jd-grid': {
+    pattern: options('Pattern', patterns),
+    length: options('Length', ['Beat', 'Half bar', '1 bar', '2 bars', '4 bars']),
+    mix: ['Mix %', 100, 0, 100],
+    seed: ['Seed', 285, 1, 65535],
+  },
+  'jd-guard': {
+    detector: options('Detector', ['Sample Peak', 'True Peak']),
+    input: ['Input dB', 0, -24, 24, 0.1],
+    threshold: ['Threshold dBFS', -4, -36, 0, 0.1],
+    ceiling: ['Ceiling dBFS', -1, -12, 0, 0.1],
+    attack: ['Attack ms', 1, 0, 10, 0.1],
+    release: ['Release ms', 120, 10, 1000],
+    ahead: ['Lookahead ms', 5, 0, 20, 0.1],
+    link: ['Stereo link %', 100, 0, 100],
+  },
+};
+export const presets: Record<DeviceId, Record<string, Record<string, number>>> = {
+  'jd-key': { Analyze: {} },
+  'jd-clean': {
+    'Bedroom Vocal': {},
+    Ventilator: { minimum: 19, reduction: 88, smooth: 72 },
+    'Computer Hum': { smooth: 80, minimum: 22 },
+    'Spoken Word': { minimum: 18, smooth: 50 },
+    'Gentle Rap': { minimum: 10, reduction: 65, smooth: 58 },
+  },
+  'jd-space': {
+    'Close Vocal': { mix: 16 },
+    'R&B Plate': { pre: 45, decay: 1.8, mode: 1, low: 230, depth: 5 },
+    'Cinematic Hall': { pre: 70, decay: 4, mode: 3, width: 120, mix: 38 },
+    'Dream Ad-libs': { pre: 90, decay: 6, mode: 4, depth: 12, high: 4200, mix: 38 },
+    'Vocal Hall': { mode: 2, pre: 32, decay: 2.5 },
+  },
+  'jd-echo': {
+    'Ping Pong Hook': {},
+    'Old School Slap': { mode: 3, division: 0, ms: 95, feedback: 0, mix: 17 },
+    'Vocal Bounce': { mode: 1, division: 4, feel: 1, feedback: 28, low: 260, high: 4800, depth: 6 },
+    'Last Word': { division: 4, feel: 1, feedback: 38, mix: 38 },
+    'Tape Drift': { mode: 4, high: 3100, mod: 2.5, drive: 28 },
+  },
+  'jd-grid': Object.fromEntries(
+    patterns.map((title, pattern) => [title, { pattern, length: [1, 2, 3, 6, 7, 10].includes(pattern) ? 2 : 0 }]),
+  ),
+  'jd-guard': {
+    'Clean Master': {},
+    'True Peak Delivery': { detector: 1 },
+    'Vocal Control': { threshold: -8, release: 90, ahead: 3 },
+    'Drum Punch': { threshold: -3, attack: 5, ahead: 2, release: 55 },
+  },
+};
+export function device(id: DeviceId, preset = Object.keys(presets[id])[0]): Device {
+  const params = Object.fromEntries(Object.entries(fields[id]).map(([k, v]) => [k, v[1]]));
+  return {
+    id,
+    uid: crypto.randomUUID(),
+    enabled: true,
+    v: 1,
+    preset,
+    params: { ...params, ...presets[id][preset] },
+  };
+}
+export function isDevice(x: { id: string }): x is Device {
+  return Object.hasOwn(names, x.id);
+}
+const between = (n: number, a: number, b: number) => Number.isFinite(n) && n >= a && n <= b;
+const lane = (l: Lane, min: number, max: number, limit: number) =>
+  l &&
+  ['smooth', 'linear', 'step'].includes(l.shape) &&
+  Array.isArray(l.points) &&
+  l.points.length <= 1024 &&
+  l.points.every(
+    (p, i) =>
+      Array.isArray(p) &&
+      p.length === 2 &&
+      between(p[0], i ? l.points[i - 1][0] + 1e-8 : 0, limit) &&
+      between(p[1], min, max),
+  );
+export function validDevice(s: Device) {
+  if (
+    !s ||
+    typeof s !== 'object' ||
+    !isDevice(s) ||
+    s.v !== 1 ||
+    typeof s.enabled !== 'boolean' ||
+    typeof s.uid !== 'string' ||
+    !s.uid.length ||
+    s.uid.length > 90 ||
+    typeof s.preset !== 'string' ||
+    s.preset.length > 120 ||
+    !s.params ||
+    typeof s.params !== 'object'
+  )
+    return false;
+  const f = fields[s.id];
+  if (
+    !Object.entries(f).every(
+      ([k, r]) => between(s.params[k], r[2], r[3]) && (!r[5] || Number.isInteger(s.params[k])),
+    ) ||
+    Object.keys(s.params).some((k) => !Object.hasOwn(f, k))
+  )
+    return false;
+  if (
+    s.automation &&
+    Object.entries(s.automation).some(([k, l]) => !automatable(s.id, k) || !lane(l, f[k][2], f[k][3], 2e7))
+  )
+    return false;
+  if (
+    s.range &&
+    (!Array.isArray(s.range) ||
+      s.range.length !== 2 ||
+      !between(s.range[0], 0, 2e7) ||
+      !between(s.range[1], s.range[0] + 0.001, 2e7))
+  )
+    return false;
+  if (s.params.detector && s.automation?.ceiling) return false;
+  if (
+    s.automation?.pattern?.points.some((point) => !Number.isInteger(point[1])) ||
+    (s.automation?.pattern && s.automation.pattern.shape !== 'step')
+  )
+    return false;
+  if (
+    s.curves &&
+    (!Array.isArray(s.curves) ||
+      s.curves.length !== 12 ||
+      !s.curves.every(
+        (p) =>
+          p &&
+          typeof p.name === 'string' &&
+          p.name.length <= 64 &&
+          /^#[a-f0-9]{6}$/i.test(p.color) &&
+          lane(p.time, 0, 1, 1) &&
+          lane(p.volume, 0, 1, 1),
+      ))
+  )
+    return false;
+  const h = s.profile;
+  return (
+    (!s.ir || (typeof s.ir === 'string' && s.ir.length <= 100)) &&
+    (!h ||
+      (between(h.rate, 8000, 192000) &&
+        typeof h.source === 'string' &&
+        h.source.length <= 256 &&
+        between(h.floor, -160, 30) &&
+        Array.isArray(h.power) &&
+        h.power.length === 513 &&
+        h.power.every((v) => between(v, 0, 1e10))))
+  );
+}
+export const automatable = (id: DeviceId, k: string) =>
+  Object.hasOwn(fields[id], k) &&
+  [
+    'mix',
+    'feed',
+    'feedback',
+    'cross',
+    'out',
+    'depth',
+    'input',
+    'ceiling',
+    'threshold',
+    'pattern',
+    'reduction',
+    'pan',
+    'level',
+  ].includes(k);
+export function validRack(rows: Device[]) {
+  return (
+    Array.isArray(rows) &&
+    rows.length <= 16 &&
+    rows.every(validDevice) &&
+    new Set(rows.map((s) => s.uid)).size === rows.length
+  );
+}
+export function validSuite(x: Suite) {
+  return (
+    x?.v === 1 &&
+    (x.lockedBpm === undefined || typeof x.lockedBpm === 'boolean') &&
+    validRack(x.master) &&
+    validRack(x.returns) &&
+    x.returns.length <= 2 &&
+    x.returns.every((s) => ['jd-space', 'jd-echo'].includes(s.id)) &&
+    x.master.filter((s) => s.id === 'jd-guard').length <= 1 &&
+    (!x.sections ||
+      (Array.isArray(x.sections) &&
+        x.sections.length <= 300 &&
+        x.sections.every(
+          (s) => s && between(s.tick, 0, 2e7) && typeof s.label === 'string' && s.label.length < 128,
+        )))
+  );
+}
+export function valueAt(l: Lane | undefined, t: number, base: number) {
+  if (!l || l.off || !l.points.length) return base;
+  const p = l.points;
+  if (t <= p[0][0]) return p[0][1];
+  let a = 0,
+    b = p.length;
+  while (a + 1 < b) {
+    const m = (a + b) >> 1;
+    if (p[m][0] <= t) a = m;
+    else b = m;
+  }
+  if (b === p.length || l.shape === 'step') return p[a][1];
+  const r = (t - p[a][0]) / (p[b][0] - p[a][0]);
+  return p[a][1] + (p[b][1] - p[a][1]) * (l.shape === 'smooth' ? r * r * (3 - 2 * r) : r);
+}
+export const beatFraction = (p: Record<string, number>) => (4 / 2 ** (p.division - 1)) * [1, 1.5, 2 / 3][p.feel];
+export const delayMs = (p: Record<string, number>, bpm: number) =>
+  p.division ? (60000 / bpm) * beatFraction(p) : p.ms;
+export const active = (d: Device) => d.enabled && d.id !== 'jd-key';
+export function latency(d: Device, rate: number) {
+  return !active(d)
+    ? 0
+    : d.id === 'jd-clean' && d.params.mode < 2
+      ? 1024
+      : d.id === 'jd-guard'
+        ? d.params.detector
+          ? 96 + Math.max(1, Math.round((d.params.ahead * rate) / 1000))
+          : Math.round((d.params.ahead * rate) / 1000)
+        : 0;
+}
+export function rackDelay(rack: Device[], rate: number) {
+  return rack.reduce((n, d) => n + latency(d, rate), 0);
+}
+export function tailTime(rack: Device[], bpm: number) {
+  return Math.min(
+    30,
+    rack.reduce((t, d) => {
+      if (!active(d)) return t;
+      const p = d.params;
+      if (d.id === 'jd-space') return t + p.pre / 1000 + (p.mode === 5 ? 12 : p.decay);
+      if (d.id === 'jd-echo')
+        return (
+          t +
+          (Math.max(delayMs(p, bpm), p.link ? 0 : p.right) / 1000) *
+            (1 +
+              Math.ceil(
+                Math.log(0.0005) / Math.log(Math.min(0.96, Math.max(0.0001, (p.feedback + p.cross) / 100))),
+              ))
+        );
+      return t;
+    }, 0),
+  );
+}

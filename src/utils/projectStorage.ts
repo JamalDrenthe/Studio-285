@@ -1,3 +1,4 @@
+import {validRack,validSuite} from '../suite/spec'
 import { clampBpm, validateTempoAutomation, validateTempoSegments, validateTimeSignature } from '../tempo/tempoMap';
 import { DAW_BRAND } from '../config/brand';
 import {
@@ -131,7 +132,8 @@ function isValidSnapshot(candidate: unknown): candidate is DawProjectSnapshot {
     (s.tempoAutomation===undefined||!!validateTempoAutomation(s.tempoAutomation)) &&
     (s.tempoMap===undefined||!!validateTempoSegments(s.tempoMap)) &&
     (s.timeSignature===undefined||!!validateTimeSignature(s.timeSignature)) &&
-    Array.isArray(s.mixerChannels) &&
+    Array.isArray(s.mixerChannels) && s.mixerChannels.every(ch=>ch&&(ch.jdRack===undefined||validRack(ch.jdRack))&&
+      (ch.jdSuite===undefined||validSuite(ch.jdSuite))&&(ch.jdAux===undefined||ch.jdAux&&Object.values(ch.jdAux).every(x=>Number.isFinite(x)&&x>=0&&x<=100))) &&
     Array.isArray(s.playlistTracks) &&
     Array.isArray(s.playlistClips) &&
     Array.isArray(s.stepRows) &&

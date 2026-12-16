@@ -1,3 +1,4 @@
+import {isDevice} from '../suite/spec'
 import { audioMode, barTick, clipRefBpm, getTempoMap, gridBar, lengthFromTick, offsetSeconds, sourceSeconds } from '../tempo/projectTempo';
 import { clampBpm } from '../tempo/tempoMap';
 import { clamp, track, type Session, type Track, type Clip } from './model';
@@ -69,7 +70,7 @@ export function vocalToProduction(session: Session, previous?: DawProjectSnapsho
       ...(c.vocalFx?{vocalFx:c.vocalFx}:{}),...(c.pitch?{pitch:c.pitch}:{}), id: c.id, type:'audio' as const, trackId, name:c.name, startBar:gridBar(start),
       lengthBars:c.productionTiming?.mode&&c.productionTiming.mode!=='none'?c.productionTiming.lengthBars:physicalBars,
       audioOffsetBars:c.offset / seconds, muted:c.muted,stretchMode:c.productionTiming?.mode??'none' as const,stretchReset:c.productionTiming?.reset,
-      sourceBpm:c.productionTiming?.sourceBpm??prev?.sourceBpm??session.bpm,
+      sourceBpm:c.sampleBpm??c.productionTiming?.sourceBpm??prev?.sourceBpm??session.bpm,
       sourceDurationSeconds:c.length,sourceOffsetSeconds:c.offset,
       audioAssetId:toProductionAsset(c.asset), color:session.tracks.find(t=>t.id===c.track)!.color,
       audioTrimDb:c.trim, audioFadeInSeconds:c.fadeIn, audioFadeOutSeconds:c.fadeOut,
@@ -84,7 +85,8 @@ export function vocalToProduction(session: Session, previous?: DawProjectSnapsho
     playlistTracks:[...rows.map(a=>a.row), ...nativeTracks],
     playlistClips:[...nativeClips,...audio],
     loopEnabled:previous?.loopEnabled ?? false, loopEndBar:Math.max(base.loopEndBar, Math.ceil(end)),
-    mixerChannels:base.mixerChannels.map(ch => {
+    mixerChannels:base.mixerChannels.map((channel,index) => {
+      const ch=index===0?{...channel,jdSuite:session.suite}:channel;
       const row = rows.find(a=>a.row.mixerInsert===ch.id);
       if (!row) return ch;
       const t = row.t;
@@ -92,7 +94,7 @@ export function vocalToProduction(session: Session, previous?: DawProjectSnapsho
         ...ch, muted:false, solo:false, routedToMaster:true, reverbWet:0, delayWet:0,
         activeBadges:[], fxSlots:ch.fxSlots.map(slot=>({...slot, enabled:false})),
       };
-      return { ...dry, name:t.name, color:t.color, volumeDb:t.volume, pan:t.pan / 100, muted:false, solo:false };
+      return { ...dry, jdRack:t.plugins?.filter(isDevice),jdBypass:t.mix.bypass,jdAux:t.aux,name:t.name, color:t.color, volumeDb:t.volume, pan:t.pan / 100, muted:false, solo:false };
     }),
   };
 }
@@ -115,7 +117,7 @@ export function productionToVocal(p: DawProjectSnapshot, original: Session, name
     const strip = p.mixerChannels.find(ch=>ch.id===t.mixerInsert);
     return {
       productionId:t.id,
-      vocal:{...prev, name:t.name, color:t.color, mute:t.muted || !!strip?.muted, solo:t.solo || !!strip?.solo,
+      vocal:{...prev,...(strip?.jdRack?{plugins:[...('plugins' in prev?prev.plugins?.filter(s=>!isDevice(s))??[]:[]),...strip.jdRack],aux:strip.jdAux}:{}), name:t.name, color:t.color, mute:t.muted || !!strip?.muted, solo:t.solo || !!strip?.solo,
         volume:clamp(strip?.volumeDb ?? 0,-60,10), pan:clamp((strip?.pan ?? 0)*100,-100,100),
         bus:current ? current.bus : t.category === 'vocal' ? 'Vocals' : 'Music'},
     };
@@ -126,13 +128,13 @@ export function productionToVocal(p: DawProjectSnapshot, original: Session, name
     const trackId = map.get(c.trackId);
     if (!trackId) throw Error('A Production clip is missing its track.');
     const originalClip = oldClips.get(c.id);
-    return { ...(originalClip?.frozenFrom?{frozenFrom:originalClip.frozenFrom}:{}),...(c.vocalFx?{vocalFx:c.vocalFx}:{}),...(c.pitch?{pitch:c.pitch}:{}),id:c.id, asset:toVocalAsset(c.audioAssetId!),track:trackId,name:c.name,
+    return { sampleBpm:c.sourceBpm, ...(originalClip?.frozenFrom?{frozenFrom:originalClip.frozenFrom}:{}),...(c.vocalFx?{vocalFx:c.vocalFx}:{}),...(c.pitch?{pitch:c.pitch}:{}),id:c.id, asset:toVocalAsset(c.audioAssetId!),track:trackId,name:c.name,
       start:score.ticksToSeconds(barTick(c.startBar)),offset:offsetSeconds(c,p.bpm),length:sourceSeconds(c,p.bpm),
       productionTiming:{mode:audioMode(c),sourceBpm:clipRefBpm(c,p.bpm),lengthBars:c.lengthBars,reset:c.stretchReset},
       trim:c.audioTrimDb ?? originalClip?.trim ?? 0,fadeIn:c.audioFadeInSeconds ?? originalClip?.fadeIn ?? 0,
       fadeOut:c.audioFadeOutSeconds ?? originalClip?.fadeOut ?? 0,muted:!!c.muted };
   }
-  return {...original,name,pitchKey:p.pitchKey??original.pitchKey,bpm:p.bpm,productionTempo:{tempoAutomation:p.tempoAutomation,tempoMap:score.toJSON(),
+  return {...original,name,suite:p.mixerChannels[0]?.jdSuite??original.suite,pitchKey:p.pitchKey??original.pitchKey,bpm:p.bpm,productionTempo:{tempoAutomation:p.tempoAutomation,tempoMap:score.toJSON(),
     timeSignature:p.timeSignature,metronomeEnabled:p.metronomeEnabled},tracks:rows.length ? rows.map(t=>t.vocal) : [track('Lead Vocal',0)],
     clips:clips.map(transferClip), master:{...original.master,level:clamp(p.masterVolumeDb,-60,10)}};
 }

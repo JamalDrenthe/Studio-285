@@ -1,0 +1,291 @@
+.v-studio .js-editor,
+.v-studio .js-devices {
+  --mint: #71efd1;
+  --line: #354251;
+  --sub: #9eafbf;
+  font-variant-numeric: tabular-nums;
+}
+.v-studio .js-editor {
+  margin: auto;
+  position: fixed;
+  inset: 0;
+  max-height: 92dvh;
+  width: min(94vw, 978px);
+  max-width: 100%;
+  padding: 0;
+  border: 1px solid #485568;
+  border-radius: 16px;
+  background: #101721;
+  color: #eff4fa;
+  box-shadow: 0 25px 90px #000b;
+  font-size: 13px;
+  color-scheme: dark;
+  overflow: auto;
+}
+.v-studio .js-editor::backdrop {
+  background: #050a14b3;
+  backdrop-filter: blur(4px);
+}
+.js-editor main {
+  padding: 10px 22px 18px;
+  display: grid;
+  grid-template-columns: 100%;
+  gap: 13px;
+}
+.js-editor .js-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.js-editor .js-grow {
+  flex: 1;
+}
+.v-studio .js-editor header,
+.v-studio .js-editor footer {
+  position: sticky;
+  z-index: 2;
+  background: #18212dfc;
+  padding: 12px 20px;
+  line-height: 1.45;
+  color: #bccbdb;
+  height: auto;
+  white-space: normal;
+  overflow: visible;
+}
+.js-editor header {
+  top: 0;
+  border-bottom: 1px solid var(--line);
+}
+.js-editor header strong {
+  letter-spacing: 2px;
+  color: white;
+}
+.js-editor footer {
+  bottom: 0;
+  border-top: 1px solid var(--line);
+}
+.js-editor footer span {
+  min-width: 100px;
+  overflow-wrap: anywhere;
+}
+.v-studio .js-devices {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 6px;
+  padding: 14px 20px 4px;
+}
+.v-studio .v-plugin-catalog .js-devices {
+  grid-template-columns: repeat(2, 1fr);
+  padding: 10px 0;
+}
+.v-studio .js-editor :is(button, input:not([type='checkbox'], [type='range']), select),
+.v-studio .js-file,
+.v-studio .js-devices button {
+  font: inherit;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #222d3a;
+  padding: 6px 10px;
+  color: #e3ecf4;
+  min-height: 33px;
+  height: auto;
+  max-width: 100%;
+  cursor: pointer;
+}
+.v-studio .js-devices .jd-device-choice {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 11px 9px;
+  text-align: left;
+  background: #19232f;
+  line-height: 1.45;
+  white-space: normal;
+  font-size: 12px;
+  font-weight: 600;
+}
+.js-devices small {
+  display: block;
+  color: var(--sub);
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  font-size: 9px;
+}
+.js-devices svg,
+.js-editor b {
+  color: var(--mint);
+}
+.v-studio .js-editor button.primary {
+  color: #10221f;
+  background: var(--mint);
+  font-weight: bold;
+}
+.v-studio .js-editor button:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+.v-studio :is(.js-editor, .js-devices) button[aria-pressed='true'],
+.v-studio :is(.js-editor, .js-devices) button:not(:disabled):hover,
+.v-studio .js-file:hover {
+  border-color: var(--mint);
+  color: var(--mint);
+  background: #173633;
+}
+.js-editor :focus-visible {
+  outline: 2px solid #ffc571;
+  outline-offset: 1px;
+}
+.js-editor h2 {
+  font-size: 23px;
+  margin: 0;
+  font-weight: 650;
+  letter-spacing: -0.7px;
+}
+.js-editor p,
+.js-editor small,
+.js-editor label {
+  color: #b4c3d4;
+  line-height: 1.55;
+  margin: 0;
+}
+.js-editor input {
+  accent-color: var(--mint);
+}
+.v-studio .js-editor input[type='number'] {
+  width: 90px;
+  padding: 5px;
+  font:
+    12px ui-monospace,
+    monospace;
+  text-align: right;
+  background: #0d141e;
+}
+.js-editor .js-stat {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 22px;
+  align-items: center;
+  padding: 15px 20px;
+  background: linear-gradient(112deg, #183838, #192737 60%, #22223a);
+  border: 1px solid #375151;
+  border-radius: 10px;
+}
+.js-stat strong {
+  font-size: clamp(24px, 3vw, 34px);
+  line-height: 1.3;
+  color: var(--mint);
+}
+.js-stat strong small {
+  font-size: 14px;
+}
+.js-stat span {
+  font-size: 12px;
+  line-height: 1.55;
+}
+.js-wave {
+  width: 100%;
+  height: 100px;
+  display: block;
+  background:
+    linear-gradient(90deg, #2c3a49 1px, transparent 1px) 0 0/6.25% 100%,
+    linear-gradient(0deg, #233143 1px, transparent 1px) 0 0/100% 25%,
+    #0b111c;
+  border-radius: 9px;
+  cursor: crosshair;
+}
+.js-controls,
+.js-pads {
+  display: grid;
+  gap: 7px;
+  grid-template-columns: repeat(auto-fit, minmax(186px, 1fr));
+}
+.js-pads {
+  grid-template-columns: repeat(6, 1fr);
+}
+.js-editor .js-field {
+  background: #182330;
+  border: 1px solid #2b3847;
+  padding: 8px 10px;
+  border-radius: 8px;
+}
+.js-field .js-row {
+  min-height: 30px;
+  justify-content: space-between;
+  gap: 3px;
+  flex-wrap: nowrap;
+}
+.js-editor .js-field label {
+  font-size: 11px;
+  line-height: 1.25;
+}
+.v-studio .js-field .js-row button {
+  font-size: 17px;
+  padding: 0 4px;
+  min-height: 24px;
+}
+.v-studio .js-field .js-row input[type='number'] {
+  width: 70px;
+  min-height: 26px;
+}
+.v-studio .js-field input[type='range'],
+.v-studio .js-field select {
+  width: 100%;
+  margin-top: 5px;
+  cursor: pointer;
+}
+.js-curve .js-row {
+  margin-bottom: 8px;
+}
+@media (max-width: 760px) {
+  .v-studio .js-editor {
+    max-height: 100dvh;
+    width: 100vw;
+    border-radius: 0;
+  }
+  .v-studio .js-devices,
+  .js-pads {
+    grid-template-columns: repeat(3, 1fr);
+    padding: 8px;
+  }
+  .v-studio .js-devices .jd-device-choice {
+    padding: 7px;
+  }
+  .js-devices svg {
+    display: none;
+  }
+  .js-editor main,
+  .v-studio .js-editor footer,
+  .v-studio .js-editor header {
+    padding: 10px;
+  }
+  .js-editor .js-row {
+    gap: 5px;
+  }
+  .js-controls {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .v-studio .js-editor button {
+    min-height: 42px;
+    padding: 6px 8px;
+  }
+  .js-editor .js-field {
+    padding: 7px;
+  }
+  .js-field .js-row {
+    flex-wrap: wrap;
+  }
+  .js-editor .js-stat {
+    gap: 8px;
+  }
+  .js-editor .js-grow[role='status'] {
+    flex-basis: 100%;
+  }
+  .v-studio .js-editor footer {
+    position: relative;
+  }
+  .js-editor h2 {
+    font-size: 19px;
+  }
+}

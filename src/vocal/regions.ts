@@ -23,7 +23,23 @@ export function editRegion(p: Session, c: Clip, span: Region, action: RegionActi
   if (action === 'comp') {
     // All competing takes stay recoverable. Only replacement audio is enabled in the selected span.
     part.muted = false;
-    return { clips: [...punch(p.clips, part), part], part };
+    // Extend neighbouring source windows into the new word, never beyond their original recordings.
+    const clips=punch(p.clips,part)
+    const stop=part.start+part.length
+    for(const piece of clips){
+      if(piece.track!==part.track||piece.muted||p.clips.includes(piece)||piece.productionTiming&&piece.productionTiming.mode!=='none')continue
+      const old=p.clips.find(x=>!x.muted&&x.track===piece.track&&x.asset===piece.asset&&
+        Math.abs((x.offset-x.start)-(piece.offset-piece.start))<1e-6&&x.start<=piece.start&&x.start+x.length>=piece.start+piece.length-1e-6)
+      if(!old)continue
+      if(Math.abs(piece.start+piece.length-part.start)<1e-6){
+        const dt=Math.min(.004,part.length/2,old.start+old.length-part.start,piece.length/2)
+        if(dt>0){piece.length+=dt;piece.fadeOut=part.fadeIn=dt}
+      }else if(Math.abs(piece.start-stop)<1e-6){
+        const dt=Math.min(.004,part.length/2,stop-old.start,piece.length/2,piece.offset)
+        if(dt>0){piece.offset-=dt;piece.start-=dt;piece.length+=dt;piece.fadeIn=part.fadeOut=dt}
+      }
+    }
+    return { clips: [...clips,part], part };
   }
   if (action === 'silence') part.muted = true;
   if (action === 'gain') part.trim = clamp(c.trim + delta, -36, 18);

@@ -44,7 +44,8 @@ function StereoPeakMeter({ source }: { source: () => StereoAnalysers | undefined
   </section>;
 }
 
-export function MasterPluginPanel({ values, update, source, heading, open, onClose }: {
+export function MasterPluginPanel({ values, update, source, heading, open, onClose, guard }: {
+  guard?:import('../suite/spec').Device;
   values: MasterParams;
   update: (key: keyof MasterParams, value: number) => void;
   source: () => StereoAnalysers | undefined;
@@ -54,7 +55,7 @@ export function MasterPluginPanel({ values, update, source, heading, open, onClo
 }) {
   return <section className="v-master-plugin" id="v-master-panel" aria-labelledby="v-master-title" hidden={!open}>
     <header className="v-rack-header">
-      <div><small>STUDIO 285 · BUILT-IN PLUGIN</small><h3 id="v-master-title" ref={heading} tabIndex={-1}>Master · Glue &amp; Limiter</h3></div>
+      <div><small>STUDIO 285 · BUILT-IN PLUGIN</small><h3 id="v-master-title" ref={heading} tabIndex={-1}>Master · {guard?'JD PeakGuard':'Glue & Limiter'}</h3></div>
       <button type="button" aria-label="Hide Master controls" onClick={onClose}><X size={15} /></button>
     </header>
     {open && <div className="v-master-modules">
@@ -62,7 +63,7 @@ export function MasterPluginPanel({ values, update, source, heading, open, onClo
         <h4>01 · Stage level</h4>
         <Range param={['Master level dB', -2, -60, 10, 0.5]} value={values.level} set={n => update('level', n)} />
       </section>
-      <section>
+      {guard?<p>{guard.enabled?(guard.params.detector?'True Peak · '+guard.params.ceiling+' dBTP':'Sample Peak · '+guard.params.ceiling+' dBFS'):'Bypassed · protection off'}</p>:<><section>
         <h4>02 · Glue compressor</h4>
         <Range param={['Threshold dB', -9, -60, 0, 0.1]} value={values.threshold} set={n => update('threshold', n)} />
         <Range param={['Compression ratio', 2, 1, 20, 0.1]} value={values.ratio} set={n => update('ratio', n)} />
@@ -71,6 +72,7 @@ export function MasterPluginPanel({ values, update, source, heading, open, onClo
         <h4>03 · Peak limiter</h4>
         <Range param={['Ceiling dBFS', -1, -20, 0, 0.1]} value={values.ceiling} set={n => update('ceiling', n)} />
       </section>
+      </>}
       <StereoPeakMeter source={source} />
     </div>}
   </section>;

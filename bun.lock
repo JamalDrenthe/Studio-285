@@ -5,6 +5,7 @@
     "": {
       "name": "react-example",
       "dependencies": {
+        "@audio/dynamics-limiter": "0.3.1",
         "@audio/tune": "0.7.0",
         "@audio/tune-curve": "0.4.0",
         "@audio/tune-midi": "1.0.2",
@@ -13,6 +14,7 @@
         "@google/genai": "^3.9.0",
         "@libraz/libsonare": "2.0.0",
         "@modelcontextprotocol/sdk": "^1.32.2",
+        "@sapphi-red/web-noise-suppressor": "0.4.2",
         "@soundtouchjs/audio-worklet": "2.1.1",
         "@tailwindcss/vite": "^4.3.3",
         "@types/ws": "^8.18.2",
@@ -26,6 +28,7 @@
         "motion": "^12.23.24",
         "react": "^19.0.1",
         "react-dom": "^19.0.1",
+        "realtime-bpm-analyzer": "6.3.1",
         "signalsmith-stretch": "1.3.2",
         "tone": "^15.1.22",
         "vite": "^8.3.0",
@@ -46,6 +49,8 @@
     },
   },
   "packages": {
+    "@audio/dynamics-limiter": ["@audio/dynamics-limiter@0.3.1", "", {}, "sha512-P7DCRvJs5RbV19Yw7Wnf2TYHTVTa+Ik6V7bXGVj9DXhyPybIq3K56YEifB/W7G72o0Z/HX5PdwrezYE62fTzwQ=="],
+
     "@audio/note": ["@audio/note@1.1.0", "", {}, "sha512-6OqB5FzzQXi7QVCx2KziS+tSe5ndYIn4C1znADBFU112o9+oNdBmOygcBNUqtWEWsndFpWR4BiI56ctbmwHqPw=="],
 
     "@audio/pitch-pyin": ["@audio/pitch-pyin@2.1.0", "", { "dependencies": { "fourier-transform": "^2.2.0" } }, "sha512-3zrytphqDnqHvPnOjH3/Aha864/qSMBR1YEZXm05wzOPyuK4ajEsiGGRFUEoLKxeettqpAFAesyq/uqY5BwXZg=="],
@@ -325,6 +330,8 @@
     "@rolldown/binding-win32-x64-msvc": ["@rolldown/binding-win32-x64-msvc@1.4.0", "", { "os": "win32", "cpu": "x64" }, "sha512-5o9rlhYacTJjg6lmW/FxDNzVUhXja0OIsEZ0eexT5aauCaFlWu4bv5zCt2ZcXq3Wq2C6RWSEHjBemldmwIOj4A=="],
 
     "@rolldown/pluginutils": ["@rolldown/pluginutils@1.1.2", "", {}, "sha512-9r1cDtD0TxNBF9lVoW3Xj29xy+K+6581w4SN++wpqCDp+PG7i6hL1iU6H3pxy0ULkApALahn4s8uvN/AsKAIWA=="],
+
+    "@sapphi-red/web-noise-suppressor": ["@sapphi-red/web-noise-suppressor@0.4.2", "", {}, "sha512-1JXsxjW3nJpLo4Kndk2IupmSlEFNOC2qvUPKt/U4F65UFoERoBAMJF3RKinmTC2jyCfeHQWkVBO3VZDTfPWDPg=="],
 
     "@soundtouchjs/audio-worklet": ["@soundtouchjs/audio-worklet@2.1.1", "", { "dependencies": { "@soundtouchjs/core": "2.1.1", "@soundtouchjs/interpolation-strategy-lanczos": "2.1.1", "@soundtouchjs/worklet-base": "2.1.1" } }, "sha512-itxSW62gbtDKoFo6eEr4PXzVz3oF+wCVREupFi5JiUR31tWWwCizr+2XezYD1SnkrSDfdmZvvviTtoyejYeD0Q=="],
 
@@ -751,6 +758,8 @@
     "react": ["react@19.3.1", "", {}, "sha512-QNhWdt7nrgVWWQG58QuGsAR3jv3Hbe4mb4vz7w2csnHavciZJgda1CPNaldF6eVxv90ud3jUXpKlHL69gO38yw=="],
 
     "react-dom": ["react-dom@19.3.1", "", { "dependencies": { "scheduler": "^0.28.0" }, "peerDependencies": { "react": "^19.3.1" } }, "sha512-Y0bARz53lhEC1NMCASs0/j+faB/zqt3R8hpvg1e8+61ZVJ4UL0UdC4cBbXfZMcIuhrfgeILTLe+ZeBCavQPtKQ=="],
+
+    "realtime-bpm-analyzer": ["realtime-bpm-analyzer@6.3.1", "", {}, "sha512-615BkXrCOriIqzsKes4XpZ2xq40vKt1wwU2oiDXgPSgkbX1Hqv1zBcyqU44ukjbPEaggqRybMyoY1vJUdyqjFg=="],
 
     "require-directory": ["require-directory@2.1.1", "", {}, "sha512-fGxEI7+wsG9xrvdjsrlmL22OMTTiHRwAMroiEeMgq8gzoLC/PQr7RsRDSTLUg/bZAZtF+TVIkHc6/4RIKrui+Q=="],
 

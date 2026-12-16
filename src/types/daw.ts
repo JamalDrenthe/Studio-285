@@ -147,6 +147,10 @@ export interface SpatialCoords {
 }
 
 export interface MixerChannel {
+  jdBypass?:boolean;
+  jdRack?:import('../suite/spec').Device[];
+  jdAux?:Record<string,number>;
+  jdSuite?:import('../suite/spec').Suite;
   id: number; // 1..20
   name: string;
   color: string;

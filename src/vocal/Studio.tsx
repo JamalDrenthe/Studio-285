@@ -1,3 +1,6 @@
+import {Editor as SuiteEditor} from '../suite/Editor'
+import {rackAction,type Request as SuiteRequest} from '../suite/edit'
+import {deviceIds,type DeviceId} from '../suite/spec'
 import { canRouteStudioKey, editShortcut, readRecordCountIn, writeRecordCountIn } from '../utils/studioShortcuts';
 import { clampBpm, PPQN } from '../tempo/tempoMap';
 import { getTempoMap } from '../tempo/projectTempo';
@@ -50,7 +53,7 @@ import {
   track,
   trackGlueDefaults,
   type TrackPluginId,
-  type TrackPluginSlot,
+  type ClassicSlot,
   validPreset,
   type Clip,
   type Session,
@@ -148,6 +151,7 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
   const loopRecord=useRef<Loop|undefined>(undefined)
   const [fxPanel,openFx]=useState(false)
   const [pitchPanel,openPitch]=useState<{span?:Region;tune:boolean}>()
+  const [suitePanel,suite]=useState<SuiteRequest>()
   const requestedPitch=useRef(initialPitch)
   const [editing, showEditor] = useState(false);
   const [checking, check] = useState(false);
@@ -295,8 +299,9 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
     pick(next.clips.find((a) => a.track === next.tracks[0].id && !a.muted)?.id ?? '');
     seek(0);
     openPitch(undefined)
-    const request=next.clips.find(x=>x.id===requestedPitch.current)
-    if(request){select(request.track);pick(request.id);seek(request.start);openPitch({tune:false});requestedPitch.current=undefined}
+    const [prefix,chosen]=requestedPitch.current?.split('|')??[]
+    const request=next.clips.find(x=>x.id===(chosen??prefix))
+    if(request){select(request.track);pick(request.id);seek(request.start);if(chosen&&prefix==='jd-echo')showEditor(true);else if(chosen&&deviceIds.includes(prefix as DeviceId))suite({id:prefix as DeviceId,span:prefix==='jd-grid'?{start:0,end:request.length}:undefined});else openPitch({tune:false});requestedPitch.current=undefined}
     message(next.clips.some((a) => !lib.has(a.asset)) ? 'Missing audio · select a clip to relink' : 'Ready');
     dialog.current?.close();
   }
@@ -812,6 +817,7 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
   };
   function updateBpm(value: string | number) {
     const next = current.current;
+    if(next.suite?.lockedBpm){message('Unlock BPM in JD Key & BPM first.');return next.bpm}
     const bpm = clampBpm(value) ?? next.bpm;
     if (bpm !== next.bpm) change({ ...next, midiGridBpm: next.midiOverlays?.length ? next.midiGridBpm ?? next.bpm : undefined, bpm });
     return bpm;
@@ -824,8 +830,9 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
   function pickStudioPlugin(id: TrackPluginId) {
     pluginDestination.current = id;
     const slots = t.plugins ?? [];
+    if(slots.length>=16&&!slots.some(slot=>slot.id===id)){message('Rack full · remove a slot first');pluginCatalog.current?.close();return}
     if (!slots.some(slot => slot.id === id)) {
-      const slot: TrackPluginSlot = id === 'glue-limiter'
+      const slot: ClassicSlot = id === 'glue-limiter'
         ? { id, enabled: true, params: { ...trackGlueDefaults } }
         : { id, enabled: true };
       change({ ...p, tracks: p.tracks.map(a => a.id === t.id ? { ...a, plugins: [...slots, slot] } : a) });
@@ -833,7 +840,7 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
     setHiddenRackFor('');
     pluginCatalog.current?.close();
   }
-  function updateTrackPlugin(slot: TrackPluginSlot) {
+  function updateTrackPlugin(slot: ClassicSlot) {
     const next = current.current;
     const previous = next.tracks.find(a => a.id === t.id)?.plugins?.find(existing => existing.id === slot.id);
     change({ ...next, tracks: next.tracks.map(a => a.id === t.id
@@ -854,7 +861,7 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
   }
   return (
     <div className="v-studio" style={tint(t.color)}>
-      <PluginCatalog panel={pluginCatalog} track={t} onPick={pickStudioPlugin} onDismiss={finishPluginCatalog} />
+      <PluginCatalog onSuite={req=>{pluginCatalog.current?.close();suite(req)}} panel={pluginCatalog} track={t} onPick={pickStudioPlugin} onDismiss={finishPluginCatalog} />
       <header className="v-head" aria-label="Vocal Studio project">
         <div className="v-chrome-menu" ref={chromeMenu} onKeyDown={(event) => {
           if (studioMenu && event.key === 'Escape') {
@@ -1052,6 +1059,7 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
             >
               <AudioWaveform size={15} /> Edit
             </button>
+            <button disabled={running||locked} className="jd-launch" onClick={()=>suite({id:'jd-key'})}>JD Suite</button>
             {src&&<><button className="jd-launch" disabled={locked||running} onClick={()=>openPitch({tune:true})}>Tune to Beat</button>
             <button disabled={locked||running} onClick={()=>openPitch({tune:false})}>Edit Pitch</button><button disabled={locked||running} onClick={()=>openFx(true)}>JD Real-TimeFX</button></>}
             <button disabled={locked || running || !c} title="Split at cursor · S" onClick={split}>
@@ -1264,13 +1272,14 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
           </div>
         </main>
         <aside className="v-rack-dock" hidden={!mixerVisible && !masterVisible && !rackVisible} aria-label="Vocal Studio racks">
-          {rackVisible && <TrackPluginRack track={t} apply={mix} updateSlot={updateTrackPlugin}
+          {rackVisible && <TrackPluginRack track={t} onSuite={suite} onAction={(d,which)=>{if(locked||running)return message('Stop playback first.');change({...p,tracks:p.tracks.map(row=>row===t?{...row,plugins:rackAction(t,d,which)}:row)})}} apply={mix} updateSlot={updateTrackPlugin}
             onAdd={() => openPluginCatalog(document.activeElement as HTMLElement)}
             onClose={() => {
               setHiddenRackFor(t.id);
               menuToggle.current?.focus();
             }} />}
-          <MasterPluginPanel values={p.master} update={master} source={() => audio.masterStereo}
+          {masterVisible&&<button disabled={running||locked} onClick={()=>suite({id:'jd-guard',target:'master'})}>JD PeakGuard {p.suite?.master.find(x=>x.id==='jd-guard')?'· replaces Glue & Limiter':''}</button>}
+          <MasterPluginPanel guard={p.suite?.master.find(x=>x.id==='jd-guard')} values={p.master} update={master} source={() => audio.masterStereo}
             heading={masterHeading} open={masterVisible}
             onClose={() => {
               setMasterVisible(false);
@@ -1563,10 +1572,11 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
         <span>48 kHz · Stereo</span>
         <span>Vocal Studio 2</span>
       </footer>
-      {toolsOpen&&<SessionTools p={p} c={c} t={t} audio={audio} target={recordTarget} close={()=>tools(false)} change={next=>{change(next);tools(false)}}
+      {toolsOpen&&<SessionTools launch={(clip,req)=>{pick(clip.id);select(clip.track);seek(clip.start);tools(false);suite(req)}} p={p} c={c} t={t} audio={audio} target={recordTarget} close={()=>tools(false)} change={next=>{change(next);tools(false)}}
       jump={n=>{seek(n);tools(false)}} savePoint={async title=>{await save(p);await saveSession({...p,id:id(),name:title});await saveSession(p)}}
       select={clip=>{pick(clip.id);select(clip.track);seek(clip.start);tools(false)}} download={download}
       record={loop=>{tools(false);void play(true,loop.start,p,false,loop)}}/>}
+      {suitePanel&&<SuiteEditor request={suitePanel} p={p} t={t} c={c} audio={audio} seek={seek} close={()=>suite(undefined)} apply={next=>{if(monitorId){audio.stopMonitoring();setMonitorId('')}change(next);suite(undefined);setHiddenRackFor('');message(monitorId?'Monitoring stopped · restart Monitor to hear changes':'JD Suite · applied · Ctrl Z to undo')}}/>}
       {fxPanel&&c&&src&&<FxPanel p={p} c={c} source={src} audio={audio} close={()=>openFx(false)} apply={next=>{change(next);openFx(false);message('JD Real-TimeFX · Ctrl Z to undo')}}/>}
       {pitchPanel&&c&&src&&<PitchPanel {...pitchPanel} p={p} c={c} source={src} audio={audio} close={()=>openPitch(undefined)} apply={next=>{change(next);openPitch(undefined);message('Vocal edit applied · Ctrl Z to undo')}}/>}
       {editing && c && src && (
@@ -1576,6 +1586,7 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
           track={t}
           audio={audio}
           source={src}
+          onSuite={(id,span)=>{showEditor(false);suite({id,span})}}
           onPitch={span=>{showEditor(false);openPitch({span,tune:false})}}
           onClose={() => showEditor(false)}
           apply={(span, action, gain) => {

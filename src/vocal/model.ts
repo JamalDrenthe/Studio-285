@@ -1,3 +1,4 @@
+import {isDevice,validDevice,type Device,type Suite} from '../suite/spec'
 import type { TempoProject, StretchMode } from '../tempo/projectTempo';
 import type { MidiOverlay } from '../utils/midiRows';
 export const id = (): string => crypto.randomUUID();
@@ -162,17 +163,23 @@ export function track(name: string, index: number, style = 'Clean Lead') {
 }
 export type GlueLimiterParams = { level: number; threshold: number; ratio: number; ceiling: number };
 export const trackGlueDefaults: GlueLimiterParams = { level: 0, threshold: -18, ratio: 1, ceiling: -1 };
-export type TrackPluginSlot =
+export type ClassicSlot =
   | { id: 'vocal-de-esser' | 'room-and-delay'; enabled: boolean }
   | { id: 'glue-limiter'; enabled: boolean; params: GlueLimiterParams };
-export type TrackPluginId = TrackPluginSlot['id'];
-export type Track = ReturnType<typeof track> & { plugins?: TrackPluginSlot[] };
+export type TrackPluginSlot = ClassicSlot | Device;
+export type TrackPluginId = ClassicSlot['id'];
+export type Track = ReturnType<typeof track> & { plugins?: TrackPluginSlot[]; aux?:Record<string,number> };
 
 export function validTrackPlugins(slots: unknown): slots is TrackPluginSlot[] {
   const num = (v: unknown, min: number, max: number) => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
-  if (!Array.isArray(slots) || slots.length > 3) return false;
+  if (!Array.isArray(slots) || slots.length > 16) return false;
   const ids = new Set<string>();
   for (const slot of slots) {
+    if(slot && isDevice(slot)){
+      if(!validDevice(slot)||ids.has('uid:'+slot.uid))return false
+      ids.add('uid:'+slot.uid)
+      continue
+    }
     if (!slot || typeof slot !== 'object' || typeof slot.enabled !== 'boolean' ||
         !['vocal-de-esser','room-and-delay','glue-limiter'].includes(slot.id) || ids.has(slot.id)) return false;
     ids.add(slot.id);
@@ -185,6 +192,7 @@ export function validTrackPlugins(slots: unknown): slots is TrackPluginSlot[] {
 }
 
 export type Clip = {
+  sampleBpm?:number;
   frozenFrom?:string;
   vocalFx?:import('./pitch/fx').FX;
   pitch?: import('./pitch/model').Pitch;
@@ -202,6 +210,7 @@ export type Clip = {
   productionTiming?:{mode:StretchMode; sourceBpm:number;lengthBars:number;reset?:{lengthBars:number;mode:StretchMode;sourceBpm?:number}};
 };
 export type Session = {
+  suite?:Suite;
   sections?:import('./sections').Section[];
   pitchKey?: import('./pitch/model').Key;
   id:string; name:string; bpm:number; tracks:Track[]; clips:Clip[]; midiOverlays?:MidiOverlay[]; midiGridBpm?:number; productionTempo?:Omit<TempoProject,'bpm'>;

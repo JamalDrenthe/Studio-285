@@ -1,3 +1,4 @@
+import {dawRouting,suiteGraph,plan,prepareSuite,trimLatency} from '../suite/graph'
 import { clipSource } from '../vocal/pitch/client';
 import { TempoMap, TICKS_PER_STEP } from '../tempo/tempoMap';
 import { audioMode, barTick, clipPlaybackBpm, getTempoMap, gridBar, metronomeBeatTicks, offsetSeconds, sourceSeconds, tickFromStep } from '../tempo/projectTempo';
@@ -136,6 +137,34 @@ class DawAudioEngine {
     return ctx;
   }
 
+  private suite?:ReturnType<typeof suiteGraph>
+  private masterEdge?:GainNode
+  private mountSuite(ctx:BaseAudioContext,state:DawState,at:number,from:number){
+    const routing=dawRouting(state.mixerChannels,state),config=plan(routing,ctx.sampleRate)
+    if(!this.suite&&!config.devices.length&&!config.guard)return
+    this.suite?.close()
+    this.masterGain!.disconnect()
+    this.masterGain!.connect(this.masterLimiter!)
+    state.mixerChannels.forEach(ch=>{
+      const strip=this.channels.get(ch.id)
+      if(!strip)return
+      strip.input.disconnect();strip.input.connect(strip.eqLow)
+    })
+    this.suite=undefined
+    if(!config.devices.length&&!config.guard)return
+    const rack=suiteGraph(ctx,routing,at,from)
+    this.suite=rack
+    state.mixerChannels.forEach((ch,i)=>{
+      const strip=this.channels.get(ch.id)
+      if(!strip)return
+      strip.input.disconnect()
+      rack.insert(strip.input,i).connect(strip.eqLow)
+      rack.send(strip.fader,i)
+    })
+    rack.returns(this.masterFilter!)
+    this.masterGain!.disconnect()
+    rack.master(this.masterGain!).connect(config.guard?this.masterEdge!:this.masterLimiter!)
+  }
   private buildGraph(ctx: BaseAudioContext, state: DawState, realtime: boolean): void {
     this.ctx = ctx;
     this.noiseBuffer = createNoiseBuffer(ctx, 2.0);
@@ -167,12 +196,14 @@ class DawAudioEngine {
 
     this.masterFilter.connect(this.masterGain);
     this.masterGain.connect(this.masterLimiter);
-    this.masterLimiter.connect(this.masterFftAnalyser);
-    this.masterLimiter.connect(splitter);
+    this.masterEdge=ctx.createGain()
+    this.masterLimiter.connect(this.masterEdge)
+    this.masterEdge.connect(this.masterFftAnalyser);
+    this.masterEdge.connect(splitter);
     splitter.connect(this.masterAnalyserL, 0);
     splitter.connect(this.masterAnalyserR, 1);
     this.masterFftAnalyser.connect(ctx.destination);
-    if (realtime) void this.attachPeakTap(ctx as AudioContext, this.masterLimiter);
+    if (realtime) void this.attachPeakTap(ctx as AudioContext, this.masterEdge);
 
     this.reverbConvolver = ctx.createConvolver();
     this.reverbConvolver.buffer = createImpulseResponse(ctx, 2.4, 2.8);
@@ -476,7 +507,13 @@ class DawAudioEngine {
       }
       if(live.playlistClips.some(c=>c.type==='audio'&&['stretch','slice'].includes(audioMode(c,live.globalStretch)))) await prepareClipTimeStretch(ctx);
       if(session!==this.playbackSession||!useDawStore.getState().isPlaying)return;
-      this.transport.start(getTempoMap(live,live.transportMode==='pat'),ctx.currentTime+.045,this.mapFloor);
+      try{
+        await prepareSuite(ctx,dawRouting(live.mixerChannels,live))
+        if(session!==this.playbackSession||!useDawStore.getState().isPlaying)return
+        const score=getTempoMap(live,live.transportMode==='pat'),at=ctx.currentTime+.045
+        this.mountSuite(ctx,live,at,score.ticksToSeconds(this.mapFloor))
+        this.transport.start(score,at,this.mapFloor)
+      }catch(e){if(session===this.playbackSession){this.stop();useDawStore.setState({samplePlaybackWarning:String(e)})}return}
       this.schedulerTick();
       this.schedulerTimer = window.setInterval(() => this.schedulerTick(), 23);
     })();
@@ -498,6 +535,13 @@ class DawAudioEngine {
 
   public stop(rewind=false): void {
     ++this.playbackSession;
+    if(this.suite){
+      this.suite.close()
+      this.suite=undefined
+      for(const strip of this.channels.values()){strip.input.disconnect();strip.input.connect(strip.eqLow)}
+      this.masterGain?.disconnect()
+      if(this.masterLimiter)this.masterGain?.connect(this.masterLimiter)
+    }
     this.transport.stop();
     this.queuedNotes.forEach(entry=>entry.node.disconnect());
     this.queuedNotes.clear();
@@ -1050,20 +1094,23 @@ class DawAudioEngine {
       offline.decodedAssets.set(clip.audioAssetId, buffer);
       end = Math.max(end, tempo.ticksToSeconds(barTick(clip.startBar)) + (audioMode(clip,state.globalStretch)==='none'?sourceSeconds(clip,state.bpm):0));
     }
-    const duration = end + 4; // Includes compressor release and normal reverb/delay tails.
+    const routing=dawRouting(state.mixerChannels,state),config=plan(routing,sampleRate)
+    const duration = end + Math.max(4,config.tail); // Includes compressor release and normal reverb/delay tails.
     if (!Number.isFinite(duration) || duration > 240) throw new Error('WAV export is limited to four minutes including effects.');
-    const ctx = new OfflineAudioContext(2, Math.ceil(duration * sampleRate), sampleRate);
+    const ctx = new OfflineAudioContext(2, Math.ceil(duration * sampleRate)+config.total, sampleRate);
+    await prepareSuite(ctx,routing)
     if(clips.some(c=>c.type==='audio'&&['stretch','slice'].includes(audioMode(c,state.globalStretch)))) {
       if(!await prepareClipTimeStretch(ctx))throw Error('WAV export cannot preserve pitch on this browser. Choose Resample explicitly.');
     }
     await offline.prepareEdits(clips);
     offline.buildGraph(ctx, state, false);
+    offline.mountSuite(ctx,state,0,0)
     const at=(tick:number)=>tempo.ticksToSeconds(tick);
     for (let i=0;i<steps;i++){
       const now=at(tickFromStep(i));
       offline.scheduleStep(i,now,at(tickFromStep(i+1))-now,state,false,false,tempo,at);
     }
-    return encodeStereoWav(await ctx.startRendering());
+    return encodeStereoWav(trimLatency(await ctx.startRendering(),config.total));
   }
 
   public async importRackSample(file: File): Promise<string> {
