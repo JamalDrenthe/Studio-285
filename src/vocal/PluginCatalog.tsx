@@ -1,68 +1,88 @@
-import { AudioLines, Droplets, SlidersVertical, X } from 'lucide-react';
+import { AudioLines, Droplets, Plug, SlidersVertical, X } from 'lucide-react';
 import type { RefObject } from 'react';
 import { Range } from './Controls';
-import { liveParams, type Live, type Param, type Preset } from './model';
+import { liveParams, trackGlueDefaults, type GlueLimiterParams, type Live, type Param, type Preset, type Track, type TrackPluginId, type TrackPluginSlot } from './model';
 
-const catalog = [
-  { id: 'master-glue-limiter', scope: 'master', title: 'Glue & Limiter', description: 'Compressie, piekbegrenzing en stereometer op de masteruitgang.', icon: SlidersVertical },
-  { id: 'vocal-de-esser', scope: 'track', title: 'De-esser', description: 'Verzacht scherpe s-klanken op het geselecteerde spoor.', icon: AudioLines, controls: ['deEss'] },
-  { id: 'room-and-delay', scope: 'track', title: 'Room & Delay', description: 'Stel de ruimte en echo van het geselecteerde spoor in.', icon: Droplets, controls: ['room', 'echo'] },
-] as const satisfies readonly ({ id: string; scope: 'master' | 'track'; title: string; description: string; icon: typeof X; controls?: readonly (keyof Live)[] })[];
-export type StudioPlugin = typeof catalog[number];
-export type TrackPlugin = Extract<StudioPlugin, {scope: 'track'}>;
+const catalog = {
+  'glue-limiter': {title:'Glue & Limiter', description:'Compressie en piekbegrenzing op dit spoor.', icon:SlidersVertical},
+  'vocal-de-esser': {title:'De-esser', description:'Verzacht scherpe s-klanken.', icon:AudioLines},
+  'room-and-delay': {title:'Room & Delay', description:'Stel ruimte en echo in.', icon:Droplets},
+} satisfies Record<TrackPluginId, {title:string;description:string;icon:typeof X}>;
+const order: TrackPluginId[] = ['glue-limiter','vocal-de-esser','room-and-delay'];
+export const pluginHeading = (id: TrackPluginId) => 'v-track-plugin-' + id;
 
-export function PluginCatalog({ panel, trackName, onPick, onDismiss }: {
+export function PluginCatalog({ panel, track, onPick, onDismiss }: {
   panel: RefObject<HTMLDialogElement | null>;
-  trackName: string;
-  onPick: (plugin: StudioPlugin) => void;
+  track: Track;
+  onPick: (id: TrackPluginId) => void;
   onDismiss: () => void;
 }) {
   return <dialog id="v-plugin-catalog" className="v-plugin-catalog" ref={panel} aria-labelledby="v-plugin-catalog-title" onClose={onDismiss}>
     <header className="v-rack-header">
-      <div><small>STUDIO 285</small><h3 id="v-plugin-catalog-title">Plug-ins</h3></div>
+      <div><small>STUDIO 285 · {track.name}</small><h3 id="v-plugin-catalog-title">Plug-ins</h3></div>
       <button type="button" aria-label="Plug-ins sluiten" onClick={() => panel.current?.close()}><X size={16} /></button>
     </header>
     <div className="v-plugin-items">
-      {catalog.map(plugin => <button key={plugin.id} type="button" className="v-plugin-choice"
-        aria-label={plugin.title} aria-describedby={'v-description-' + plugin.id}
-        onClick={() => onPick(plugin)}>
-        <span className="v-plugin-icon"><plugin.icon size={20} aria-hidden="true" /></span>
-        <span className="v-plugin-copy">
-          <span className="v-plugin-name">{plugin.title}</span>
-          <small id={'v-description-' + plugin.id}>{plugin.description}</small>
-        </span>
-        <span className="v-plugin-scope">{plugin.scope === 'master' ? 'MASTER' : trackName}</span>
-      </button>)}
+      {order.map(id => {
+        const {title,description,icon:Icon}=catalog[id];
+        const installed=track.plugins?.some(slot=>slot.id===id);
+        return <button key={id} type="button" className="v-plugin-choice"
+          aria-label={title} aria-describedby={'v-description-' + id} onClick={() => onPick(id)}>
+          <span className="v-plugin-icon"><Icon size={20} aria-hidden="true" /></span>
+          <span className="v-plugin-copy">
+            <span className="v-plugin-name">{title}</span>
+            <small id={'v-description-' + id}>{description}</small>
+          </span>
+          <span className="v-plugin-scope">{installed ? 'Geplaatst' : 'Toevoegen'}</span>
+        </button>;
+      })}
     </div>
-    <p className="v-plugin-note">Eigen Studio 285 effecten. Openen verandert je geluid niet.</p>
+    <p className="v-plugin-note">Voeg meerdere effecten toe aan hetzelfde spoor. De masteruitgang heeft zijn eigen Glue &amp; Limiter.</p>
   </dialog>;
 }
 
-export function TrackPluginPanel({ plugin, trackName, mix, apply, onClose, heading }: {
-  plugin: TrackPlugin;
-  trackName: string;
-  mix: Preset;
+const glueControls: [keyof GlueLimiterParams, Param][] = [
+  ['level', ['Niveau vóór compressor dB', trackGlueDefaults.level, -60, 10, .5]],
+  ['threshold', ['Drempel dB', trackGlueDefaults.threshold, -60, 0, .1]],
+  ['ratio', ['Compressieverhouding', trackGlueDefaults.ratio, 1, 20, .1]],
+  ['ceiling', ['Spoorlimiet dBFS', trackGlueDefaults.ceiling, -20, 0, .1]],
+];
+export function TrackPluginRack({ track, apply, updateSlot, onAdd, onClose }: {
+  track: Track;
   apply: (patch: Partial<Preset>) => void;
+  updateSlot: (slot: TrackPluginSlot) => void;
+  onAdd: () => void;
   onClose: () => void;
-  heading: RefObject<HTMLHeadingElement | null>;
 }) {
-  const hasSends = plugin.id === 'room-and-delay';
-  return <section id="v-track-plugin" className="v-track-plugin" aria-labelledby="v-track-plugin-title">
+  const mix=track.mix;
+  return <section id="v-track-rack" className="v-track-plugin" aria-labelledby="v-track-rack-title">
     <header className="v-rack-header">
-      <div><small>STUDIO 285 · {trackName}</small><h3 id="v-track-plugin-title" tabIndex={-1} ref={heading}>{plugin.title}</h3></div>
-      <button type="button" aria-label="Spoorplugin sluiten" onClick={onClose}><X size={15} /></button>
+      <div><small>STUDIO 285 · {track.name}</small><h3 id="v-track-rack-title">Spoorplugins</h3></div>
+      <button type="button" aria-label="Plug-ins toevoegen" onClick={onAdd}><Plug size={15} /> Toevoegen</button>
+      <button type="button" aria-label="Spoorplugins verbergen" onClick={onClose}><X size={15} /></button>
     </header>
     <div className="v-master-modules">
-      <section>
-        <h4>Effect op {trackName}</h4>
-        {mix.bypass && <p>Dit spoor staat op Dry. Kies B · Mix in Mixer om de effecten te horen.</p>}
-        {hasSends && <div className="v-plugin-controls">
-          <button type="button" aria-pressed={mix.sends} onClick={() => apply({ sends: !mix.sends })}>FX sends</button>
-          <button type="button" onClick={() => apply({ pre: !mix.pre })}>{mix.pre ? 'Pre' : 'Post'} fader</button>
-        </div>}
-        {plugin.controls.map(key => <Range key={key} param={liveParams[key] as Param} value={mix.live[key]}
-          set={value => apply({ live: { ...mix.live, [key]: value } })} />)}
-      </section>
+      {mix.bypass && <p>Dit spoor staat op Dry. Kies B · Mix in Mixer om de effecten te horen.</p>}
+      {track.plugins?.map(slot=>{
+        const title=catalog[slot.id].title, heading=pluginHeading(slot.id);
+        const liveControls: (keyof Live)[]=slot.id==='vocal-de-esser'?['deEss']:['room','echo'];
+        return <section key={slot.id} aria-labelledby={heading} className="v-track-plugin-slot">
+          <div className="v-row">
+            <h4 id={heading} tabIndex={-1} className="v-grow">{title}</h4>
+            <button type="button" aria-label={title + ' ingeschakeld'} aria-pressed={slot.enabled}
+              onClick={() => updateSlot({...slot, enabled:!slot.enabled})}>{slot.enabled ? 'Aan' : 'Uit'}</button>
+          </div>
+          {slot.id==='room-and-delay' && <div className="v-plugin-controls">
+            <button type="button" aria-pressed={mix.sends} onClick={() => apply({ sends: !mix.sends })}>FX sends</button>
+            <button type="button" onClick={() => apply({ pre: !mix.pre })}>{mix.pre ? 'Pre' : 'Post'} fader</button>
+          </div>}
+          {slot.id==='glue-limiter'
+            ? glueControls.map(([key,param])=><Range key={key} param={param} value={slot.params[key]}
+                set={value=>updateSlot({...slot,params:{...slot.params,[key]:value}})} />)
+            : liveControls.map(key=><Range key={key} param={liveParams[key]} value={mix.live[key]}
+                set={value=>apply({live:{...mix.live,[key]:value}})} />)}
+        </section>;
+      })}
     </div>
   </section>;
 }

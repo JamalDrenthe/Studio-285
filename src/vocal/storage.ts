@@ -1,7 +1,7 @@
 import { clampBpm, validateTempoAutomation, validateTempoSegments, validateTimeSignature } from '../tempo/tempoMap';
 import { validateMidiOverlays } from '../utils/midiRows';
 import { buffer, channelData, type Library } from './audio';
-import { validPreset, id, type Session, type Preset } from './model';
+import { validPreset, validTrackPlugins, id, type Session, type Preset } from './model';
 
 const open = new Promise<IDBDatabase>((resolve, reject) => {
   const r = indexedDB.open('Studio285-vocal', 1);
@@ -121,6 +121,7 @@ export function checkSession(p: Session) {
     p.tracks.some(
       (t) =>
         !validPreset(t.mix) ||
+        (t.plugins !== undefined && !validTrackPlugins(t.plugins)) ||
         !['Vocals', 'Music', 'Master'].includes(t.bus) ||
         typeof t.name !== 'string' ||
         !num(t.volume) ||

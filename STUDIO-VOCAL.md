@@ -57,4 +57,6 @@ Met **R** op het spoor kies je de bestemming van de eerstvolgende opname; dit op
 
 ### Studio 285 plug-ins
 
-Via **Studio menu → Plug-ins** kies je **Glue & Limiter** voor de master, of **De-esser** en **Room & Delay** voor het geselecteerde audiospoor. De spoorplugins delen parameters met **Mixer → Live FX**; er ontstaat geen tweede effectketen. Alleen instellingen aanpassen verandert het geluid. Deze bibliotheek is voor de eigen Studio 285 effecten, niet voor het importeren van VST-bestanden.
+Via **Studio menu → Plug-ins** voeg je **De-esser**, **Glue & Limiter** en **Room & Delay** toe aan het geselecteerde audiospoor. Je kunt alle drie tegelijk gebruiken; een tweede keuze vervangt de eerste niet. Een effect kan eenmaal per spoor geplaatst worden. **Aan** en **Uit** schakelen alleen die plugin; sluiten van het rack laat de effecten aan. De-esser en Room & Delay delen de instellingen met Live FX. Het project bewaart de plaatsing, aan/uitstand en instellingen. Vocal Studio gebruikt deze bij afspelen en WAV-export.
+
+De De-esser zit vóór de spoorcompressie, Glue & Limiter op het spoor na de bestaande compressor en vóór pan en fader, en Room & Delay werken als sends. De volgorde waarin je de kaarten toevoegt is niet de signaalvolgorde. **Master** bovenin opent nog steeds de aparte Glue & Limiter voor de volledige mix. De ingebouwde plugins zijn geen VST-bestanden.

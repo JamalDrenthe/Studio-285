@@ -4,7 +4,7 @@ import { DEFAULT_TIME_SIGNATURE, PPQN } from '../tempo/tempoMap';
 import { getTempoMap, metronomeBeatTicks } from '../tempo/projectTempo';
 import { fetchMidiWaves, midiSessionEnd, prepareMidiPlayback } from './midiPlayback';
 import { equalizer } from './equalizer';
-import { createMasterPlugin } from './masterPlugin';
+import { createGlueLimiter, createMasterPlugin } from './masterPlugin';
 import { gain, clamp, stages, type Clip, type Session, type Track } from './model';
 import { encodeStereoWav } from '../audio/wavExport';
 
@@ -92,7 +92,46 @@ function mixGraph(ctx: BaseAudioContext, p: Session, at: number, from: number) {
     lfo.connect(depth).connect(pan.pan);
     lfo.start(at);
     input.connect(clean).connect(eq.input);
-    eq.output.connect(comp).connect(pan).connect(gate);
+    const dry = ctx.createGain();
+    let trackGlue: ReturnType<typeof createGlueLimiter> | undefined;
+    let wet: GainNode | undefined;
+    let wasWet: boolean | undefined;
+    eq.output.connect(comp).connect(dry).connect(pan).connect(gate);
+    function glueSync(t: Track, on: boolean) {
+      const slot = t.plugins?.find(p => p.id === 'glue-limiter');
+      const enabled = !!(on && slot?.enabled);
+      if (enabled && !trackGlue) {
+        trackGlue = createGlueLimiter(ctx);
+        wet = ctx.createGain();
+        wet.gain.value = 0;
+        comp.connect(trackGlue.input);
+        trackGlue.output.connect(wet).connect(pan);
+      }
+      if (slot && trackGlue) trackGlue.sync(slot.params);
+      if (wasWet !== enabled) {
+        if (wasWet === undefined) {
+          dry.gain.value = enabled ? 0 : 1;
+          if (wet) wet.gain.value = enabled ? 1 : 0;
+        } else {
+          const now = ctx.currentTime;
+          dry.gain.cancelScheduledValues(now);
+          dry.gain.setTargetAtTime(enabled ? 0 : 1, now, .008);
+          if (wet) {
+            wet.gain.cancelScheduledValues(now);
+            wet.gain.setTargetAtTime(enabled ? 1 : 0, now, .008);
+          }
+        }
+        wasWet = enabled;
+      }
+    }
+    function closeTrackGlue() {
+      if (trackGlue) {
+        comp.disconnect(trackGlue.input);
+        trackGlue.close();
+        wet?.disconnect();
+      }
+      dry.disconnect();
+    }
     if (i === 0) gate.connect(key);
     else key.connect(duck, 0, 1);
     gate.connect(duck).connect(automation).connect(fader).connect(meter);
@@ -105,7 +144,9 @@ function mixGraph(ctx: BaseAudioContext, p: Session, at: number, from: number) {
         v = m.live,
         on = !m.bypass;
       clean.parameters.get('gate')!.value = on ? v.gate : 0;
-      clean.parameters.get('deEss')!.value = on ? v.deEss : 0;
+      const pluginOn = (id: 'vocal-de-esser' | 'room-and-delay') => t.plugins?.find(slot => slot.id === id)?.enabled ?? true;
+      clean.parameters.get('deEss')!.value = on && pluginOn('vocal-de-esser') ? v.deEss : 0;
+      glueSync(t, on);
       eq.sync(m);
       comp.parameters.get('threshold')!.value = v.threshold;
       comp.parameters.get('ratio')!.value = on && m.comp ? v.ratio : 1;
@@ -117,8 +158,8 @@ function mixGraph(ctx: BaseAudioContext, p: Session, at: number, from: number) {
       gate.gain.value = t.mute || (solo && !t.solo) ? 0 : 1;
       fader.gain.value = gain(t.volume);
       duck.parameters.get('amount')!.value = on ? v.duck : 0;
-      verb.gain.value = on && m.sends ? v.room / 100 : 0;
-      delay.gain.value = on && m.sends ? v.echo / 100 : 0;
+      verb.gain.value = on && m.sends && pluginOn('room-and-delay') ? v.room / 100 : 0;
+      delay.gain.value = on && m.sends && pluginOn('room-and-delay') ? v.echo / 100 : 0;
       if (routing !== t.bus) {
         meter.disconnect();
         meter.connect(buses[t.bus as keyof typeof buses]);
@@ -153,7 +194,7 @@ function mixGraph(ctx: BaseAudioContext, p: Session, at: number, from: number) {
       last = point;
     }
     if (last.time <= from) automation.gain.setValueAtTime(gain(last.db), at);
-    return { input, meter, sync, comp, lfo, clean, duck };
+    return { input, meter, sync, comp, lfo, clean, duck, closeTrackGlue };
   });
   const midiGains=(p.midiOverlays??[]).map(()=>{
     const node=ctx.createGain();node.connect(buses.Music);return node;
@@ -181,7 +222,7 @@ function mixGraph(ctx: BaseAudioContext, p: Session, at: number, from: number) {
       masterPlugin.close();
       midiGains.forEach(g=>g.disconnect());
       feedback.disconnect();
-      for (const s of strips) s.lfo.stop();
+      for (const s of strips) { s.lfo.stop(); s.closeTrackGlue(); }
       for (const node of strips.flatMap((s) => [s.comp, s.clean, s.duck])) {
         node.port.postMessage('dispose');
         node.disconnect();

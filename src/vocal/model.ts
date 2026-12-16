@@ -160,7 +160,30 @@ export function track(name: string, index: number, style = 'Clean Lead') {
     auto: style !== 'Flat',
   };
 }
-export type Track = ReturnType<typeof track>;
+export type GlueLimiterParams = { level: number; threshold: number; ratio: number; ceiling: number };
+export const trackGlueDefaults: GlueLimiterParams = { level: 0, threshold: -18, ratio: 1, ceiling: -1 };
+export type TrackPluginSlot =
+  | { id: 'vocal-de-esser' | 'room-and-delay'; enabled: boolean }
+  | { id: 'glue-limiter'; enabled: boolean; params: GlueLimiterParams };
+export type TrackPluginId = TrackPluginSlot['id'];
+export type Track = ReturnType<typeof track> & { plugins?: TrackPluginSlot[] };
+
+export function validTrackPlugins(slots: unknown): slots is TrackPluginSlot[] {
+  const num = (v: unknown, min: number, max: number) => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
+  if (!Array.isArray(slots) || slots.length > 3) return false;
+  const ids = new Set<string>();
+  for (const slot of slots) {
+    if (!slot || typeof slot !== 'object' || typeof slot.enabled !== 'boolean' ||
+        !['vocal-de-esser','room-and-delay','glue-limiter'].includes(slot.id) || ids.has(slot.id)) return false;
+    ids.add(slot.id);
+    if (slot.id === 'glue-limiter') {
+      const p = slot.params;
+      if (!p || !num(p.level,-60,10) || !num(p.threshold,-60,0) || !num(p.ratio,1,20) || !num(p.ceiling,-20,0)) return false;
+    }
+  }
+  return true;
+}
+
 export type Clip = {
   id: string;
   asset: string;
