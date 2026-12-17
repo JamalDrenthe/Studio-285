@@ -407,14 +407,13 @@ export function SessionTools({ launch,
             />
           </label>
           <button
-            disabled={span.length * passes > 585 || span.end > 1200}
+            disabled={span.length > 590 || span.end > 1200}
             onClick={() => record({ ...span, passes })}
           >
             Record {m.name} × {passes}
           </button>
           <small>
-            {(span.length * passes).toFixed(2)} s · Last complete take active. Select other takes below and use
-            Edit → Use this take.
+            {(span.length * passes).toFixed(2)} s · Open the take folder in the playlist to swipe words or compare passes.
           </small>
         </div>
         <TakeLanes p={p} audio={audio} selected={clip} choose={id=>{reset();choose(id)}} listen={listen} apply={commit}/>

@@ -1,7 +1,7 @@
 import {isDevice} from '../suite/spec'
 import { audioMode, barTick, clipRefBpm, getTempoMap, gridBar, lengthFromTick, offsetSeconds, sourceSeconds } from '../tempo/projectTempo';
 import { clampBpm } from '../tempo/tempoMap';
-import { clamp, track, type Session, type Track, type Clip } from './model';
+import { clamp, syncFolders, track, type Session, type Track, type Clip } from './model';
 import type { DawProjectSnapshot, PlaylistClip, PlaylistTrack, TrackCategory } from '../types/daw';
 import { createBlankArrangementSnapshot } from '../utils/projectStorage';
 
@@ -134,7 +134,7 @@ export function productionToVocal(p: DawProjectSnapshot, original: Session, name
       trim:c.audioTrimDb ?? originalClip?.trim ?? 0,fadeIn:c.audioFadeInSeconds ?? originalClip?.fadeIn ?? 0,
       fadeOut:c.audioFadeOutSeconds ?? originalClip?.fadeOut ?? 0,muted:!!c.muted };
   }
-  return {...original,name,suite:p.mixerChannels[0]?.jdSuite??original.suite,pitchKey:p.pitchKey??original.pitchKey,bpm:p.bpm,productionTempo:{tempoAutomation:p.tempoAutomation,tempoMap:score.toJSON(),
+  return syncFolders({...original,name,suite:p.mixerChannels[0]?.jdSuite??original.suite,pitchKey:p.pitchKey??original.pitchKey,bpm:p.bpm,productionTempo:{tempoAutomation:p.tempoAutomation,tempoMap:score.toJSON(),
     timeSignature:p.timeSignature,metronomeEnabled:p.metronomeEnabled},tracks:rows.length ? rows.map(t=>t.vocal) : [track('Lead Vocal',0)],
-    clips:clips.map(transferClip), master:{...original.master,level:clamp(p.masterVolumeDb,-60,10)}};
+    clips:clips.map(transferClip), master:{...original.master,level:clamp(p.masterVolumeDb,-60,10)}});
 }

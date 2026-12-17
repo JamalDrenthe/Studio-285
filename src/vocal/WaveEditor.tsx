@@ -62,7 +62,7 @@ export function WaveEditor({
   clip,
   source,
   audio,
-  onClose,onPitch,onSuite,
+  onClose,onPitch,onSuite,onCycle,
   apply,
 }: {
   p: Session;
@@ -71,6 +71,7 @@ export function WaveEditor({
   source: AudioBuffer;
   audio: VocalAudio;
   onSuite:(id:import('../suite/spec').DeviceId,span:Region)=>void;
+  onCycle:(span:Region)=>void;
   onPitch:(span:Region)=>void;
   onClose: () => void;
   apply: (span: Region, action: RegionAction, db: number) => void;
@@ -202,6 +203,7 @@ export function WaveEditor({
           Fit clip
         </button>
         {([['jd-key','Analyze Selection'],['jd-clean','Learn Noise'],['jd-echo','Echo Throw'],['jd-grid','Stop Before Drop']] as const).map(([id,title])=><button key={id} disabled={locked||!valid} onClick={()=>onSuite(id,span)}>{title}</button>)}
+        <button disabled={locked||!valid||span.end-span.start<.01} onClick={()=>onCycle(span)}>Cycle Selected Region</button>
         <button disabled={locked} onClick={()=>onPitch(span)}>Fix a Note</button>
         <button disabled={locked} onClick={()=>onPitch(span)}>Edit Pitch</button>
         <small>Source audio · drag to select</small>

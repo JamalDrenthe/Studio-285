@@ -4,7 +4,7 @@ import {deviceIds,type DeviceId} from '../suite/spec'
 import { canRouteStudioKey, editShortcut, readRecordCountIn, writeRecordCountIn } from '../utils/studioShortcuts';
 import { clampBpm, PPQN } from '../tempo/tempoMap';
 import { getTempoMap } from '../tempo/projectTempo';
-import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { Fragment, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { JdBrandMark } from '../components/shared/JdBrandMark';
 import {
   AudioWaveform,
@@ -55,6 +55,7 @@ import {
   type TrackPluginId,
   type ClassicSlot,
   validPreset,
+  syncFolders, type CycleRange, type TakeFolder, type Take,
   type Clip,
   type Session,
   type Track,
@@ -64,7 +65,7 @@ import {
 import { midiOverlayEnd, validateMidiOverlays } from '../utils/midiRows';
 import { VocalAudio, decodeVocalFile, end } from './audio';
 import {
-  pack,
+  packSession, assets, checkSession,
   unpack,
   backup,
   saveMidiBackup,
@@ -82,7 +83,13 @@ import { StudioAccountCenter } from '../components/shared/StudioAccountCenter';
 import { PrivateSamplePacks } from '../components/shared/PrivateSamplePacks';
 import { dawAudioEngine } from '../audio/DawAudioEngine';
 import { Recording, LegacyPanel, LivePanel, Meter, Range, time, tint, Wave } from './Controls';
-import {loopTakes,type Loop} from './sections'
+import type { Loop } from './sections'
+import {cycleDefaults,cycleGrid,validCycle} from './cycle'
+import {CycleButtons,CycleRail,CycleOptions,CycleRecording,type RecStatus} from './CycleBar'
+import {startCycleRun} from './CycleRecorder'
+import {isFolder,replaceFolder} from './takes'
+import {FolderBadge,FolderLanes,stopAudition} from './FolderLanes'
+import {activate,projectComp,source as takeSource} from './compAudio'
 import {SessionTools} from './SessionTools'
 import {FxPanel} from './pitch/FxPanel';
 import { Panel as PitchPanel } from './pitch/Panel';
@@ -95,6 +102,7 @@ import { canLoadPrivateStarter, getPrivateStarter } from './privateStarter';
 import { readMidiRecovery, recoverMidiMetadata } from './privateMidiRecovery';
 import { useDawStore } from '../store/useDawStore';
 import './vocal.css';
+import './cycle.css';
 
 function download(blob: Blob, name: string, extension = '.wav') {
   const url = URL.createObjectURL(blob),
@@ -149,7 +157,12 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
     return () => document.removeEventListener('pointerdown', dismiss);
   }, [studioMenu]);
   const [toolsOpen,tools]=useState(false)
-  const loopRecord=useRef<Loop|undefined>(undefined)
+  const cycleRun=useRef<ReturnType<typeof startCycleRun>|null>(null)
+  const stopping=useRef(false)
+  const [recStatus,showRec]=useState<RecStatus>()
+  const [selectedRegion,setRegion]=useState<Region>()
+  const [fullFolder,fullscreen]=useState('')
+  const [takePitch,pitchTake]=useState<{folder:TakeFolder;take:Take;source:AudioBuffer}>()
   const [fxPanel,openFx]=useState(false)
   const [pitchPanel,openPitch]=useState<{span?:Region;tune:boolean}>()
   const [suitePanel,suite]=useState<SuiteRequest>()
@@ -165,7 +178,11 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
     [writing, setWriting] = useState('');
   const waiting=useRef<AbortController|null>(null);
   const startedByShortcut=useRef(false);
-  const leadIn=(value:boolean)=>{setCount(value);writeRecordCountIn(value);};
+  function setCountBars(n:0|1|2) {
+    setCount(n>0);writeRecordCountIn(n>0);
+    if(p.cycle||n===2)setCycle({...range,countIn:n,preRoll:n>0&&range.preRoll});
+  }
+  const leadIn=(value:boolean)=>setCountBars(value?1:0);
   const [ownerUid, setOwnerUid] = useState('');
   const [user, account] = useState(''),
     [cloud, docs] = useState<VocalDocument[]>([]),
@@ -218,11 +235,45 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
     locked = mode === 'busy' || mode === 'record';
   const timelineTempo=getTempoMap({...p.productionTempo,bpm:p.bpm});
   const midiScale=(p.midiGridBpm??p.bpm)*PPQN/60;
-  const seconds = 240 / p.bpm,
-    bars = Math.ceil(Math.max(32, end(p) + seconds, cursor + seconds) / seconds);
-  const width = bars * seconds * zoom;
+  const range=p.cycle??cycleDefaults(p,cursor,count);
+  const gridMap=cycleGrid(p), seconds=gridMap.seconds(gridMap.bar);
+  const duration=Math.max(32,end(p)+seconds,cursor+seconds,(p.cycle?.end??0)+seconds,...(p.takeFolders??[]).map(f=>f.end));
+  const bars=Math.ceil(gridMap.ticks(duration)/gridMap.bar);
+  const width=gridMap.seconds(bars*gridMap.bar)*zoom;
+  const activeFolder=p.takeFolders?.find(f=>f.clipId===c?.id);
+  const gridStep=Math.max(1,Math.ceil(bars/1200));
+  const barWidths=Array.from({length:Math.ceil(bars/gridStep)},(_,i)=>(
+    gridMap.seconds(Math.min((i+1)*gridStep,bars)*gridMap.bar)-gridMap.seconds(i*gridStep*gridMap.bar))*zoom);
+  function setCycle(value:CycleRange){
+    if(!validCycle(value))return message('Choose a cycle from 10 ms to 9:50 within the 20 minute timeline.');
+    change({...p,cycle:value});
+    if(value.enabled)seek(value.start);
+  }
+  function toggleCycle(){
+    setCycle({...range,enabled:!range.enabled});
+  }
+  function toggleClick(){
+    change({...p,productionTempo:{...p.productionTempo,metronomeEnabled:!p.productionTempo?.metronomeEnabled}});
+  }
+  function focusCycle(r:CycleRange,trackId:string){
+    const scroller=lane.current;
+    if(!scroller)return;
+    const gutter=scroller.querySelector('.v-audio-header')?.clientWidth??200;
+    const available=Math.max(64,scroller.clientWidth-gutter-24);
+    const scale=clamp(available/(r.end-r.start),.1,600);
+    setZoom(scale);
+    requestAnimationFrame(()=>{
+      scroller.scrollLeft=Math.max(0,r.start*scale-12);
+      const row=Array.from(scroller.querySelectorAll<HTMLElement>('.v-track')).find(el=>el.dataset.track===trackId);
+      if(row)scroller.scrollTop=Math.max(0,row.offsetTop-64);
+    });
+  }
   const error = (e: unknown) => message(e instanceof Error ? e.message : String(e));
   function change(next: Session, group = false) {
+    next=syncFolders(next);
+    if(next.takeFolders?.some(f=>f.end>1200.0001)){
+      message('Keep the full take folder within the 20 minute timeline.');return;
+    }
     if (!group || performance.now() - last.current > 450)
       history.current = [...history.current.slice(-69), current.current];
     last.current = group ? performance.now() : 0;
@@ -230,10 +281,43 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
     current.current = next;
     set(next);
   }
+  function toggleFolder(f:TakeFolder){
+    if(locked)return;
+    const updated={...f,expanded:!f.expanded};
+    select(f.track);pick(f.clipId);
+    change(replaceFolder(p,updated));
+  }
+  const coldComps=useRef(new Set<string>());
+  function saveFolder(next:Session,f:TakeFolder){
+    if(current.current!==p||cycleRun.current)throw Error('The session changed during the edit. Try again.');
+    checkSession(next);
+    const old=p.clips.find(c=>c.id===f.clipId)?.asset;
+    if(old&&!next.clips.some(c=>c.asset===old)&&!unpersisted.current.has(old)){
+      // Undo stores recipes, not a decoded waveform for every swipe.
+      coldComps.current.add(old);
+      audio.assets.delete(old);
+    }
+    change(next);select(f.track);pick(f.clipId);
+  }
+  function more(f:TakeFolder){
+    setArmedId(f.track);select(f.track);pick(f.clipId);
+    void play(true,f.start,p,false,{start:f.start,length:f.end-f.start,passes:range.passes},p.tracks.find(x=>x.id===f.track));
+  }
   function undo(redo = false) {
     const [a, b] = redo ? [future, history] : [history, future];
-    const next = a.current.pop();
+    const next = a.current.at(-1);
     if (next) {
+      const keys=next.clips.map(c=>c.asset).filter(k=>coldComps.current.has(k)&&!audio.assets.has(k));
+      if(keys.length){
+        void Promise.all(keys.map(async k=>[k,await takeSource(audio.assets,k)] as const)).then(entries=>{
+          if(current.current!==p||a.current.at(-1)!==next)return;
+          for(const [k,b] of entries)audio.assets.set(k,b);
+          undo(redo);
+        }).catch(error);
+        return;
+      }
+      stopAudition(audio);
+      a.current.pop();
       b.current.push(p);
       if (!next.clips.some((x) => x.track === t.id && x.id === cid)) {
         const track = next.tracks.find((a) => a.id === t.id) ?? next.tracks[0];
@@ -254,8 +338,16 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
     change({ ...p, tracks: p.tracks.map((a) => (a === target ? { ...a, ...partial } : a)) }, group);
   }
   const mix = (patch: Partial<Preset>) => update({ mix: { ...m, ...patch } }, t, !!patch.live);
-  const edit = (patch: Partial<Clip>, group = true) =>
+  const edit = (patch: Partial<Clip>, group = true) => {
+    if(activeFolder&&(patch.length!==undefined||patch.offset!==undefined)){
+      if(isFolder(activeFolder))return message('Flatten the comp first to trim individual regions.');
+      // A single, trimmed take becomes an ordinary clip.
+      change({...p,takeFolders:p.takeFolders?.filter(f=>f!==activeFolder),clips:p.clips.map(x=>x===c?{...x,...patch}:x)},group);
+      return;
+    }
+    if(activeFolder&&patch.muted===false){change(activate(p,activeFolder));return}
     change({ ...p, clips: p.clips.map((a) => (a === c ? { ...a, ...patch } : a)) }, group);
+  };
   function choose(a: Track) {
     select(a.id);
     pick(
@@ -268,7 +360,7 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
   const unpersisted = useRef(new Set<string>());
   async function save(next: Session, retryAudio = true) {
     for (const asset of unpersisted.current) {
-      if (!next.clips.some((clip) => clip.asset === asset)) continue;
+      if (!assets(next).includes(asset)) continue;
       const source = audio.assets.get(asset);
       if (retryAudio && source) {
         try {
@@ -290,7 +382,9 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
     setArmedId('');
     setHiddenRackFor('');
     unpersisted.current.clear();
+    coldComps.current.clear();
     audio.assets = lib;
+    setRegion(undefined);fullscreen('');pitchTake(undefined);stopAudition(audio);
     audio.cache.clear();
     history.current = [];
     future.current = [];
@@ -416,7 +510,7 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
     return ()=>{active=false;};
   }, [ready,mode,p.id,p.name,p.midiOverlays,ownerUid]);
   useEffect(() => {
-    if (!ready || p === untouchedStarter.current) return;
+    if (!ready || p === untouchedStarter.current || cycleRun.current) return;
     setWriting('Saving…');
     void save(p, false)
       .then(() => {
@@ -427,28 +521,41 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
         setWriting('Save failed');
         error(e);
       });
-  }, [p, ready]);
+  }, [p, ready, !!recStatus]);
   useEffect(() => {
     audio.sync(p);
   }, [p]);
+  const projection = (p.takeFolders??[]).map(f=>{
+    const clip=p.clips.find(c=>c.id===f.clipId);
+    return [clip?.asset,clip?.muted].join('/');
+  }).join('|');
+  useEffect(()=>{
+    if(mode!=='play')return;
+    if(p.cycle?.enabled)void audio.refreshCycle(p,p.cycle).catch(error);
+    else {
+      const point=audio.position();
+      void audio.stop().then(()=>play(false,point,p)).catch(error);
+    }
+  },[projection]);
   useEffect(() => {
     if (!running) return;
     const timer = setInterval(() => {
       const now = audio.position();
       if (
         (mode === 'play' && now >= audio.until) ||
-        (mode === 'record' && (now - audio.from >= (loopRecord.current?loopRecord.current.length*loopRecord.current.passes:589) || audio.mic?.mediaStream.active === false))
+        (mode === 'record' && (now - audio.from >= 589 && !cycleRun.current || audio.mic?.mediaStream.active === false))
       ) {
         void stop(true);
         return;
       }
       seek(Math.max(0, now));
+      if (cycleRun.current||p.cycle?.enabled) return;
       if (lane.current && now * zoom > lane.current.scrollLeft + lane.current.clientWidth - 220)
         lane.current.scrollLeft = Math.max(0, now * zoom - 80);
     }, 35);
     return () => clearInterval(timer);
   }, [running, mode, zoom]);
-  async function add(b: AudioBuffer, label: string, target: Track, start: number, recorded = false,loop?:Loop) {
+  async function add(b: AudioBuffer, label: string, target: Track, start: number, recorded = false) {
     if (b.duration > 590 || b.numberOfChannels > 2 || b.duration < 0.01)
       throw Error('Use mono or stereo audio between 10 ms and 9:50');
     const old = relink.current;
@@ -485,8 +592,7 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
       muted: false,
     };
     const clips = recorded ? punch(current.current.clips, clip) : current.current.clips;
-    const takes=loop?loopTakes(current.current.clips,clip,loop,b.sampleRate):undefined
-    const next = { ...current.current, clips: takes?.clips??[...clips, clip] };
+    const next = { ...current.current, clips: [...clips, clip] };
     if (!storageError)
       try {
         await save(next, false);
@@ -494,7 +600,7 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
         storageError = ' · Session save failed — download original now';
       }
     change(next);
-    pick(takes?.chosen.id??clip.id);
+    pick(clip.id);
     select(target.id);
     seek(start);
     message(
@@ -584,10 +690,32 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
       setMode('idle');
     };
   }, [checking]);
-  async function play(record = false, point = cursor, next = p, waitForInput=false,loop?:Loop) {
+  async function play(record = false, point = cursor, next = p, waitForInput=false,loop?:Loop,recordOn?:Track) {
     if (mode === 'busy' || monitorBusy) return;
-    const target = record ? recordTarget : null;
-    loopRecord.current=loop;
+    stopAudition(audio);
+    const target = record ? recordOn??recordTarget : null;
+    if(loop){
+      const chosen={...range,start:loop.start,end:loop.start+loop.length,passes:loop.passes,enabled:true,musical:!recordOn};
+      if(!validCycle(chosen))return message('Choose a shorter cycle within the timeline.');
+      next={...next,cycle:chosen};
+      change(next);
+    }
+    const cycle=next.cycle?.enabled?next.cycle:undefined;
+    if(cycle){
+      point=cycle.start;
+      seek(point);
+      if(target){
+        focusCycle(cycle,target.id);
+        const capture=startCycleRun({audio,range:cycle,target,shiftMs:offset,current:()=>current.current,
+          show:showRec,unpersisted:unpersisted.current,stop:()=>void stop(),
+          publish:(session,clipId,first)=>{
+            if(first)change(session);
+            else {current.current=session;set(session)}
+            select(target.id);pick(clipId);
+          }});
+        cycleRun.current=capture;
+      }
+    }
     const monitorTake = target !== null && monitorId === target.id;
     if (target) {
       audio.stopMonitoring();
@@ -597,14 +725,15 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
     }
     setMode('busy');
     message(record ? 'Opening input…' : 'Preparing audio…');
-    const controller=waitForInput?new AbortController():null;
+    const controller=waitForInput&&!cycle?new AbortController():null;
     waiting.current=controller;
     try {
-      const from = !record && point >= end(next) && end(next) > 0 ? 0 : point;
+      const from = !cycle && !record && point >= end(next) && end(next) > 0 ? 0 : point;
       await audio.play(
         next,
         from,
-        target ? { loop, track: target, monitor: monitorTake, device: input, leadIn: count&&!controller ? (p.productionTempo?.timeSignature?.numerator??4)*(4/(p.productionTempo?.timeSignature?.denominator??4))*60/p.bpm : 0, awaitInput:controller?.signal } : undefined,
+        target ? {track:target,monitor:monitorTake,device:input,leadIn:!cycle&&range.countIn&&!controller?seconds*range.countIn:0,countBars:range.countIn,awaitInput:controller?.signal} : undefined,
+        cycle?(cycleRun.current??{range:cycle,shiftMs:0}):undefined,
       );
       enumerate();
       setMode(record ? 'record' : 'play');
@@ -614,24 +743,38 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
       setMonitorId('');
       recordingTarget.current = null;
       setMode('idle');
+      cycleRun.current=null;showRec(undefined);
       if(controller?.signal.aborted)message('Recording arm cancelled');else error(e);
     } finally { if(waiting.current===controller)waiting.current=null; }
   }
   async function stop(rewind = false) {
+    if(stopping.current)return;
+    stopping.current=true;
+    const capture=cycleRun.current;
     setMode('busy');
     try {
       const target = recordingTarget.current;
       recordingTarget.current = null;
       const b = await audio.stop();
       setMonitorId('');
-      if (b && target) {
+      if(capture){
+        const info=await capture.drain();
+        const latest=current.current;
+        const f=latest.takeFolders?.find(f=>f.id===capture.folderId);
+        if(f&&f.takes.length>1){
+          const expanded=replaceFolder(latest,{...f,expanded:true});
+          current.current=expanded;set(expanded);
+        }
+        seek(capture.range.start);
+        message(info.error??(info.completed+' complete'+(f?.takes.at(-1)?.partial?' · Partial recovered':'')+' · '+(info.saved===info.completed?'Saved locally':'Saving…')));
+      } else if (b && target) {
         relink.current = '';
         await add(
           b,
           target.name + ' · ' + String(current.current.clips.filter((x) => x.track === target.id).length + 1).padStart(2, '0'),
           target,
           Math.max(0, audio.from - offset / 1000),
-          true,loopRecord.current,
+          true,
         );
       } else {
         message('Ready');
@@ -643,6 +786,7 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
     } catch (e) {
       error(e);
     } finally {
+      stopping.current=false;cycleRun.current=null;showRec(undefined);
       setMode('idle');
     }
   }
@@ -662,11 +806,13 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
     }
   }
   function split() {
+    if(activeFolder&&isFolder(activeFolder))return message('Use Comp actions → Flatten before splitting a folder.');
     if (!c || cursor <= c.start + 0.01 || cursor >= c.start + c.length - 0.01) return;
     const n = cursor - c.start,
       right = { ...c, id: id(), start: cursor, offset: c.offset + n, length: c.length - n, fadeIn: 0.002 };
     change({
       ...p,
+      takeFolders:p.takeFolders?.filter(f=>f!==activeFolder),
       clips: [...p.clips.map((x) => (x === c ? { ...x, length: n, fadeOut: 0.002 } : x)), right],
     });
     pick(right.id);
@@ -716,7 +862,7 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
   },[initialCommand,ready,mode]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if(!canRouteStudioKey(e)||document.querySelector('dialog[open]'))return;
+      if(!canRouteStudioKey(e)||document.querySelector('dialog[open]')||takePitch)return;
       const primary=e.ctrlKey||e.metaKey;
       const code=e.code;
       if(waiting.current&&(e.key==='Escape'||(!e.altKey&&code==='KeyR'&&!primary)||(primary&&['KeyI','KeyH'].includes(code)))){
@@ -732,8 +878,8 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
         if(!e.shiftKey&&code==='KeyS')return shortcut(write);
         if(!e.shiftKey&&code==='KeyO'&&!running)return shortcut(showFiles);
         if(!e.shiftKey&&code==='KeyH')return shortcut(()=>{if(running)void stop(true);else { setMonitorId(''); void audio.stop(); }});
-        if(!e.shiftKey&&code==='KeyP'&&!running)return shortcut(()=>leadIn(!count));
-        if(!e.shiftKey&&code==='KeyM')return shortcut(()=>{
+        if(!e.shiftKey&&code==='KeyP'&&!running)return shortcut(()=>leadIn(!range.countIn));
+        if(!e.shiftKey&&code==='KeyM'&&!(running&&range.enabled))return shortcut(()=>{
           const tempo={...p.productionTempo,metronomeEnabled:!p.productionTempo?.metronomeEnabled};
           change({...p,productionTempo:tempo});
         });
@@ -755,6 +901,7 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
       if(code==='Space')return shortcut(()=>running?void stop(true):void play());
       if(code==='KeyR')return shortcut(()=>running?void stop():void play(true));
       if(running)return;
+      if(code==='KeyC')return shortcut(toggleCycle);
       if(e.key==='Delete')remove();
       else if(code==='KeyS')split();
       else if(code==='Home')seek(0);
@@ -809,7 +956,7 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
     next=current.current;
     await save(next);
     // Leave the unrelated Production arrangement untouched when opening the untouched factory starter.
-    if ((next.clips.length || next.midiOverlays?.length) && next !== untouchedStarter.current && next.name !== 'Low Light 92') {
+    if ((next.clips.length || next.midiOverlays?.length) && next !== untouchedStarter.current && (next.name !== 'Low Light 92'||next.takeFolders?.length)) {
       if (next.clips.some(c=>!audio.assets.has(c.asset))) throw Error('Relink missing audio before opening Production.');
       const { openLinkedProduction } = await import('./linkedProduction');
       openLinkedProduction(next, audio.assets);
@@ -819,8 +966,14 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
   function updateBpm(value: string | number) {
     const next = current.current;
     if(next.suite?.lockedBpm){message('Unlock BPM in JD Key & BPM first.');return next.bpm}
+    if(running&&range.enabled)return next.bpm;
     const bpm = clampBpm(value) ?? next.bpm;
-    if (bpm !== next.bpm) change({ ...next, midiGridBpm: next.midiOverlays?.length ? next.midiGridBpm ?? next.bpm : undefined, bpm });
+    if (bpm !== next.bpm) {
+      const cy=next.cycle, newMap=cycleGrid({...next,bpm});
+      const moved=cy?.musical?{...cy,start:newMap.seconds(gridMap.ticks(cy.start)),end:newMap.seconds(gridMap.ticks(cy.end))}:cy;
+      if(moved&&!validCycle(moved))return next.bpm;
+      change({ ...next,cycle:moved, midiGridBpm: next.midiOverlays?.length ? next.midiGridBpm ?? next.bpm : undefined, bpm });
+    }
     return bpm;
   }
   function openPluginCatalog(opener: HTMLElement | null) {
@@ -899,7 +1052,7 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
             }}>
               <Plug size={18} /> Plug-ins
             </button>
-            <button type="button" aria-pressed={count} disabled={running} onClick={() => leadIn(!count)}>
+            <button type="button" aria-pressed={!!range.countIn} disabled={running} onClick={() => leadIn(!range.countIn)}>
               <Timer size={18} /> Count-in
             </button>
             <div className="v-device">
@@ -1006,15 +1159,16 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
             <Circle size={16} fill="currentColor" />
           </button>
         </div>
+        <CycleButtons p={p} r={range} toggle={toggleCycle} count={setCountBars} locked={locked||running} click={toggleClick}/>
         <div className="v-time">
           {time(cursor)}
           {mode === 'record' && audio.position() < audio.from && <small>COUNT IN</small>}
         </div>
         <div className="v-bpm" role="group" aria-label="Tempo">
           <div className="v-tempo-stepper">
-            <button type="button" aria-label="Decrease BPM" disabled={mode === 'busy'} onClick={() => updateBpm(current.current.bpm - 1)}><Minus size={17} /></button>
+            <button type="button" aria-label="Decrease BPM" disabled={mode === 'busy'||running&&range.enabled} onClick={() => updateBpm(current.current.bpm - 1)}><Minus size={17} /></button>
             <input
-              disabled={mode==='busy'}
+              disabled={mode==='busy'||running&&range.enabled}
               type="number"
               aria-label="BPM"
               key={p.bpm}
@@ -1028,7 +1182,7 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
                 e.target.value = String(updateBpm(e.target.value));
               }}
             />
-            <button type="button" aria-label="Increase BPM" disabled={mode === 'busy'} onClick={() => updateBpm(current.current.bpm + 1)}><Plus size={17} /></button>
+            <button type="button" aria-label="Increase BPM" disabled={mode === 'busy'||running&&range.enabled} onClick={() => updateBpm(current.current.bpm + 1)}><Plus size={17} /></button>
           </div>
           <span>BPM</span>
         </div>
@@ -1040,6 +1194,11 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
           <button type="button" ref={masterToggle} aria-expanded={masterVisible} aria-controls="v-master-panel" onClick={() => setMasterVisible(visible => !visible)}><SlidersVertical size={17} /> Master</button>
         </div>
       </div>
+      {recStatus&&cycleRun.current?<CycleRecording status={recStatus} track={recordingTarget.current?.name??recordTarget.name}
+        monitor={monitorId===recordingTarget.current?.id} mic={!!audio.mic?.mediaStream.active}
+        progress={audio.position()-range.start} duration={range.end-range.start}
+        finish={()=>cycleRun.current?.finish()} keep={()=>cycleRun.current?.keep()}/>:
+        range.enabled&&<CycleOptions p={p} r={range} set={setCycle} locked={running||locked} count={setCountBars} cursor={cursor} clip={c} region={selectedRegion}/>}
       {midiSwitch && <div className="v-midi-switch">
         <span role="status">{midiSwitch === 'pending' ? 'Looking for MIDI in your private backup…' : 'MIDI is not available yet. Your WAV clips are ready.'}</span>
         <div>
@@ -1096,6 +1255,8 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
           </div>
           <div className="v-lanes" ref={lane}>
             <div style={{ width: `calc(${width}px + var(--v-track-header))`, minHeight: '100%', position: 'relative' }}>
+              <CycleRail p={p} r={range} set={setCycle} locked={running||locked} zoom={zoom}/>
+              {range.enabled&&<div className="cy-band" style={{left:'calc(var(--v-track-header) + '+range.start*zoom+'px)',width:(range.end-range.start)*zoom}}/>}
               <div className="v-ruler">
                 <button
                   disabled={running || locked || p.tracks.length >= 48}
@@ -1113,15 +1274,16 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
                     if (!running) seek(locate(e.clientX - e.currentTarget.getBoundingClientRect().left));
                   }}
                 >
-                  {Array.from({ length: bars }, (_, i) => (
-                    <span key={i} style={{ width: seconds * zoom }}>
-                      {i % Math.ceil(36 / (seconds * zoom)) === 0 ? i + 1 : ''}
+                  {barWidths.map((w,i) => (
+                    <span key={i} style={{ width:w }}>
+                      {i % Math.max(1,Math.ceil(36 / w)) === 0 ? i*gridStep + 1 : ''}
                     </span>
                   ))}
                 </div>
               </div>
               {p.tracks.map((a, i) => (
-                <div className={'v-track ' + (a === t ? 'focus' : '')} style={tint(a.color)} key={a.id}>
+                <Fragment key={a.id}>
+                <div data-track={a.id} className={'v-track ' + (a === t ? 'focus' : '')} style={tint(a.color)}>
                   <div
                     className="v-label v-audio-header"
                     role="group"
@@ -1165,7 +1327,8 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
                   <div
                     className="v-lane"
                     style={{
-                      backgroundSize: seconds * zoom + 'px 100%, ' + (seconds * zoom) / 4 + 'px 100%',
+                      backgroundSize: seconds * zoom + 'px 100%, ' + (seconds * zoom) / (p.productionTempo?.timeSignature?.numerator??4) + 'px 100%',
+                      ...(p.productionTempo?.tempoMap?.length&&p.productionTempo.tempoMap.length>1?{backgroundImage:'none'}:{}),
                     }}
                     onDragOver={(e) => e.preventDefault()}
                     onDrop={(e) => {
@@ -1200,6 +1363,9 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
                       }
                     }}
                   >
+                    {p.productionTempo?.tempoMap&&p.productionTempo.tempoMap.length>1&&<div className="cy-grid">
+                      {barWidths.map((width,i)=><i key={i} style={{width,backgroundSize:(100/(p.productionTempo?.timeSignature?.numerator??4))+'% 100%'}}/>)}
+                    </div>}
                     {!p.clips.some((b) => b.track === a.id) && i === 0 && mode !== 'record' && (
                       <button
                         className="v-empty"
@@ -1215,6 +1381,7 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
                       .filter((b) => b.track === a.id)
                       .map((b) => {
                         const asset = audio.assets.get(b.asset);
+                        const folder=p.takeFolders?.find(f=>f.clipId===b.id&&isFolder(f));
                         return (
                           <div
                             key={b.id}
@@ -1243,11 +1410,12 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
                               }
                             }}
                             onDoubleClick={() => {
+                              if(folder)return toggleFolder(folder);
                               panel('Clip');
                               if (asset && !running && !locked) showEditor(true);
                             }}
                           >
-                            <b>{asset ? b.name : 'Missing · ' + b.name}</b>
+                            {folder?<FolderBadge f={folder} disabled={locked} toggle={()=>toggleFolder(folder)}/>:<b>{asset ? b.name : 'Missing · ' + b.name}</b>}
                             {asset && <Wave b={asset} c={b} w={b.length * zoom} color={a.color} />}
                           </div>
                         );
@@ -1262,6 +1430,18 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
                     )}
                   </div>
                 </div>
+                {p.takeFolders?.filter(f=>f.track===a.id&&f.expanded).map(f=><FolderLanes key={f.id}
+                  p={p} f={f} zoom={zoom} zoomTo={setZoom} audio={audio} locked={locked} playing={running}
+                  full={fullFolder===f.id} fullscreen={fullscreen} record={()=>more(f)}
+                  cycle={()=>setCycle({...range,start:f.start,end:f.end,enabled:true,musical:false})}
+                  transport={()=>{
+                    if(running)return void stop();
+                    const cycle={...range,start:f.start,end:f.end,enabled:true,musical:false};
+                    setCycle(cycle);void play(false,f.start,{...p,cycle});
+                  }}
+                  save={next=>saveFolder(next,f)} undo={undo} error={error} download={download}
+                  pitch={(take,source)=>{audio.assets.set(take.asset,source);pitchTake({folder:f,take,source})}}/>)}
+                </Fragment>
               ))}
               {p.midiOverlays?.map((o,i)=>(
                 <div className="v-track v-midi-row" style={tint('#60d7cd')} data-vocal-midi={o.name} key={i}>
@@ -1402,6 +1582,9 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
                   </select>
                   {c && (
                     <>
+                      {activeFolder&&<button disabled={locked} onClick={()=>toggleFolder(activeFolder)}>
+                        {activeFolder.expanded?'Collapse':'Open'} Take Folder · {activeFolder.takes.length}
+                      </button>}
                       <input
                         aria-label="Clip name"
                         value={c.name}
@@ -1593,6 +1776,16 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
       record={loop=>{tools(false);void play(true,loop.start,p,false,loop)}}/>}
       {suitePanel&&<SuiteEditor request={suitePanel} p={p} t={t} c={c} audio={audio} seek={seek} close={()=>suite(undefined)} apply={next=>{if(monitorId){audio.stopMonitoring();setMonitorId('')}change(next);suite(undefined);setHiddenRackFor('');message(monitorId?'Monitoring stopped · restart Monitor to hear changes':'JD Suite · applied · Ctrl Z to undo')}}/>}
       {fxPanel&&c&&src&&<FxPanel p={p} c={c} source={src} audio={audio} close={()=>openFx(false)} apply={next=>{change(next);openFx(false);message('JD Real-TimeFX · Ctrl Z to undo')}}/>}
+      {takePitch&&<PitchPanel p={{...p,clips:p.clips.map(x=>x.id===takePitch.folder.clipId?takePitch.take:x)}}
+       c={takePitch.take} source={takePitch.source} audio={audio} tune={false} close={()=>pitchTake(undefined)}
+       apply={result=>{
+         const {folder,take}=takePitch;
+         const adjusted=result.clips.find(x=>x.id===take.id);
+         if(!adjusted)return message('Apply pitch to the selected take.');
+         const next={...folder,takes:folder.takes.map(t=>t.id===take.id?{...t,pitch:adjusted.pitch}:t)};
+         pitchTake(undefined);
+         void projectComp({...p,pitchKey:result.pitchKey},next,audio.assets).then(s=>saveFolder(s,next)).catch(error);
+       }}/>}
       {pitchPanel&&c&&src&&<PitchPanel {...pitchPanel} p={p} c={c} source={src} audio={audio} close={()=>openPitch(undefined)} apply={next=>{change(next);openPitch(undefined);message('Vocal edit applied · Ctrl Z to undo')}}/>}
       {editing && c && src && (
         <WaveEditor
@@ -1602,11 +1795,16 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
           audio={audio}
           source={src}
           onSuite={(id,span)=>{showEditor(false);suite({id,span})}}
+          onCycle={span=>{const region={start:c.start+span.start,end:c.start+span.end};setRegion(region);setCycle({...range,...region,enabled:true,musical:false});showEditor(false)}}
           onPitch={span=>{showEditor(false);openPitch({span,tune:false})}}
           onClose={() => showEditor(false)}
           apply={(span, action, gain) => {
             const { clips, part } = editRegion(p, c, span, action, gain);
-            change({ ...p, clips });
+            if(activeFolder){
+              const outputs=clips.filter(x=>x.asset===c.asset&&!p.clips.some(old=>old.id===x.id)).map(x=>x.id);
+              if(!clips.some(x=>x.id===c.id))clips.push({...c,muted:true});
+              change(replaceFolder({...p,clips},{...activeFolder,outputs:[...activeFolder.outputs??[],...outputs]}));
+            }else change({ ...p, clips });
             pick(part.id);
             seek(part.start);
             panel('Clip');
@@ -1672,9 +1870,9 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
           <div className="v-row">
             <button
               disabled={locked}
-              onClick={() => {
+              onClick={async () => {
                 try {
-                  download(pack(p, audio.assets), p.name, '.s285');
+                  download(await packSession(p, audio.assets), p.name, '.s285');
                 } catch (e) {
                   error(e);
                 }

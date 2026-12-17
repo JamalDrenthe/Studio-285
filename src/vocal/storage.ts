@@ -1,3 +1,5 @@
+import { validCycle, cycleFrames } from './cycle';
+import { renderComp, type Recipe } from './takes';
 import {validFx} from './pitch/fx';
 import { validPitch,validKey } from './pitch/model';
 import {validSuite} from '../suite/spec'
@@ -34,19 +36,35 @@ export async function save(p: Session) {
 }
 export const storeAudio = (asset: string, b: AudioBuffer) =>
   request('audio', (s) => s.put({ channels: channelData(b), rate: b.sampleRate }, asset), true);
-export const assets = (p: Session) => Array.from(new Set(p.clips.map((c) => c.asset)));
+export const assets = (p: Session) => Array.from(new Set([
+  ...p.clips.map(c=>c.asset), ...p.takeFolders?.flatMap(f=>f.takes.map(t=>t.asset))??[]
+]));
+export const storeRecipe=(key:string,recipe:Recipe)=>request('audio',s=>s.put({recipe},key),true);
+// Commit audio and its session reference together so a reload can never see half a pass.
+export async function savePass(p:Session,asset:string,b:AudioBuffer){
+ const db=await open;
+ await new Promise<void>((resolve,reject)=>{
+   const tx=db.transaction(['audio','sessions'],'readwrite');
+   tx.oncomplete=()=>resolve();
+   tx.onabort=()=>reject(tx.error??Error('Local storage full'));
+   tx.objectStore('audio').put({channels:channelData(b),rate:b.sampleRate},asset);
+   tx.objectStore('sessions').put(p,p.id);
+ });
+ localStorage.setItem('vocal.last',p.id);
+}
 export async function readVocalAudio(key: string) {
   if (key.startsWith('rack:playlist:')) {
     const { readRackSample } = await import('../audio/localRackSamples');
     const blob = await readRackSample(key.slice(5));
     return blob ? new OfflineAudioContext(1, 1, 48000).decodeAudioData(await blob.arrayBuffer()) : null;
   }
-  const src = await request<{ channels: Float32Array[]; rate: number } | undefined>('audio', (s) => s.get(key));
+  const src = await request<{ channels: Float32Array[]; rate: number; recipe?:Recipe } | undefined>('audio', (s) => s.get(key));
+  if(src?.recipe)return renderComp(src.recipe,readVocalAudio);
   return src ? buffer(src.channels, src.rate) : null;
 }
 export async function restore(p: Session) {
   const lib: Library = new Map();
-  for (const key of assets(p)) {
+  for (const key of new Set(p.clips.map(c=>c.asset))) {
     const wave = await readVocalAudio(key);
     if (wave) lib.set(key, wave);
   }
@@ -81,8 +99,11 @@ export async function backup(p: Session, lib: Library, user: string) {
   const { uploadRecording } = await import('../firebase/studioRecordings');
   const { saveVocalDocument } = await import('../firebase/studioCloud');
   const files: { asset: string; parts: string[] }[] = [];
-  for (const asset of assets(p)) {
-    const b = lib.get(asset);
+  const ids=assets(p);
+  if(JSON.stringify({p,files:ids.map(asset=>({asset,parts:['0'.repeat(60)]}))}).length>180000)
+    throw Error('Session exceeds cloud metadata limit. Download the .s285 backup instead.');
+  for (const asset of ids) {
+    const b = lib.get(asset)??await readVocalAudio(asset);
     if (!b) throw Error('Relink audio first');
     const parts: string[] = [];
     for (let i = 0; i < b.length; i += 1800000)
@@ -110,7 +131,7 @@ export async function saveMidiBackup(p: Session, user: string) {
 export function checkSession(p: Session) {
   const num = (v: number, lo = -100, hi = 100) => Number.isFinite(v) && v >= lo && v <= hi;
   if (
-    !p || (p.suite!==undefined&&!validSuite(p.suite)) || (p.sections!==undefined&&(!Array.isArray(p.sections)||p.sections.length>256||p.sections.some(m=>!m||typeof m.id!=='string'||typeof m.name!=='string'||m.name.length>100||!Number.isInteger(m.bar)||!num(m.bar,1,1000)||!Number.isInteger(m.bars)||!num(m.bars,1,256)))) || (p.pitchKey!==undefined&&!validKey(p.pitchKey)) ||
+    !p || (p.cycle!==undefined&&!validCycle(p.cycle)) || (p.suite!==undefined&&!validSuite(p.suite)) || (p.sections!==undefined&&(!Array.isArray(p.sections)||p.sections.length>256||p.sections.some(m=>!m||typeof m.id!=='string'||typeof m.name!=='string'||m.name.length>100||!Number.isInteger(m.bar)||!num(m.bar,1,1000)||!Number.isInteger(m.bars)||!num(m.bars,1,256)))) || (p.pitchKey!==undefined&&!validKey(p.pitchKey)) ||
     typeof p.name !== 'string' ||
     (p.midiOverlays!==undefined && !validateMidiOverlays(p.midiOverlays)) ||
     typeof p.bpm!=='number' || clampBpm(p.bpm)!==p.bpm ||
@@ -149,7 +170,7 @@ export function checkSession(p: Session) {
         !p.tracks.some((t) => t.id === c.track) ||
         !num(c.start, 0, 1200) ||
         !num(c.offset, 0, 600) ||
-        !num(c.length, 0.001, 600) ||
+        !num(c.length, 1/48000, 600) ||
         !num(c.trim, -60, 24) ||
         !num(c.fadeIn, 0, 600) ||
         !num(c.fadeOut, 0, 600) ||
@@ -169,6 +190,42 @@ export function checkSession(p: Session) {
     !num(p.master.ceiling, -20, 0)
   )
     throw Error('Invalid vocal session');
+  if (p.takeFolders!==undefined) {
+    const validFade=(f:import('./model').Crossfade)=>f&&num(f.ms,0,250)&&['Linear','Equal power','Custom'].includes(f.curve)&&num(f.shape,.1,10)&&typeof f.zero==='boolean';
+    const folders=p.takeFolders;
+    if(!Array.isArray(folders)||new Set(folders.map(f=>f.id)).size!==folders.length||
+       new Set(folders.map(f=>f.clipId)).size!==folders.length)throw Error('Invalid take folders');
+    for(const f of folders){
+      const clip=p.clips.find(c=>c.id===f.clipId);
+      if(!clip||clip.track!==f.track||typeof f.id!=='string'||typeof f.name!=='string'||!num(f.start,0,1200)||
+         !num(f.end,f.start+.001,1200.0001)||f.end-f.start>590.0001||![44100,48000].includes(f.rate)||!validFade(f.fade)||
+         !Number.isSafeInteger(f.nextTake)||!Array.isArray(f.takes)||!f.takes.length||!Array.isArray(f.comps)||
+         !f.comps.some(c=>c.id===f.activeComp)||new Set(f.comps.map(c=>c.id)).size!==f.comps.length||
+         (f.outputs!==undefined&&(!Array.isArray(f.outputs)||f.outputs.some(x=>typeof x!=='string'))))
+        throw Error('Invalid take folder');
+      const takes=new Map(f.takes.map(t=>[t.id,t]));
+      if(takes.size!==f.takes.length)throw Error('Duplicate take');
+      for(const t of f.takes){
+        const m=t.recording;
+        if(!m||typeof t.id!=='string'||typeof t.asset!=='string'||typeof t.name!=='string'||t.track!==f.track||
+          !Number.isSafeInteger(t.number)||t.number<1||t.number>=f.nextTake||!num(t.offset,0,600)||!Number.isSafeInteger(m.frames)||
+          m.frames<1||m.frames>cycleFrames(f,f.rate)||(!t.partial&&m.frames!==cycleFrames(f,f.rate))||
+          m.rate!==f.rate||!Number.isFinite(t.length)||Math.abs(t.length-m.frames/f.rate)>1e-7||
+          !Array.isArray(t.markers)||t.markers.some(k=>!Number.isFinite(k.at)||!num(k.frame,0,m.frames))||
+          (t.pitch!==undefined&&!validPitch(t.pitch)))throw Error('Invalid take metadata');
+      }
+      for(const comp of f.comps){
+        if(typeof comp.id!=='string'||typeof comp.name!=='string'||!Array.isArray(comp.segments)||!comp.segments.length)throw Error('Invalid comp');
+        let edge=0;
+        for(const s of comp.segments){
+          const take=takes.get(s.takeId);
+          if(!take||s.start!==edge||!Number.isSafeInteger(s.end)||s.end<=edge||s.end>take.recording.frames||
+             (s.transition!==undefined&&!validFade(s.transition)))throw Error('Invalid comp segment');
+          edge=s.end;
+        }
+      }
+    }
+  }
 }
 // Decode the exact float WAV written by floatWav without OS codec or device dependencies.
 async function decodeBackupChunk(blob: Blob, ctx: BaseAudioContext) {
@@ -244,10 +301,20 @@ function relinkRestoredSources(p:Session,restored:Map<string,string>):Session{
   for(const slot of [...next.tracks.flatMap(t=>t.plugins??[]),...next.suite?.master??[]]){
     if('profile' in slot&&slot.profile)slot.profile.source=restored.get(slot.profile.source)??slot.profile.source
   }
+  for(const f of next.takeFolders??[])for(const t of f.takes)t.asset=restored.get(t.asset)!;
   return { ...next, id: id(), clips: next.clips.map((c) => ({ ...c, asset: restored.get(c.asset)! })) };
 }
 
 // Portable session: signature, manifest byte length, UTF-8 manifest and de-duplicated planar float audio.
+export async function packSession(p:Session,lib:Library){
+  const all=new Map(lib);
+  for(const key of assets(p))if(!all.has(key)){
+    const source=await readVocalAudio(key);
+    if(!source)throw Error('Missing take audio · restore before packing');
+    all.set(key,source);
+  }
+  return pack(p,all);
+}
 export function pack(p: Session, lib: Library) {
   checkSession(p);
   const audio: Blob[] = [];
@@ -287,6 +354,7 @@ export async function unpack(file: File) {
       !Number.isInteger(frames) ||
       frames < 1 ||
       frames > 600 * rate ||
+      p.takeFolders?.some(f=>f.takes.some(t=>t.asset===asset&&(rate!==f.rate||Math.round(t.offset*rate)+t.recording.frames>frames))) ||
       p.clips.some((c) => c.asset === asset && (c.offset + c.length) * (c.vocalFx?.tempo??1) * rate > frames + 1)
     )
       throw Error('Invalid audio reference');
