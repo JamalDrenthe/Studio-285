@@ -209,7 +209,28 @@ export type Clip = {
   muted: boolean;
   productionTiming?:{mode:StretchMode; sourceBpm:number;lengthBars:number;reset?:{lengthBars:number;mode:StretchMode;sourceBpm?:number}};
 };
+export type CycleRange = {
+  start:number; end:number; enabled:boolean; snap:'Bar'|'Half bar'|'Beat'|'1/8'|'1/16'|'Free';
+  passes:number; countIn:0|1|2; preRoll:boolean; musical?:boolean
+};
+export type FavoriteMarker = { at:number; frame:number; takeNumber:number };
+export type RecordingMetadata = { rate:number; frames:number; recordedAt:number; shiftMs:number; runId:string };
+export type Take = Clip & {
+  number:number; favorite:boolean; markers:FavoriteMarker[]; partial:boolean; recording:RecordingMetadata
+};
+export type Crossfade = { ms:number; curve:'Linear'|'Equal power'|'Custom'; shape:number; zero:boolean };
+// Segment coordinates are half-open frame intervals relative to the folder.
+export type CompSegment = { start:number; end:number; takeId:string; transition?:Crossfade };
+export type Comp = { id:string; name:string; segments:CompSegment[] };
+export type TakeFolder = {
+  id:string; clipId:string; track:string; name:string; start:number; end:number; rate:number;
+  nextTake:number; takes:Take[]; comps:Comp[]; activeComp:string; previousComp?:string;
+  fade:Crossfade; expanded:boolean; height?:number; waveZoom?:number; favoritesOnly?:boolean;
+  outputs?:string[];
+};
 export type Session = {
+  cycle?:CycleRange;
+  takeFolders?:TakeFolder[];
   suite?:Suite;
   sections?:import('./sections').Section[];
   pitchKey?: import('./pitch/model').Key;
@@ -327,4 +348,18 @@ export function balance(p: Session, get: (c: Clip) => Float32Array) {
     return { ...t, volume, mix: { ...t.mix, live } };
   });
   return { ...p, clips, tracks };
+}
+
+// A folder follows its stable clip ID through timeline moves, track changes and Production round trips.
+export function syncFolders(p:Session):Session{
+ if(!p.takeFolders?.length)return p;
+ const clips=new Map(p.clips.map(c=>[c.id,c]));
+ const takeFolders=p.takeFolders.flatMap(f=>{
+   const clip=clips.get(f.clipId);
+   if(!clip)return [];
+   if(f.track===clip.track&&f.start===clip.start)return [f];
+   return [{...f,track:clip.track,start:clip.start,end:clip.start+(f.end-f.start),
+     takes:f.takes.map(t=>({...t,track:clip.track,start:clip.start}))}];
+ });
+ return {...p,takeFolders};
 }

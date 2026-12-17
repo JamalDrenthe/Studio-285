@@ -5,13 +5,22 @@ class Capture extends AudioWorkletProcessor {
     this.buffer = new Float32Array(4096);
     this.n = 0;
     this.start = Infinity;
+    this.size = Infinity;
+    this.limit = Infinity;
+    this.pass = 0;
+    this.written = 0;
     this.port.onmessage = ({ data }) => {
-      if (data === 'stop') {
-        this.flush();
-        this.start = Infinity;
-        this.done = true;
-        this.port.postMessage('done');
-      } else this.start = data;
+      if (this.done) return;
+      if (data === 'stop') return this.end();
+      if (typeof data === 'number') { this.start = data; return; }
+      if (data.type === 'finish') {
+        this.limit = data.enabled ? Math.min(this.pass + 1, this.fixed) : this.fixed;
+        return;
+      }
+      this.start = data.start;
+      this.cue = data.cue;
+      this.size = data.frames;
+      this.limit = this.fixed = data.passes || Infinity;
     };
   }
   flush() {
@@ -20,16 +29,35 @@ class Capture extends AudioWorkletProcessor {
     this.port.postMessage(samples, [samples.buffer]);
     this.n = 0;
   }
-  process([input], [output]) {
+  end() {
+    this.flush();
+    this.done = true;
+    this.port.postMessage('done');
+  }
+  process([input, backing], [output]) {
     if (this.done) return false;
-    const x = input[0];
     const frames = output[0].length;
-    if (currentFrame + frames <= this.start || this.start === Infinity) return true;
-    for (let i = Math.max(0, this.start - currentFrame); i < frames; i++) {
-      this.buffer[this.n++] = x?.[i] ?? 0;
-      if (this.n === 4096) this.flush();
+    // The cue input is never mixed into the dry capture. Gate it on the exact
+    // audible boundary even when recording compensation shifts the input.
+    if (backing && this.cue !== undefined) {
+      const count = Math.min(frames, this.cue + this.limit * this.size - currentFrame);
+      for (let c = 0; c < output.length; c++) {
+        const channel = backing[c] || backing[0];
+        if (channel) for (let i = 0; i < count; i++) output[c][i] = channel[i];
+      }
     }
-    return true;
+    const x = input[0];
+    for (let i = Math.max(0, this.start - currentFrame); i < frames && this.pass < this.limit; i++) {
+      this.buffer[this.n++] = x?.[i] ?? 0;
+      if (this.n === this.buffer.length) this.flush();
+      if (++this.written === this.size) {
+        this.flush();
+        this.port.postMessage({ type: 'pass', number: ++this.pass });
+        this.written = 0;
+      }
+    }
+    if (this.pass === this.limit && currentFrame + frames >= this.cue + this.limit * this.size) this.end();
+    return !this.done;
   }
 }
 class Duck extends AudioWorkletProcessor {

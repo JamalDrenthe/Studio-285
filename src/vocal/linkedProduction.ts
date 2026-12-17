@@ -56,7 +56,7 @@ export function openLinkedProduction(p: Session, assets?: ReadonlyMap<string, Au
 export async function syncActiveProductionToVocal(createLink = false) {
   const s = useDawStore.getState();
   const record = s.savedProjects.find(p=>p.id===s.activeProjectId);
-  if (!record || record.snapshot.lowLightSource || record.name === 'Low Light 92') return false;
+  if (!record || record.snapshot.lowLightSource || (record.name === 'Low Light 92'&&!record.snapshot.vocalSessionId)) return false;
   const key = record.snapshot.vocalSessionId;
   if (!key && (!createLink || !s.playlistClips.some(c=>c.type==='audio' && c.audioAssetId?.startsWith('playlist:')))) return false;
   const original = key ? await readVocalSession(key) : session();
