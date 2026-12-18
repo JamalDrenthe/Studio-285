@@ -4,7 +4,6 @@ import { JdBrandMark } from './JdBrandMark';
 import {
   Activity,
   ArrowLeft,
-  AudioWaveform,
   Clock,
   Cpu,
   FolderOpen,
@@ -19,7 +18,6 @@ import {
   Repeat,
   Sliders,
   Square,
-  Waypoints,
 } from 'lucide-react';
 import { StudioRecordings } from './StudioRecordings';
 import { StudioAccountCenter } from './StudioAccountCenter';
@@ -136,7 +134,7 @@ export const TopTransportBar: React.FC<{vocal:()=>void}> = ({vocal}) => {
   }> = [
     {
       id: 'aiStem',
-      label: 'AI Stem',
+      label: 'Suno Samples',
       icon: <Cpu className="w-4 h-4 text-cyan-300" />,
       onClick: () => setActiveModal('aiStem'),
     },
@@ -155,18 +153,6 @@ export const TopTransportBar: React.FC<{vocal:()=>void}> = ({vocal}) => {
       icon: <Magnet className="w-4 h-4 text-amber-300" />,
       active: quantumQuantizeActive,
       onClick: () => toggleQuantumQuantize(),
-    },
-    {
-      id: 'neuralSynth',
-      label: 'Neural Synth',
-      icon: <AudioWaveform className="w-4 h-4 text-cyan-300" />,
-      onClick: () => setActiveModal('neuralSynth'),
-    },
-    {
-      id: 'morph',
-      label: 'Morph',
-      icon: <Waypoints className="w-4 h-4 text-pink-300" />,
-      onClick: () => setActiveModal('morph'),
     },
     {
       id: 'timeWarp',
@@ -207,7 +193,7 @@ export const TopTransportBar: React.FC<{vocal:()=>void}> = ({vocal}) => {
               <div id="production-more-tools" hidden={!moreOpen} className="production-more">
                 <StudioAccountCenter />
                 <StudioRecordings menuItem />
-                {([['copilot', 'AI Copilot'], ['mcpInspector', 'Connections']] as const).map(([id, label]) =>
+                {([['copilot', 'Co-Pilot chat'], ['mcpInspector', 'Connections']] as const).map(([id, label]) =>
                   <button type="button" key={id} onClick={() => {setMoreOpen(false); setActiveModal(id);}}>{label}</button>)}
               </div>
             </div>

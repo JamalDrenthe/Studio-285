@@ -341,7 +341,60 @@ class DawAudioEngine {
     };
   }
 
+  private mixAudition?:{base:DawState['mixerChannels'];channels:DawState['mixerChannels']};
+  public auditionMixer(channels?:DawState['mixerChannels']) {
+    const state=useDawStore.getState();
+    this.mixAudition=channels?{base:state.mixerChannels,channels}:undefined;
+    this.syncMixerState(state);
+  }
+  public async prepareMixSources(state:DawState,signal:AbortSignal) {
+    // Preload the same local/private sources playback uses, without starting transport.
+    const audible=state.playlistClips.filter(c=>c.type==='audio'&&c.audioAssetId&&this.playlistClipAudible(state,c));
+    const seen=new Set<string>();
+    for(const clip of audible){
+      const id=clip.audioAssetId!;
+      if(signal.aborted||seen.size>=24)return;
+      if(seen.has(id)||this.decodedAssets.has(id)||this.rackDecoded.has(id))continue;
+      seen.add(id);
+      if(id===STARTER_ASSET_ID)await this.loadAudioAsset(id,STARTER_AUDIO_URL);
+      else await this.prepareRackSample(id);
+    }
+  }
+  public measureMix(state:DawState) {
+    const groups=new Map<number,{squares:number; count:number; peak:number; roles:Set<string>}>();
+    const anySolo=state.mixerChannels.some(c=>c.solo);
+    for(const clip of state.playlistClips) {
+      if(clip.type!=='audio'||!clip.audioAssetId||!this.playlistClipAudible(state,clip))continue;
+      const track=state.playlistTracks.find(t=>t.id===clip.trackId);
+      const mix=state.mixerChannels.find(c=>c.id===track?.mixerInsert);
+      if(!track||!mix||mix.muted||mix.jdBypass||!mix.routedToMaster||anySolo&&!mix.solo)continue;
+      const buffer=clip.pitch||clip.vocalFx?this.editedSources.get(clip.id):
+        this.decodedAssets.get(clip.audioAssetId)??this.rackDecoded.get(clip.audioAssetId);
+      if(!buffer)continue;
+      const from=Math.min(buffer.length,Math.max(0,Math.floor(offsetSeconds(clip,state.bpm)*buffer.sampleRate)));
+      const to=Math.min(buffer.length,from+Math.ceil(sourceSeconds(clip,state.bpm)*buffer.sampleRate));
+      if(to<=from)continue;
+      const m=groups.get(mix.id)??{squares:0,count:0,peak:0,roles:new Set<string>()};
+      const stride=Math.max(1,Math.floor((to-from)/12000)), gain=Math.pow(10,(clip.audioTrimDb??0)/20);
+      for(let channel=0;channel<Math.min(buffer.numberOfChannels,2);channel++){
+        const samples=buffer.getChannelData(channel);
+        for(let i=from;i<to;i+=stride){
+          const sample=Math.abs(samples[i])*gain;
+          m.squares+=sample*sample;m.count++;m.peak=Math.max(m.peak,sample);
+        }
+      }
+      m.roles.add(track.category==='auto'?'mixed':track.category);
+      groups.set(mix.id,m);
+    }
+    const db=(x:number)=>Math.round(Math.max(-100,Math.min(24,20*Math.log10(x)))*10)/10;
+    return Array.from(groups,([id,m])=>({
+      id,role:m.roles.size===1?[...m.roles][0]:'mixed',rms:db(Math.sqrt(m.squares/m.count)),
+      peak:db(m.peak),fader:state.mixerChannels.find(c=>c.id===id)!.volumeDb,
+    })).filter(m=>m.peak>-85);
+  }
   public syncMixerState(state = useDawStore.getState(), immediate = false): void {
+    if(this.mixAudition?.base!==state.mixerChannels)this.mixAudition=undefined;
+    if(this.mixAudition)state={...state,mixerChannels:this.mixAudition.channels};
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
     const apply = (param: AudioParam, value: number, time: number, smoothing: number) => {

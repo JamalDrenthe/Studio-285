@@ -1,0 +1,41 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import { applyMixPlan,mixInput,mixPlan } from './aiMixPlan';
+import type {MixerChannel} from '../types/daw';
+const edit={id:3,level:2,low:-2,mid:0,high:0,threshold:-20,ratio:2,reverb:.08,delay:.1};
+const inputs={goal:'Lead vocal',channels:[{id:3,role:'vocal',rms:-24,peak:-10,fader:-3}]};
+test('only local numeric measurements and known track categories are accepted',()=>{
+  assert.deepEqual(mixInput(inputs),inputs);
+  assert.equal(mixInput({...inputs,audio:'raw'}),null);
+  assert.equal(mixInput({goal:'',channels:[{...inputs.channels[0],name:'private file'}]}),null);
+  assert.equal(mixInput({goal:'',channels:[...inputs.channels,...inputs.channels]}),null);
+});
+test('unknown, extreme, incomplete and duplicate mix instructions fail closed',()=>{
+  const example={summary:'Stem vooraan',edits:[edit]};
+  assert.deepEqual(mixPlan(example,[3]),example);
+  assert.equal(mixPlan(example,[1]),null);
+  assert.equal(mixPlan({...example,edits:[edit,edit]},[1,3]),null);
+  assert.equal(mixPlan({...example,edits:[{...edit,level:100}]},[3]),null);
+  assert.equal(mixPlan({...example,edits:[{...edit,ratio:null}]},[3]),null);
+  assert.equal(mixPlan({...example,edits:[{...edit,low:NaN}]},[3]),null);
+});
+test('edits target real faders and processors without mutating snapshot or replacing existing slots',()=>{
+  const channel={id:3,volumeDb:-3,pan:-.1,muted:false,solo:false,routedToMaster:true,reverbWet:0,delayWet:0,
+    compressor:{threshold:-18,ratio:1,attack:.01,release:.1},
+    fxSlots:Array.from({length:8},(_,slotIndex)=>({id:String(slotIndex),name:'FX',slotIndex,enabled:slotIndex===2})),
+    eqBands:[{freq:100,gain:0},{freq:900,gain:2},{freq:6000,gain:1}],jdRack:[{id:'unchanged'}],
+  } as unknown as MixerChannel;
+  const other={...channel,id:4,muted:true};
+  const before=[channel,other];
+  const after=applyMixPlan(before,{summary:'Mix',edits:[edit,{...edit,id:4}]});
+  assert.equal(after[0].volumeDb,-1);
+  assert.equal(after[0].eqBands[0].gain,-2);
+  assert.equal(after[0].compressor.ratio,2);
+  assert.equal(after[0].reverbWet,.08);
+  assert.equal(after[0].delayWet,.1);
+  assert.deepEqual(after[0].fxSlots.map(x=>x.enabled),[true,true,true,false,true,false,true,false]);
+  assert.strictEqual(after[0].jdRack,channel.jdRack);
+  assert.strictEqual(after[1],other);
+  assert.equal(before[0].volumeDb,-3);
+  assert.equal(before[0].eqBands[0].gain,0);
+});

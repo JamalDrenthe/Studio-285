@@ -31,14 +31,14 @@ test('one compact Production toolbar keeps primary controls accessible on deskto
     assert.equal(await account.count(), 0);
     await more.click();
     await account.waitFor();
-    await header.getByRole('button', { name: 'AI Copilot', exact: true }).waitFor();
+    await header.getByRole('button', { name: 'Co-Pilot chat', exact: true }).waitFor();
     await account.press('Escape');
     assert.equal(await more.getAttribute('aria-expanded'), 'false');
     assert.equal(await more.evaluate(el => document.activeElement === el), true);
 
     for (const width of [1440, 900, 768, 390, 320]) {
       await page.setViewportSize({ width, height: 844 });
-      for (const name of ['Vocal Studio','Play arrangement','Stop playback','Open vocal recorder','Metronome','Studio menu','AI Stem','Spatial 3D','Quantize','Neural Synth','Morph','Time Warp']) {
+      for (const name of ['Vocal Studio','Play arrangement','Stop playback','Open vocal recorder','Metronome','Studio menu','Suno Samples','Spatial 3D','Quantize','Time Warp']) {
         const rect = await header.getByRole('button', { name, exact: true }).boundingBox();
         assert.ok(rect && rect.x >= 0 && rect.x + rect.width <= width + 1, name + ' at ' + width);
       }

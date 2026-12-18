@@ -1,5 +1,6 @@
 import { useCallback } from 'react';
 import { ProductionShortcuts } from './components/shared/ProductionShortcuts';
+import { MixCopilot } from './components/ai/MixCopilot';
 import { AiCommandModal } from './components/ai/AiCommandModal';
 import { ChannelRackView } from './components/channelRack/ChannelRackView';
 import { MixerView } from './components/mixer/MixerView';
@@ -36,6 +37,7 @@ export default function Production({ vocal }: { vocal: (command?:'record'|'input
       </main>
       <BottomStatusBar />
       <AiCommandModal />
+      <MixCopilot vocal={showVocal} />
       <ProjectManagerModal />
     </div>
   );

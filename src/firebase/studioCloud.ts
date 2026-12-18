@@ -165,3 +165,9 @@ export async function privateMidiCatalog() {
       typeof bytes==='number'&&Number.isSafeInteger(bytes) ? [{id,path,bytes}] : [];
   });
 }
+
+export async function studioMixToken() {
+  await auth.authStateReady();
+  if (!auth.currentUser) throw Error('Log in om AI Mix te gebruiken.');
+  return studioAudioToken(auth.currentUser.uid);
+}

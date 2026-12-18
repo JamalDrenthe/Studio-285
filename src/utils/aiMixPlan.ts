@@ -1,0 +1,54 @@
+import type { MixerChannel } from '../types/daw';
+export type MixInput = {id:number;role:string;rms:number;peak:number;fader:number};
+export type MixEdit = {id:number;level:number;low:number;mid:number;high:number;threshold:number;ratio:number;reverb:number;delay:number};
+export type MixPlan = {edits:MixEdit[];summary:string};
+const fields = {level:[-5,3],low:[-4,2],mid:[-4,2],high:[-4,2],threshold:[-30,-6],ratio:[1,4],reverb:[0,.18],delay:[0,.12]} as const;
+const span = (x:unknown,a:number,b:number):x is number => typeof x==='number' && Number.isFinite(x) && x>=a && x<=b;
+export function mixInput(body:unknown): {goal:string;channels:MixInput[]}|null {
+  const x = body as {goal?:unknown;channels?:unknown}|null;
+  if (!x || Object.keys(x).sort().join()!=='channels,goal' || typeof x.goal!=='string' || x.goal.length>240 ||
+      !Array.isArray(x.channels) || x.channels.length<1 || x.channels.length>20) return null;
+  const ids = new Set<number>();
+  for (const c of x.channels) {
+    if (!c || Object.keys(c).sort().join()!=='fader,id,peak,rms,role' || !Number.isInteger(c.id) || !span(c.id,1,20) ||
+      ids.has(c.id) || typeof c.role!=='string' || !/^(vocal|bass|drums|perc|synth|lead|guitar|fx|ai|mixed)$/.test(c.role) ||
+      !span(c.rms,-100,24) || !span(c.peak,c.rms,24) || !span(c.fader,-60,18)) return null;
+    ids.add(c.id);
+  }
+  return {goal:x.goal,channels:x.channels};
+}
+export function mixPlan(value:unknown, ids:readonly number[]):MixPlan|null {
+  const x=value as MixPlan|null;
+  if (!x || typeof x.summary!=='string'||!x.summary.trim()||x.summary.length>350 ||
+    !Array.isArray(x.edits)||x.edits.length<1||x.edits.length>ids.length) return null;
+  const seen=new Set<number>();
+  const edits:MixEdit[]=[];
+  for(const e of x.edits) {
+    if(!e||!ids.includes(e.id)||seen.has(e.id))return null;
+    const clean:Record<string,number>={id:e.id};
+    for(const k of Object.keys(fields) as (keyof typeof fields)[]) {
+      const [a,b]=fields[k];if(!span(e[k],a,b))return null;clean[k]=e[k];
+    }
+    edits.push(clean as MixEdit);seen.add(e.id);
+  }
+  return {summary:x.summary,edits};
+}
+export function applyMixPlan(before:MixerChannel[],plan:MixPlan):MixerChannel[] {
+  return before.map(ch=>{
+    const e=plan.edits.find(x=>x.id===ch.id);
+    if(!e||ch.muted||ch.jdBypass)return ch;
+    const enable=[e.low!==0||e.mid!==0||e.high!==0,e.ratio>1];
+    return {...ch,volumeDb:Math.max(-40,Math.min(10,ch.volumeDb+e.level)),
+      eqBands:ch.eqBands.map((b,i)=>i<3&&enable[0]?{...b,gain:Math.max(-15,Math.min(15,b.gain+[e.low,e.mid,e.high][i]))}:b),
+      compressor:enable[1]?{...ch.compressor,threshold:e.threshold,ratio:e.ratio}:ch.compressor,
+      reverbWet:e.reverb>0?Math.max(ch.reverbWet,e.reverb):ch.reverbWet,
+      delayWet:e.delay>0?Math.max(ch.delayWet,e.delay):ch.delayWet,
+      fxSlots:ch.fxSlots.map((s,i)=>i===0&&enable[0]||i===1&&enable[1]||i===4&&e.reverb>0||i===6&&e.delay>0?{...s,enabled:true}:s),
+    };
+  });
+}
+export const planSchema={type:'OBJECT',required:['summary','edits'],properties:{
+  summary:{type:'STRING'},edits:{type:'ARRAY',items:{type:'OBJECT',required:['id',...Object.keys(fields)],properties:{
+    id:{type:'INTEGER'},...Object.fromEntries(Object.entries(fields).map(([k,[minimum,maximum]])=>[k,{type:'NUMBER',minimum,maximum}])),
+  }}},
+}};

@@ -238,7 +238,6 @@ interface DawState {
   toggleChannelFxSlot: (id: number, slotIndex: number) => void;
   setChannelReverbWet: (id: number, wet: number) => void;
   setChannelDelayWet: (id: number, wet: number) => void;
-  applyAiAutoMix: () => void;
 
   addRackSample: (assetId: string, name: string) => boolean;
   saveStepPattern: (name: string) => string | null;
@@ -595,19 +594,6 @@ export const useDawStore = create<DawState>((set, get) => ({
         ch.id === id ? { ...ch, delayWet: Math.max(0, Math.min(1, wet)) } : ch
       ),
     })),
-  applyAiAutoMix: () =>
-    set((s) => ({
-      mixerChannels: s.mixerChannels.map((ch) => {
-        const balancedDb =
-          ch.id === 2 ? 0.5 : ch.id === 10 ? 0.0 : ch.id === 5 ? -1.5 : ch.id === 9 ? -1.8 : -3.2;
-        return {
-          ...ch,
-          volumeDb: balancedDb,
-          compressor: { ...ch.compressor, threshold: -16, ratio: 3.8 },
-        };
-      }),
-    })),
-
   addRackSample: (assetId, name) => {
     const { stepRows } = get();
     if (stepRows.filter((row) => row.category === 'audio').length >= 16) return false;
