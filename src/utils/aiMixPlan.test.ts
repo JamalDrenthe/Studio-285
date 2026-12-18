@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import { applyMixPlan,localMixPlan,mixInput,mixPlan } from './aiMixPlan';
+import { applyMixPlan,describeMixChanges,localMixPlan,mixInput,mixPlan } from './aiMixPlan';
 import type {MixerChannel} from '../types/daw';
 const edit={id:3,level:2,low:-2,mid:0,high:0,threshold:-20,ratio:2,reverb:.08,delay:.1};
 const inputs={goal:'Lead vocal',channels:[{id:3,role:'vocal',rms:-24,peak:-10,fader:-3}]};
@@ -45,4 +45,21 @@ test('local mixer balances levels without inventing tone or changing plugins',()
   assert.ok(mixPlan(plan,[1,2]));
   assert.equal(plan.edits[0].level,-3);
   assert.ok(plan.edits.every(e=>e.low===0&&e.mid===0&&e.high===0&&e.ratio===1&&e.reverb===0&&e.delay===0));
+});
+
+test('describeMixChanges formats explicit Before -> After values per channel',()=>{
+  const before=[{id:3,name:'Lead Vocal',volumeDb:-3,muted:false,solo:false,pan:0,stereoSeparation:0,
+    eqBands:[{frequency:100,gain:0,q:1,type:'lowshelf'},{frequency:1000,gain:0,q:1,type:'peaking'},{frequency:8000,gain:0,q:1,type:'highshelf'}],
+    compressor:{threshold:-18,ratio:1,attack:10,release:100,makeupGain:0},reverbWet:0,delayWet:0,
+    fxSlots:Array.from({length:8},(_,i)=>({id:`s${i}`,name:`Slot ${i}`,type:'eq',enabled:false}))} as unknown as MixerChannel];
+  const plan={summary:'Lead vocal vooraan',edits:[edit]};
+  const after=applyMixPlan(before,plan);
+  const rows=describeMixChanges(before,after,plan);
+  assert.equal(rows.length,1);
+  assert.equal(rows[0].name,'Lead Vocal');
+  assert.ok(rows[0].changes.some(c=>c.includes('Fader -3.0 → -1.0 dB')));
+  assert.ok(rows[0].changes.some(c=>c.includes('EQ 0.0/0.0/0.0 → -2.0/0.0/0.0 dB')));
+  assert.ok(rows[0].changes.some(c=>c.includes('Comp 1.0:1 (-18 dB) → 2.0:1 (-20 dB)')));
+  assert.ok(rows[0].changes.some(c=>c.includes('Reverb 0% → 8%')));
+  assert.ok(rows[0].changes.some(c=>c.includes('Delay 0% → 10%')));
 });

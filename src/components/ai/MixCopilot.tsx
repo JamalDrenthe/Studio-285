@@ -5,11 +5,11 @@ import { X,SlidersHorizontal } from 'lucide-react';
 import { dawAudioEngine } from '../../audio/DawAudioEngine';
 import { studioMixToken } from '../../firebase/studioCloud';
 import { useDawStore } from '../../store/useDawStore';
-import { applyMixPlan,localMixPlan,mixPlan,type MixPlan } from '../../utils/aiMixPlan';
+import { applyMixPlan,describeMixChanges,localMixPlan,mixPlan,type MixPlan } from '../../utils/aiMixPlan';
 import type { MixerChannel } from '../../types/daw';
 
 type Entry={text:string;user?:boolean};
-type Review={plan:MixPlan;before:MixerChannel[];after:MixerChannel[];project:string|null;clips:unknown;tracks:unknown};
+type Review={plan:MixPlan;source:'local'|'gemini';before:MixerChannel[];after:MixerChannel[];project:string|null;clips:unknown;tracks:unknown};
 const same=(r:Review)=>{const s=useDawStore.getState();return s.activeProjectId===r.project&&s.mixerChannels===r.before&&s.playlistClips===r.clips&&s.playlistTracks===r.tracks;};
 export function MixCopilot() {
   const open=useDawStore(s=>s.activeModal==='copilot');
@@ -20,7 +20,8 @@ export function MixCopilot() {
   const opener=useRef<HTMLElement|null>(null);
   const [entries,setEntries]=useState<Entry[]>([]);
   const [text,setText]=useState('');
-  const [busy,setBusy]=useState(false);
+  const [busyMode,setBusyMode]=useState<null|'local'|'gemini'>(null);
+  const busy=busyMode!==null;
   const [listen,setListen]=useState(false);
   const [measure,setMeasure]=useState('1');
   const [review,setReview]=useState<Review>();
@@ -37,7 +38,7 @@ export function MixCopilot() {
     return ()=>{
       pending.current?.abort();pending.current=null;
       dawAudioEngine.auditionMixer();
-      setBusy(false);setReview(undefined);setPreview(false);setError('');setListen(false);setText('');setEntries([]);
+      setBusyMode(null);setReview(undefined);setPreview(false);setError('');setListen(false);setText('');setEntries([]);
       opener.current?.focus();
     };
   },[open]);
@@ -51,7 +52,7 @@ export function MixCopilot() {
   async function prepare(goal:string,allowExcerpt=listen,local=false) {
     if(pending.current)return;
     const controller=new AbortController();pending.current=controller;
-    setError('');setBusy(true);setReview(undefined);setPreview(false);dawAudioEngine.auditionMixer();
+    setError('');setBusyMode(local?'local':'gemini');setReview(undefined);setPreview(false);dawAudioEngine.auditionMixer();
     const s=useDawStore.getState();
     try {
       await dawAudioEngine.init().resume();
@@ -61,7 +62,7 @@ export function MixCopilot() {
       if(!channels.length)throw Error('Geen meetbare audiosporen. Open een project met geladen audioclips en probeer opnieuw.');
       if(local){
         const plan=localMixPlan(channels);
-        const draft={plan,before:s.mixerChannels,after:applyMixPlan(s.mixerChannels,plan),project:s.activeProjectId,clips:s.playlistClips,tracks:s.playlistTracks};
+        const draft:Review={plan,source:'local',before:s.mixerChannels,after:applyMixPlan(s.mixerChannels,plan),project:s.activeProjectId,clips:s.playlistClips,tracks:s.playlistTracks};
         if(!same(draft))throw Error('Het project is gewijzigd. Maak een nieuw voorstel.');
         setReview(draft);say(plan.summary);return;
       }
@@ -76,11 +77,11 @@ export function MixCopilot() {
       if(!response.ok)throw Error(data.error||'Het mixvoorstel is niet beschikbaar.');
       const plan=mixPlan(data,channels.map(c=>c.id));
       if(!plan)throw Error('Ongeldig mixvoorstel. Er is niets gewijzigd.');
-      const draft={plan,before:s.mixerChannels,after:applyMixPlan(s.mixerChannels,plan),project:s.activeProjectId,clips:s.playlistClips,tracks:s.playlistTracks};
+      const draft:Review={plan,source:'gemini',before:s.mixerChannels,after:applyMixPlan(s.mixerChannels,plan),project:s.activeProjectId,clips:s.playlistClips,tracks:s.playlistTracks};
       if(!same(draft))throw Error('Het project is gewijzigd. Maak een nieuw voorstel.');
       setReview(draft);say(plan.summary);
     }catch(e){if(!controller.signal.aborted)setError(e instanceof Error?e.message:'AI Mix kon niet starten.');}
-    finally{if(pending.current===controller){pending.current=null;setBusy(false);}}
+    finally{if(pending.current===controller){pending.current=null;setBusyMode(null);}}
   }
   prepareRef.current=prepare;
   function navigate(view:'playlist'|'mixer'|'channelRack'|'pianoRoll') {
@@ -99,7 +100,7 @@ export function MixCopilot() {
     if(!review||!same(review)){setError('Het project is gewijzigd. Maak opnieuw een voorstel.');return;}
     dawAudioEngine.auditionMixer();useDawStore.setState({mixerChannels:review.after});
     setAccepted(review);setReview(undefined);setPreview(false);
-    say('Mix toegepast. Je sporen zijn behouden. Met Ongedaan maken zet je de hele mix terug.');
+    say('Mix als één bewerking toegepast. Je sporen zijn behouden. Gebruik Ctrl+Z (of Ongedaan maken) om de hele vorige mix te herstellen en Ctrl+Y om terug te zetten.');
   }
   function undo() {
     const s=useDawStore.getState();
@@ -110,6 +111,7 @@ export function MixCopilot() {
     setAccepted(undefined);setPreview(false);setReview(undefined);say('De vorige mixerinstellingen zijn teruggezet.');
   }
   if(!open)return null;
+  const changeRows=review?describeMixChanges(review.before,review.after,review.plan):[];
   return <div className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-3" onKeyDown={e=>{
     if(e.key==='Escape'){e.stopPropagation();close();}
     if(e.key==='Tab'){
@@ -124,7 +126,7 @@ export function MixCopilot() {
         <h2 id="mix-copilot-title" ref={title} tabIndex={-1} className="flex items-center gap-2 font-semibold"><SlidersHorizontal size={17}/> AI Mix</h2>
         <button type="button" aria-label="Sluit AI Mix" onClick={close}><X size={20}/></button>
       </header>
-      <p className="mb-3 text-xs text-slate-300">Maak een mixvoorstel en beluister het voordat je het toepast. Standaard ontvangt Gemini alleen meetwaarden.</p>
+      <p className="mb-3 text-xs text-slate-300">Maak een mixvoorstel en beluister het voordat je het toepast. Standaard ontvangt Gemini alleen meetwaarden; zonder sleutel blijft Auto Mix lokaal werken.</p>
       <div className="flex flex-wrap gap-2">
         <button type="button" className="daw-bevel-btn rounded px-3 py-2 text-sm" disabled={busy} onClick={()=>void prepare('Maak een gebalanceerde mix die de bestaande productie respecteert.')}>Maak mixvoorstel</button>
         <button type="button" className="daw-bevel-btn rounded px-3 py-2 text-sm" disabled={busy} onClick={()=>void prepare('Lokale niveaubalans',false,true)}>Auto Mix lokaal</button>
@@ -143,16 +145,18 @@ export function MixCopilot() {
       <div role="log" className="my-3 max-h-40 space-y-2 overflow-auto text-sm">
         {entries.map((m,i)=><p key={i} className={m.user?'text-cyan-200':'text-slate-200'}><strong>{m.user?'Jij':'Co-Pilot'}:</strong> {m.text}</p>)}
       </div>
-      {busy&&<p role="status" className="my-2 text-xs text-cyan-200">Gemini maakt een mixvoorstel…</p>}
+      {busy&&<p role="status" className="my-2 text-xs text-cyan-200">{busyMode==='local'?'Lokale browseranalyse berekent Auto Mix…':'Gemini Neon maakt een mixvoorstel…'}</p>}
       {error&&<p role="alert" className="my-2 text-sm text-rose-200">{error}</p>}
       {review&&<div className="mb-3 rounded border border-cyan-400/40 p-3 text-sm">
-        <p>{review.plan.edits.length} mixerkanalen in het voorstel. Speel je project af om te vergelijken.</p>
-        <ul className="my-2 max-h-24 overflow-auto text-xs text-slate-300">
-          {review.plan.edits.map(edit=><li key={edit.id}>
-            {review.before.find(c=>c.id===edit.id)?.name}: {edit.level.toFixed(1)} dB fader
-            {edit.low||edit.mid||edit.high?` · EQ ${edit.low}/${edit.mid}/${edit.high} dB`:''}
-            {edit.ratio>1?` · compressor ${edit.ratio}:1 op ${edit.threshold} dB`:''}
-            {edit.reverb>0?' · reverb':''}{edit.delay>0?' · delay':''}
+        <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+          <p>{review.plan.edits.length} mixerkanalen in het voorstel. Speel je project af om te vergelijken.</p>
+          <span className="rounded-full border border-cyan-400/40 bg-cyan-950/70 px-2 py-0.5 text-[11px] font-medium text-cyan-200">
+            {review.source==='local'?'Lokaal voorstel (browser)':'Gemini Neon (eigen sleutel)'}
+          </span>
+        </div>
+        <ul className="my-2 max-h-32 space-y-1 overflow-auto text-xs text-slate-300">
+          {changeRows.map(row=><li key={row.id}>
+            <strong className="text-slate-100">{row.name}:</strong> {row.changes.join(' · ')}
           </li>)}
         </ul>
         <div className="mt-2 flex flex-wrap gap-2">

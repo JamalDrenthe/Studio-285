@@ -53,6 +53,46 @@ export const planSchema={type:'OBJECT',required:['summary','edits'],properties:{
   }}},
 }};
 
+export type MixChangeRow = {
+  id: number;
+  name: string;
+  changes: string[];
+};
+
+export function describeMixChanges(before: MixerChannel[], after: MixerChannel[], plan: MixPlan): MixChangeRow[] {
+  const rows: MixChangeRow[] = [];
+  for (const edit of plan.edits) {
+    const prev = before.find((c) => c.id === edit.id);
+    const next = after.find((c) => c.id === edit.id);
+    if (!prev || !next) continue;
+    const changes: string[] = [];
+    if (Math.abs(next.volumeDb - prev.volumeDb) >= 0.05) {
+      changes.push(`Fader ${prev.volumeDb.toFixed(1)} → ${next.volumeDb.toFixed(1)} dB`);
+    }
+    if (edit.low !== 0 || edit.mid !== 0 || edit.high !== 0) {
+      const prevEq = prev.eqBands.slice(0, 3).map((b) => b.gain.toFixed(1)).join('/');
+      const nextEq = next.eqBands.slice(0, 3).map((b) => b.gain.toFixed(1)).join('/');
+      changes.push(`EQ ${prevEq} → ${nextEq} dB`);
+    }
+    if (edit.ratio > 1) {
+      changes.push(
+        `Comp ${prev.compressor.ratio.toFixed(1)}:1 (${prev.compressor.threshold} dB) → ${next.compressor.ratio.toFixed(1)}:1 (${next.compressor.threshold} dB)`,
+      );
+    }
+    if (edit.reverb > 0 && next.reverbWet !== prev.reverbWet) {
+      changes.push(`Reverb ${Math.round(prev.reverbWet * 100)}% → ${Math.round(next.reverbWet * 100)}%`);
+    }
+    if (edit.delay > 0 && next.delayWet !== prev.delayWet) {
+      changes.push(`Delay ${Math.round(prev.delayWet * 100)}% → ${Math.round(next.delayWet * 100)}%`);
+    }
+    if (!changes.length) {
+      changes.push(prev.muted || prev.jdBypass ? 'Overgeslagen (mute/bypass)' : 'Ongewijzigd');
+    }
+    rows.push({ id: edit.id, name: prev.name, changes });
+  }
+  return rows;
+}
+
 /** Deterministic gain staging only. No classification or tonal guesses from RMS/peak alone. */
 export function localMixPlan(channels:MixInput[]):MixPlan {
   const values=channels.map(c=>c.rms+c.fader).sort((a,b)=>a-b);

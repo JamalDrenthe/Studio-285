@@ -58,6 +58,27 @@ async function startServer() {
     res.status(response.status).send(await response.text());
   });
 
+  app.all('/api/studio/copilot', async (req, res) => {
+    const { createCopilotHandler } = await import('./functions/api/studio/copilot.ts');
+    const handler = createCopilotHandler();
+    const headers = new Headers({'Content-Type': req.get('Content-Type') || 'application/json'});
+    const authorization = req.get('Authorization');
+    if (authorization) headers.set('Authorization', authorization);
+    const origin = req.get('Origin');
+    if (origin) headers.set('Origin', origin);
+    const hasBody = req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'DELETE';
+    const response = await handler(
+      new Request(`${req.protocol}://${req.get('host') || 'localhost'}/api/studio/copilot`, {
+        method: req.method,
+        headers,
+        ...(hasBody ? { body: JSON.stringify(req.body ?? {}) } : {}),
+      }),
+      process.env,
+    );
+    response.headers.forEach((value, key) => res.setHeader(key, value));
+    res.status(response.status).send(await response.text());
+  });
+
   // Health & status
   app.get('/api/health', (_req, res) => {
     res.json({

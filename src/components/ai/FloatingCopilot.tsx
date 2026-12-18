@@ -81,8 +81,22 @@ export function FloatingCopilot({view}:{view:'Production'|'Vocal Studio'}){
       return;
     }
     const local=canonical==='auto mix lokaal'||canonical==='mix lokaal';
-    if(view==='Production'&&(local||/^(?:maak (?:een )?mixvoorstel|mix mijn)\b/.test(canonical))){
-      setText('');setError('');setOpen(false);startAiMix(question,local);return;
+    const wantsMix=local||/^(?:ai mix|start ai mix|maak (?:een )?mixvoorstel|mix mijn)\b/.test(canonical);
+    if(wantsMix){
+      if(view==='Production'){
+        setText('');setError('');setOpen(false);startAiMix(question,local);return;
+      }
+      setText('');setError('');
+      setMessages(old=>[...old.slice(-28),{role:'user',text:question},{role:'assistant',text:'AI Mix (lokaal en met Gemini Neon) start je in Productie → Mixer via de knop "AI MIX CO PILOT". Open het menu rechtsboven om naar Productie te schakelen.'}]);
+      return;
+    }
+    if(/waar (?:zit|vind ik) (?:de )?(?:ai mix|mixer|jd tune x|tune x)\b/.test(canonical)){
+      const answer=canonical.includes('tune')
+        ?'JD Tune X open je in Vocal Studio via de plug-incatalogus of het spoorrack van je vocalspoor.'
+        :'In Productie open je de Mixer via de bovenbalk; daar staat de knop "AI MIX CO PILOT" voor zowel lokale Auto Mix als Gemini Neon voorstellen.';
+      setText('');setError('');
+      setMessages(old=>[...old.slice(-28),{role:'user',text:question},{role:'assistant',text:answer}]);
+      return;
     }
     if(configured!==true){setSettings(true);setError(uid?'Verbind eerst je eigen Gemini sleutel.':'Log eerst in bij Studio 285 om Gemini te verbinden.');return;}
     const who=account.current;

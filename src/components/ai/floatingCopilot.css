@@ -63,3 +63,11 @@
   .studio-chat-dock {inset-inline-end: max(8px, env(safe-area-inset-right));}
   .studio-chat-surface {width: calc(100vw - 16px);}
 }
+@media (prefers-reduced-motion: reduce) {
+  .studio-chat-dock,
+  .studio-chat-surface,
+  .studio-chat-launcher {
+    transition: none !important;
+    animation: none !important;
+  }
+}
