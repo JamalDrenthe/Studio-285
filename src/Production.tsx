@@ -37,7 +37,7 @@ export default function Production({ vocal }: { vocal: (command?:'record'|'input
       </main>
       <BottomStatusBar />
       <AiCommandModal />
-      <MixCopilot vocal={showVocal} />
+      <MixCopilot />
       <ProjectManagerModal />
     </div>
   );

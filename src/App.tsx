@@ -1,4 +1,5 @@
 import Studio from './vocal/Studio';
+import {FloatingCopilot} from './components/ai/FloatingCopilot';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { dawAudioEngine } from './audio/DawAudioEngine';
 import { useDawStore } from './store/useDawStore';
@@ -93,9 +94,8 @@ export default function App() {
     };
   }, [setAiAssets, setAiJob, setLyriaStatus, setSunoStatus, setTelemetry, vocal]);
 
-  if (vocal) return <Studio initialPitch={pitchId} produce={() => {setRecorderCommand(undefined);setVocal(false);}} initialCommand={recorderCommand} />;
-
-  return (
+  return <>
+    {vocal ? <Studio initialPitch={pitchId} produce={() => {setRecorderCommand(undefined);setVocal(false);}} initialCommand={recorderCommand} /> :
     <Suspense fallback={<p>Loading Production…</p>}>
       <Production
         vocal={(command,clipId) => {
@@ -110,6 +110,7 @@ export default function App() {
           }).catch(e => useDawStore.setState({samplePlaybackWarning:e instanceof Error ? e.message : 'Project sync failed.'}));
         }}
       />
-    </Suspense>
-  );
+    </Suspense>}
+    <FloatingCopilot view={vocal ? 'Vocal Studio' : 'Production'}/>
+  </>;
 }
