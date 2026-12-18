@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import { applyMixPlan,mixInput,mixPlan } from './aiMixPlan';
+import { applyMixPlan,localMixPlan,mixInput,mixPlan } from './aiMixPlan';
 import type {MixerChannel} from '../types/daw';
 const edit={id:3,level:2,low:-2,mid:0,high:0,threshold:-20,ratio:2,reverb:.08,delay:.1};
 const inputs={goal:'Lead vocal',channels:[{id:3,role:'vocal',rms:-24,peak:-10,fader:-3}]};
@@ -38,4 +38,11 @@ test('edits target real faders and processors without mutating snapshot or repla
   assert.strictEqual(after[1],other);
   assert.equal(before[0].volumeDb,-3);
   assert.equal(before[0].eqBands[0].gain,0);
+});
+
+test('local mixer balances levels without inventing tone or changing plugins',()=>{
+  const plan=localMixPlan([{id:1,role:'drums',rms:-30,peak:-1,fader:0},{id:2,role:'vocal',rms:-20,peak:-12,fader:0}]);
+  assert.ok(mixPlan(plan,[1,2]));
+  assert.equal(plan.edits[0].level,-3);
+  assert.ok(plan.edits.every(e=>e.low===0&&e.mid===0&&e.high===0&&e.ratio===1&&e.reverb===0&&e.delay===0));
 });

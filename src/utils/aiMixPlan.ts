@@ -52,3 +52,16 @@ export const planSchema={type:'OBJECT',required:['summary','edits'],properties:{
     id:{type:'INTEGER'},...Object.fromEntries(Object.entries(fields).map(([k,[minimum,maximum]])=>[k,{type:'NUMBER',minimum,maximum}])),
   }}},
 }};
+
+/** Deterministic gain staging only. No classification or tonal guesses from RMS/peak alone. */
+export function localMixPlan(channels:MixInput[]):MixPlan {
+  const values=channels.map(c=>c.rms+c.fader).sort((a,b)=>a-b);
+  const target=Math.min(-18,values[Math.floor(values.length/2)]??-24);
+  const edits=channels.map(c=>{
+    const goal=target+(c.role==='vocal'?1.5:c.role==='fx'?-2:0);
+    const headroom=-4-(c.peak+c.fader);
+    const level=Math.round(Math.max(-5,Math.min(3,headroom,goal-(c.rms+c.fader)))*10)/10;
+    return {id:c.id,level,low:0,mid:0,high:0,threshold:-18,ratio:1,reverb:0,delay:0};
+  });
+  return {edits,summary:'Lokale Auto Mix: faders gebalanceerd op gemiddelde niveaus en pieken. Geen audio verzonden en geen plug-ins gewijzigd.'};
+}

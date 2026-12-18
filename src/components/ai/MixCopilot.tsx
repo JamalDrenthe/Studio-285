@@ -4,7 +4,7 @@ import { X,SlidersHorizontal } from 'lucide-react';
 import { dawAudioEngine } from '../../audio/DawAudioEngine';
 import { studioMixToken } from '../../firebase/studioCloud';
 import { useDawStore } from '../../store/useDawStore';
-import { applyMixPlan,mixPlan,type MixPlan } from '../../utils/aiMixPlan';
+import { applyMixPlan,localMixPlan,mixPlan,type MixPlan } from '../../utils/aiMixPlan';
 import type { MixerChannel } from '../../types/daw';
 
 type Entry={text:string;user?:boolean};
@@ -52,7 +52,7 @@ export function MixCopilot({vocal}:{vocal:()=>void}) {
     return ()=>window.removeEventListener('jd-studio:prepare-mix',request);
   },[]);
   function close(){useDawStore.getState().setActiveModal(null);}
-  async function prepare(goal:string,allowExcerpt=listen) {
+  async function prepare(goal:string,allowExcerpt=listen,local=false) {
     if(pending.current)return;
     const controller=new AbortController();pending.current=controller;
     setError('');setBusy(true);setReview(undefined);setPreview(false);dawAudioEngine.auditionMixer();
@@ -63,6 +63,12 @@ export function MixCopilot({vocal}:{vocal:()=>void}) {
       if(controller.signal.aborted)return;
       const channels=dawAudioEngine.measureMix(s);
       if(!channels.length)throw Error('Geen meetbare audiosporen. Open een project met geladen audioclips en probeer opnieuw.');
+      if(local){
+        const plan=localMixPlan(channels);
+        const draft={plan,before:s.mixerChannels,after:applyMixPlan(s.mixerChannels,plan),project:s.activeProjectId,clips:s.playlistClips,tracks:s.playlistTracks};
+        if(!same(draft))throw Error('Het project is gewijzigd. Maak een nieuw voorstel.');
+        setReview(draft);say(plan.summary);return;
+      }
       const token=await studioMixToken();
       const audioWav=allowExcerpt?await encodeMixExcerpt(await dawAudioEngine.renderMixExcerpt(s,Number(measure))):undefined;
       if(controller.signal.aborted)return;
@@ -98,6 +104,7 @@ export function MixCopilot({vocal}:{vocal:()=>void}) {
     if(/open|toon|ga naar/i.test(value)&&/vocal/i.test(value)){close();vocal();return;}
     if(isMicProblem.test(value)){say('Open Vocal Studio via het studiomenu. Kies daar je microfoon en opname-instellingen.');return;}
     if(/\b(niet|geen|don't|do not)\b/i.test(value)){say('Ik heb niets gewijzigd.');return;}
+    if(/\b(auto mix|lokale mix|mix lokaal)\b/i.test(value)){void prepare(value,false,true);return;}
     if(/\b(mix|mixen|mixvoorstel|balanceer|zet|maak|geef|breng|druk|temper|verbeter|kleiner|groter|harder|zachter)\b/i.test(value)&&/mix|vocal|drum|bas|punch|balance|eq|compress|reverb|delay/i.test(value)){
       void prepare(value);return;
     }
@@ -139,6 +146,7 @@ export function MixCopilot({vocal}:{vocal:()=>void}) {
       <p className="mb-3 text-xs text-slate-300">Maak een mixvoorstel of open een paneel. Standaard ontvangt Gemini alleen meetwaarden.</p>
       <div className="flex flex-wrap gap-2">
         <button type="button" className="daw-bevel-btn rounded px-3 py-2 text-sm" disabled={busy} onClick={()=>void prepare('Maak een gebalanceerde mix die de bestaande productie respecteert.')}>Maak mixvoorstel</button>
+        <button type="button" className="daw-bevel-btn rounded px-3 py-2 text-sm" disabled={busy} onClick={()=>void prepare('Lokale niveaubalans',false,true)}>Auto Mix lokaal</button>
         <button type="button" className="daw-bevel-btn rounded px-3 py-2 text-sm" onClick={()=>navigate('mixer')}>Open Mixer</button>
         {accepted&&<button type="button" className="daw-bevel-btn rounded px-3 py-2 text-sm" disabled={currentMix!==accepted.after} onClick={undo}>Ongedaan maken</button>}
       </div>
