@@ -1444,3 +1444,6 @@
 .v-track-plugin-slot .v-row { margin-bottom: 6px; justify-content: space-between; }
 .v-track-plugin-slot .v-row h4 { margin: 0; }
 .v-track-plugin-slot .v-row button { min-width: 39px; }
+
+/* The active dropdown stays clickable above the nonmodal Co-Pilot dock. */
+.v-studio .v-head:has(.v-menu-toggle[aria-expanded='true']) { z-index: 48; }

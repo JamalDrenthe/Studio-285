@@ -37,6 +37,9 @@ test('Studio menus align on phone and desktop and route actions in both directio
     await open();await button('Co-Pilot chat').click();
     assert.equal(await page.evaluate(()=>window.menuChatRequests),1);
     await page.getByRole('region',{name:'Studio Co-Pilot chat'}).waitFor();
+    await open();
+    await settings(); // The expanded menu must remain clickable while the chat is open.
+    await page.keyboard.press('Escape');
     await button('Sluit Co-Pilot chat').click();
     await button('Production').click();
     await open();assert.deepEqual(await items(),vocal);
