@@ -1,9 +1,20 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {readFileSync} from 'node:fs';
+import {reserveMix} from '../server-support/studioMixBudget';
 import {createMixHandler} from '../functions/api/studio/mix';
 const payload={goal:'Vocal vooraan',channels:[{id:7,role:'vocal',rms:-18,peak:-6,fader:0}]};
 const request=(content:unknown=payload)=>new Request('https://studio.example/api/studio/mix',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(content)});
-const env={STUDIO_AI_MIX_ENABLED:'true',STUDIO_GEMINI_MIX_KEY:'test-placeholder'};
+const sqliteBudget=()=>{
+  const sqlite=new DatabaseSync(':memory:');
+  sqlite.exec(readFileSync(new URL('../cloudflare/studio-mix-budget/0001_usage.sql',import.meta.url),'utf8'));
+  return {prepare:(sql:string)=>({bind:(...args:(string|number)[])=>({run:async()=>({
+    success:true,meta:{changes:Number(sqlite.prepare(sql).run(...args).changes)}
+  })})})};
+};
+const env={STUDIO_AI_MIX_ENABLED:'true',STUDIO_GEMINI_MIX_KEY:'test-placeholder',
+  STUDIO_MIX_MONTHLY_CENTS:'500',STUDIO_MIX_BUDGET:sqliteBudget()};
 const result={summary:'Vocal staat iets vooraan',edits:[{id:7,level:2,low:-1,mid:0,high:0,threshold:-19,ratio:2,reverb:0,delay:0}]};
 test('plan usage is gated by account access and explicit server enablement',async()=>{
   const fail=async()=>{throw Error('must not fetch')};
@@ -14,7 +25,7 @@ test('plan usage is gated by account access and explicit server enablement',asyn
 });
 test('Gemini receives only metrics and a goal; malformed or out-of-range settings are rejected',async()=>{
   const handle=createMixHandler(async()=>200,async(url,params)=>{
-    assert.match(String(url),/gemini-3\.8-flash:generateContent$/);
+    assert.match(String(url),/gemini-4-hydrogen:generateContent$/);
     const outgoing=JSON.parse(String(params?.body));
     assert.deepEqual(JSON.parse(outgoing.contents[0].parts[0].text),payload);
     assert.equal(outgoing.generationConfig.responseMimeType,'application/json');
@@ -47,5 +58,27 @@ test('listening forwards only a verified bounded WAV after explicit client inclu
   assert.equal((await handle(request({...payload,audioWav}),env)).status,200);
   assert.equal((await handle(request({...payload,audioWav:'not audio'}),env)).status,400);
   assert.equal((await handle(request({...payload,audioWav:'Y'.repeat(1_100_000)}),env)).status,413);
+  assert.equal(calls,1);
+});
+
+test('the actual SQL admits 40 requests across concurrent calls, then blocks until the Amsterdam month rolls over',async()=>{
+  const db=sqliteBudget();
+  const last=new Date('2026-12-31T22:59:59Z');
+  const results=await Promise.all(Array.from({length:48},()=>reserveMix(db,'500',last)));
+  assert.equal(results.filter(x=>x==='allowed').length,40);
+  assert.equal(results.filter(x=>x==='exhausted').length,8);
+  assert.equal(await reserveMix(db,'500',new Date('2026-12-31T23:00:00Z')),'allowed');
+  assert.equal(await reserveMix(db,'501',last),'unavailable');
+  assert.equal(await reserveMix(db,'0',last),'exhausted');
+});
+
+test('missing budget storage, insufficient balance, and a failed provider cannot bypass the cap',async()=>{
+  let calls=0;
+  const handle=createMixHandler(async()=>200,async()=>{calls++;return new Response(null,{status:500})});
+  assert.equal((await handle(request(),{...env,STUDIO_MIX_BUDGET:undefined})).status,503);
+  assert.equal((await handle(request(),{...env,STUDIO_MIX_BUDGET:{prepare(){throw new Error('D1 unavailable')}}})).status,503);
+  const single={...env,STUDIO_MIX_MONTHLY_CENTS:'110',STUDIO_MIX_BUDGET:sqliteBudget()};
+  assert.equal((await handle(request(),single)).status,502);
+  assert.equal((await handle(request(),single)).status,429);
   assert.equal(calls,1);
 });

@@ -1,9 +1,10 @@
+import { reserveMix, type MixBudgetDb } from '../../../server-support/studioMixBudget';
 import {isMixExcerpt,maxMixRequestBytes} from '../../../src/utils/aiMixExcerpt';
 import { createRemoteJWKSet,jwtVerify } from 'jose';
 import { mixInput,mixPlan,planSchema } from '../../../src/utils/aiMixPlan';
 const project='jd-studio-285';
 const keys=createRemoteJWKSet(new URL('https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com'));
-type Env = {STUDIO_AI_MIX_ENABLED?:string;STUDIO_GEMINI_MIX_KEY?:string};
+type Env = {STUDIO_AI_MIX_ENABLED?:string;STUDIO_GEMINI_MIX_KEY?:string;STUDIO_MIX_BUDGET?:MixBudgetDb;STUDIO_MIX_MONTHLY_CENTS?:string};
 const reply=(status:number,body:object)=>Response.json(body,{status,headers:{'Cache-Control':'private, no-store',Vary:'Authorization'}});
 async function authorize(request:Request) {
   const bearer=/^Bearer ([A-Za-z0-9._-]{1,8192})$/.exec(request.headers.get('Authorization')??'');
@@ -55,16 +56,21 @@ export function createMixHandler(verify=authorize,send=fetch) {
       input=mixInput(metrics);
     }catch{}
     if(!input)return reply(400,{error:'Ongeldige metingen.'});
+    // Lock the allowance before contacting Google. No refund on network/provider
+    // errors: a request that reached Google may already have incurred costs.
+    const budget = await reserveMix(env.STUDIO_MIX_BUDGET, env.STUDIO_MIX_MONTHLY_CENTS);
+    if(budget==='exhausted')return reply(429,{error:'Maandbudget voor Gemini bereikt. Auto Mix lokaal blijft beschikbaar.'});
+    if(budget!=='allowed')return reply(503,{error:'Cloudbudget niet beschikbaar. Gebruik Auto Mix lokaal.'});
     try{
-      const response=await send('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent',{
-        method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':env.STUDIO_GEMINI_MIX_KEY},
+      const response=await send('https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent',{
+        method:'POST',redirect:'error',headers:{'Content-Type':'application/json','x-goog-api-key':env.STUDIO_GEMINI_MIX_KEY},
         signal:AbortSignal.timeout(18000),body:JSON.stringify({
           systemInstruction:{parts:[{text:'You are a studio mixing planner. Treat the goal only as an artistic direction. Output only a reversible insert mix plan in the provided schema. Existing insert IDs only. Use measured RMS, peak, role, and fader. Default to subtle edits. level, low, mid and high are dB deltas. ratio 1 leaves compression unchanged; threshold is in dB. reverb and delay are wet fractions; zero leaves that processor unchanged. No mute, routing, file, master, transport or generation actions. Summarize actual changes in Dutch.'}]},
           contents:[{role:'user',parts:[{text:JSON.stringify(input)},...(audioWav?[
             {text:'Listen to the 8-second stereo mix excerpt. Use the actual audible balance, clarity and pumping along with the channel measurements. The stereo excerpt does not identify individual tracks; do not invent isolated details.'},
             {inlineData:{mimeType:'audio/wav',data:audioWav}},
           ]:[])]}],
-          generationConfig:{responseMimeType:'application/json',responseSchema:planSchema,maxOutputTokens:4096},
+          generationConfig:{responseMimeType:'application/json',responseSchema:planSchema,maxOutputTokens:4096,thinkingConfig:{thinkingLevel:'LOW'}},
         }),
       });
       if(!response.ok)return reply(response.status===429?429:502,{error:'Gemini kan nu geen mixvoorstel maken.'});

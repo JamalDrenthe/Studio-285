@@ -11,3 +11,22 @@ The API requires the verified Studio admin or an approved, non-expired Studio me
 ## Verification
 
 Run the standard lint and build, the two mix unit/API tests, and `scripts/verify-ai-mix-browser.test.mjs` with Playwright installed. The browser test uses a local tone and a mocked Gemini response. It checks the button and chat, audition without project mutation, reject, accept, undo, and chat navigation. It does not call paid services. Before production, run a separately authorized real request with a Studio member and validate the audible result on an actual multitrack project.
+
+## Monthly cloud spending
+
+Use the dedicated Google AI Studio project, the Gemini Developer API and the pinned
+`gemini-4-hydrogen` model. Set up a dedicated Pages D1 binding named `STUDIO_MIX_BUDGET`
+and apply `cloudflare/studio-mix-budget/0001_usage.sql` before activation. Do not bind the
+production ledger to GitHub previews. Set `STUDIO_MIX_MONTHLY_CENTS=500`; values above
+500, a broken database and missing configuration all fail closed. No Firebase changes are needed.
+
+The shared ledger atomically reserves €0.10 per validated request. At €5, the app accepts
+at most 40 requests per Amsterdam calendar month, holding back €1 for price, tax and
+exchange rate differences. It counts attempts without refunds, including ambiguous
+provider failures. This is intentionally more conservative than reported token usage.
+The paid request is bounded to 20 channels, 240 characters for the goal, an optional
+eight-second WAV and 4,096 output tokens, with no paid tools, cache configuration or
+automatic retries. Keep this key dedicated to the endpoint and configure a separate
+Google spend cap as backup if available. The app ledger does not cap other uses of the
+Google project or the amount of an initial prepaid top-up. Verify billing and the live
+binding before switching `STUDIO_AI_MIX_ENABLED` on.
