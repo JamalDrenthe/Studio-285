@@ -15,6 +15,8 @@ type PitchMeterProps = {
   onHoldEnd: () => void;
 };
 
+const SILENCE_PEAK_THRESHOLD = 0.002;
+
 export function PitchMeter({
   meter,
   range,
@@ -28,16 +30,28 @@ export function PitchMeter({
   onHoldStart,
   onHoldEnd,
 }: PitchMeterProps) {
-  const size = compact ? 168 : 244;
+  const size = compact ? 176 : 254;
   const cx = size / 2;
   const cy = size / 2;
-  const r = size * 0.41;
+  const r = size * 0.4;
 
   // Ring runs from -range to +range with 0 at top (-135° to +135° relative to top)
   const maxDeg = 135;
-  const cents = meter.inputMidi > 0 ? meter.correctionCents : 0;
+
+  // Guard against silence or low-confidence detection: never show a floating fake note.
+  const peakOk = typeof meter.inputPeak === 'number' ? meter.inputPeak >= SILENCE_PEAK_THRESHOLD : true;
+  const hasConfidentVoice = meter.status === 'voice' && meter.inputMidi > 0 && peakOk;
+  const isUncertain = meter.status === 'uncertain' || (meter.status === 'voice' && !peakOk);
+
+  const cents = hasConfidentVoice ? meter.correctionCents : 0;
   const clamped = Math.max(-range, Math.min(range, cents));
   const deg = (clamped / range) * maxDeg;
+
+  // Measured deviation of input relative to target (in cents)
+  const inputOffsetCents =
+    hasConfidentVoice && meter.targetMidi > 0 ? (meter.inputMidi - meter.targetMidi) * 100 : 0;
+  const clampedInput = Math.max(-range, Math.min(range, inputOffsetCents));
+  const inputDeg = (clampedInput / range) * maxDeg;
 
   const polar = (d: number, rad = r) => {
     const a = ((d - 90) * Math.PI) / 180;
@@ -55,23 +69,54 @@ export function PitchMeter({
   };
 
   const ticks = range === 100 ? [-100, -75, -50, -25, 0, 25, 50, 75, 100] : [-50, -25, 0, 25, 50];
-  const hasVoice = meter.inputMidi > 0 && meter.status !== 'no-pitch';
-  // +cents (pulled up from flat) -> right in blue; -cents (pulled down from sharp) -> left in amber
-  const arcColor = cents < -0.5 ? '#f59e0b' : '#2e90fa';
-  const outNote = hasVoice ? noteLabel(meter.outputMidi || meter.targetMidi, useFlats) : '—';
-  const inNote = hasVoice ? noteLabel(meter.inputMidi, useFlats) : '';
-  const tgtNote = hasVoice ? noteLabel(meter.targetMidi, useFlats) : '';
-  const signedCents = `${cents >= 0 ? '+' : ''}${Math.round(cents)} ct`;
+  // +cents (pulled up from flat) -> right in blue/cyan; -cents (pulled down from sharp) -> left in amber
+  const arcColor = cents < -0.5 ? '#f59e0b' : '#38bdf8';
 
-  const statusText =
-    meter.status === 'voice' ? 'Voice' : meter.status === 'uncertain' ? 'Uncertain' : 'No pitch';
+  const inNote = hasConfidentVoice ? noteLabel(meter.inputMidi, useFlats) : '—';
+  const tgtNote = hasConfidentVoice && meter.targetMidi > 0 ? noteLabel(meter.targetMidi, useFlats) : '—';
+  const outMidi = meter.outputMidi > 0 ? meter.outputMidi : meter.targetMidi;
+  const outNote = hasConfidentVoice && outMidi > 0 ? noteLabel(outMidi, useFlats) : '—';
+  const signedCents = hasConfidentVoice ? `${cents >= 0 ? '+' : ''}${Math.round(cents)} ct` : '— ct';
+
+  const statusText = hasConfidentVoice
+    ? 'Signaal'
+    : isUncertain
+      ? 'Onzeker'
+      : 'Stilte';
+
+  const [inX, inY] = polar(inputDeg, r);
+  const [zeroX, zeroY] = polar(0, r - 12);
 
   return (
     <div className={`tx-meter${compact ? ' is-compact' : ''}${held ? ' is-held' : ''}`}>
       <div className="tx-meter-ring" style={{ width: size, height: size }}>
-        <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label={`Toonmeter ${outNote} ${signedCents}`}>
+        <svg
+          width={size}
+          height={size}
+          viewBox={`0 0 ${size} ${size}`}
+          role="img"
+          aria-label={
+            hasConfidentVoice
+              ? `Toonmeter: gemeten ${inNote}, doel ${tgtNote}, gecorrigeerd ${outNote} (${signedCents})`
+              : `Toonmeter: ${statusText}`
+          }
+        >
+          <defs>
+            <radialGradient id="tx-wheel-core" cx="50%" cy="35%" r="65%">
+              <stop offset="0%" stopColor="#1e293b" />
+              <stop offset="65%" stopColor="#0f172a" />
+              <stop offset="100%" stopColor="#090d16" />
+            </radialGradient>
+          </defs>
+
           {/* Background track */}
-          <path d={arcPath(-maxDeg, maxDeg)} fill="none" stroke="#232934" strokeWidth={compact ? 8 : 11} strokeLinecap="round" />
+          <path
+            d={arcPath(-maxDeg, maxDeg)}
+            fill="none"
+            stroke="rgba(148, 163, 184, 0.16)"
+            strokeWidth={compact ? 8 : 11}
+            strokeLinecap="round"
+          />
 
           {/* Fine tick marks */}
           {Array.from({ length: 41 }, (_, i) => {
@@ -86,58 +131,122 @@ export function PitchMeter({
                 y1={y1}
                 x2={x2}
                 y2={y2}
-                stroke={i === 20 ? '#94a3b8' : major ? '#475569' : '#2c3442'}
-                strokeWidth={i === 20 ? 2 : 1}
+                stroke={i === 20 ? '#5eead4' : major ? '#64748b' : '#2c3442'}
+                strokeWidth={i === 20 ? 2.2 : 1}
               />
             );
           })}
+
+          {/* Target 0-cent diamond marker */}
+          <polygon
+            points={`${zeroX},${zeroY - 4} ${zeroX + 4},${zeroY} ${zeroX},${zeroY + 4} ${zeroX - 4},${zeroY}`}
+            fill="#5eead4"
+          />
 
           {/* Tick labels */}
           {!compact &&
             ticks.map((val) => {
               const d = (val / range) * maxDeg;
-              const [lx, ly] = polar(d, r + 16);
+              const [lx, ly] = polar(d, r + 17);
               return (
-                <text key={val} x={lx} y={ly + 3} textAnchor="middle" fill="#64748b" fontSize="9.5" fontFamily="monospace">
+                <text
+                  key={val}
+                  x={lx}
+                  y={ly + 3}
+                  textAnchor="middle"
+                  fill="#7e91ab"
+                  fontSize="9.5"
+                  fontFamily="ui-monospace, monospace"
+                >
                   {val > 0 ? `+${val}` : val}
                 </text>
               );
             })}
 
           {/* Active correction arc */}
-          {hasVoice && Math.abs(deg) > 0.5 && (
-            <path d={arcPath(0, deg)} fill="none" stroke={arcColor} strokeWidth={compact ? 8 : 11} strokeLinecap="round" />
+          {hasConfidentVoice && Math.abs(deg) > 0.5 && (
+            <path
+              d={arcPath(0, deg)}
+              fill="none"
+              stroke={arcColor}
+              strokeWidth={compact ? 8 : 11}
+              strokeLinecap="round"
+            />
           )}
 
-          {/* Inner circle */}
-          <circle cx={cx} cy={cy} r={r - 17} fill="#12161d" stroke="#252c38" strokeWidth="1.2" />
+          {/* Measured input note marker on ring */}
+          {hasConfidentVoice && (
+            <circle
+              cx={inX}
+              cy={inY}
+              r={compact ? 4 : 5}
+              fill="#f8fafc"
+              stroke="#0f172a"
+              strokeWidth="1.8"
+            />
+          )}
 
-          {/* Outgoing note */}
-          <text x={cx} y={cy + (compact ? 4 : 6)} textAnchor="middle" fill={hasVoice ? '#f8fafc' : '#475569'} fontSize={compact ? 30 : 44} fontWeight="600">
+          {/* Inner glass dial */}
+          <circle
+            cx={cx}
+            cy={cy}
+            r={r - 18}
+            fill="url(#tx-wheel-core)"
+            stroke="rgba(148, 163, 184, 0.24)"
+            strokeWidth="1.2"
+          />
+
+          {/* Outgoing / corrected note */}
+          <text
+            x={cx}
+            y={cy + (compact ? 2 : 4)}
+            textAnchor="middle"
+            fill={hasConfidentVoice ? '#f8fafc' : '#64748b'}
+            fontSize={compact ? 28 : 42}
+            fontWeight="700"
+          >
             {outNote}
           </text>
 
-          {/* Applied correction in cents (shows full value even if > range) */}
+          {/* Applied correction in cents */}
           <text
             x={cx}
-            y={cy + (compact ? 24 : 32)}
+            y={cy + (compact ? 22 : 29)}
             textAnchor="middle"
-            fill={hasVoice ? arcColor : '#475569'}
+            fill={hasConfidentVoice ? arcColor : '#64748b'}
             fontSize={compact ? 11.5 : 13.5}
-            fontFamily="monospace"
+            fontFamily="ui-monospace, monospace"
             fontWeight="600"
           >
-            {hasVoice ? signedCents : '0 ct'}
+            {signedCents}
           </text>
 
-          {/* Input -> Target sublabel */}
+          {/* Status or Input -> Target readout */}
           {!compact && (
-            <text x={cx} y={cy + 50} textAnchor="middle" fill="#8b9bb4" fontSize="10.5">
-              {hasVoice ? `${inNote} → ${tgtNote}` : statusText}
+            <text x={cx} y={cy + 47} textAnchor="middle" fill="#94a3b8" fontSize="10.5">
+              {hasConfidentVoice ? `In ${inNote} → Doel ${tgtNote}` : `${statusText} · geen noot`}
             </text>
           )}
         </svg>
       </div>
+
+      {/* Explicit 3-way pitch readout: Measured | Target | Corrected */}
+      {!compact && (
+        <div className="tx-pitch-trio" aria-label="Gemeten, doel en gecorrigeerde noot">
+          <div className="tx-trio-cell">
+            <span className="tx-trio-k">● Gemeten</span>
+            <strong className="tx-trio-v">{inNote}</strong>
+          </div>
+          <div className="tx-trio-cell is-target">
+            <span className="tx-trio-k">◆ Doel</span>
+            <strong className="tx-trio-v">{tgtNote}</strong>
+          </div>
+          <div className="tx-trio-cell is-out">
+            <span className="tx-trio-k">◉ Uit</span>
+            <strong className="tx-trio-v">{outNote}</strong>
+          </div>
+        </div>
+      )}
 
       <div className="tx-meter-foot">
         <button
@@ -169,7 +278,7 @@ export function PitchMeter({
           </button>
         )}
 
-        <span className={`tx-status-pill tx-st-${meter.status}`} title="Detectorstatus">
+        <span className={`tx-status-pill tx-st-${hasConfidentVoice ? 'voice' : isUncertain ? 'uncertain' : 'no-pitch'}`} title="Detectorstatus">
           {statusText}
         </span>
 

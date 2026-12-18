@@ -15,6 +15,10 @@ function StereoPeakMeter({ source }: { source: () => StereoAnalysers | undefined
     let frame = 0;
     let last = 0;
     const draw = (now: number) => {
+      if (document.hidden) {
+        frame = 0;
+        return;
+      }
       if (now - last >= 50) {
         last = now;
         const nodes = current.current();
@@ -34,11 +38,25 @@ function StereoPeakMeter({ source }: { source: () => StereoAnalysers | undefined
       }
       frame = requestAnimationFrame(draw);
     };
-    frame = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(frame);
+    const onVis = () => {
+      if (document.hidden) {
+        if (frame) {
+          cancelAnimationFrame(frame);
+          frame = 0;
+        }
+      } else if (!frame) {
+        frame = requestAnimationFrame(draw);
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
+    if (!document.hidden) frame = requestAnimationFrame(draw);
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      if (frame) cancelAnimationFrame(frame);
+    };
   }, []);
   return <section className="v-master-meter" aria-label="Stereo output meter">
-    <h4>STEREO OUT <small>PEAK dBFS</small></h4>
+    <h4>STEREO OUT <small>PEAK dBFS (−60 tot 0)</small></h4>
     <div><b>L</b><meter ref={left} aria-label="Left output peak" min={-60} max={0} value={-60} /><span ref={leftLabel} aria-hidden="true">−∞</span></div>
     <div><b>R</b><meter ref={right} aria-label="Right output peak" min={-60} max={0} value={-60} /><span ref={rightLabel} aria-hidden="true">−∞</span></div>
   </section>;
@@ -71,6 +89,7 @@ export function MasterPluginPanel({ values, update, source, heading, open, onClo
       <section>
         <h4>03 · Peak limiter</h4>
         <Range param={['Ceiling dBFS', -1, -20, 0, 0.1]} value={values.ceiling} set={n => update('ceiling', n)} />
+        <p className="v-meter-disclosure">Gain reduction: niet beschikbaar uit de klassieke Glue &amp; Limiter DSP-engine (open JD PeakGuard voor echte gain-reduction meting).</p>
       </section>
       </>}
       <StereoPeakMeter source={source} />

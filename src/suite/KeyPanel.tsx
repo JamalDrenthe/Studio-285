@@ -90,8 +90,15 @@ export function KeyPanel({
     [settings, describe] = useState(''),
     [found, result] = useState<Findings>(),
     [bpm, tempo] = useState(p.bpm),
+    [bpmSource, setBpmSource] = useState<'project' | 'detected' | 'manual'>('project'),
     [offset, place] = useState(0),
-    [key, pick] = useState<Key>(p.pitchKey ?? { ...defaultKey, mode: 'major' });
+    [key, pick] = useState<Key>(p.pitchKey ?? { ...defaultKey, mode: 'major' }),
+    [beatPulse, setBeatPulse] = useState<{ active: boolean; beat: number; phase: number; liveBpm: number }>({
+      active: false,
+      beat: 0,
+      phase: 0,
+      liveBpm: p.bpm,
+    });
   const [details, expand] = useState(false),
     [section, limit] = useState(!!span);
   const abort = useRef<AbortController>(undefined),
@@ -131,12 +138,15 @@ export function KeyPanel({
       stop();
     };
   }, []);
-  const set = (n: number) => tempo(Number((clampBpm(n) ?? p.bpm).toFixed(2)));
+  const set = (n: number, src: 'project' | 'detected' | 'manual' = 'manual') => {
+    tempo(Number((clampBpm(n) ?? p.bpm).toFixed(2)));
+    setBpmSource(src);
+  };
   const reset = () => {
     stop();
     result(undefined);
     place(0);
-    set(p.bpm);
+    set(p.bpm, 'project');
     pick(p.pitchKey ?? { ...defaultKey, mode: 'major' });
     status('Ready');
     describe('');
@@ -144,7 +154,7 @@ export function KeyPanel({
   };
   const show = (r: Findings, s: string) => {
     result(r);
-    if (r.bpm) set(r.bpm);
+    if (r.bpm) set(r.bpm, 'detected');
     if (r.keys[0] && !locked) pick(r.keys[0]);
     place(r.beats[0] ?? 0);
     status(s);
@@ -209,7 +219,52 @@ export function KeyPanel({
       status(String(e));
     }
   }
-  const map = getTempoMap({ ...p.productionTempo, bpm: p.bpm });
+  const map = useMemo(() => getTempoMap({ ...p.productionTempo, bpm: p.bpm }), [p.bpm, p.productionTempo]);
+  const beatsPerBar = p.productionTempo?.timeSignature?.numerator ?? 4;
+  const hasTempoAutomation = map.toJSON().length > 1;
+  useEffect(() => {
+    let frame = 0;
+    let lastTick = 0;
+    const step = (now: number) => {
+      if (document.hidden) {
+        frame = 0;
+        return;
+      }
+      if (now - lastTick >= 40) {
+        lastTick = now;
+        const playing = !!audio.graph && audio.ctx?.state === 'running';
+        if (playing) {
+          const sec = Math.max(0, audio.position());
+          const tick = map.secondsToTicks(sec);
+          const ticksPerBeat = 480;
+          const beatFloat = tick / ticksPerBeat;
+          const beatIdx = ((Math.floor(beatFloat) % beatsPerBar) + beatsPerBar) % beatsPerBar;
+          const phase = beatFloat - Math.floor(beatFloat);
+          const liveBpm = Number(map.bpmAtTick(tick).toFixed(2));
+          setBeatPulse({ active: true, beat: beatIdx, phase, liveBpm });
+        } else {
+          setBeatPulse((prev) => (prev.active ? { active: false, beat: 0, phase: 0, liveBpm: p.bpm } : prev));
+        }
+      }
+      frame = requestAnimationFrame(step);
+    };
+    const onVis = () => {
+      if (document.hidden) {
+        if (frame) {
+          cancelAnimationFrame(frame);
+          frame = 0;
+        }
+      } else if (!frame) {
+        frame = requestAnimationFrame(step);
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
+    if (!document.hidden) frame = requestAnimationFrame(step);
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, [audio, beatsPerBar, map, p.bpm]);
   const edit = (fit: boolean) => {
     if (!clip || file) return;
     const f = clip.vocalFx ?? fxDefaults,
@@ -309,18 +364,70 @@ export function KeyPanel({
           <input type="checkbox" checked={details} onChange={(e) => expand(e.target.checked)} /> Chords & sections
         </label>
       </div>
-      <div className="js-stat">
-        <strong>
-          {bpm} <small>BPM</small>
-        </strong>
-        <strong>
-          {found && !found.keys.length && key.source === 'Manual' ? 'Manual · ' + title(key) : title(key)}
-        </strong>
-        <span role="status">
-          {state}
-          <br />
-          {found && !found.keys.length ? 'Insufficient harmonic information · manual key' : ''} {settings}
-        </span>
+      <div className="js-keybpm-grid">
+        <section className="js-keybpm-card" aria-label="Tempo (BPM)">
+          <div className="js-keybpm-card-head">
+            <span className="js-vis-kicker">TEMPO</span>
+            <span className={`js-badge ${bpmSource === 'detected' ? 'is-live' : ''}`}>
+              {bpmSource === 'project'
+                ? hasTempoAutomation
+                  ? 'Projecttempo · geautomatiseerd'
+                  : 'Projecttempo'
+                : bpmSource === 'detected'
+                  ? 'Analysedetectie'
+                  : 'Handmatig / Tap'}
+            </span>
+          </div>
+          <div className="js-keybpm-value">
+            <strong>
+              {bpmSource === 'project' && beatPulse.active ? beatPulse.liveBpm : bpm} <small>BPM</small>
+            </strong>
+            <div
+              className="js-beat-leds"
+              role="status"
+              aria-label={
+                beatPulse.active
+                  ? `Transport puls tel ${beatPulse.beat + 1} van ${beatsPerBar}`
+                  : 'Transport gestopt'
+              }
+            >
+              {Array.from({ length: beatsPerBar }, (_, i) => (
+                <span
+                  key={i}
+                  className={`js-beat-led${i === 0 ? ' is-downbeat' : ''}${beatPulse.active && beatPulse.beat === i ? ' is-lit' : ''}`}
+                />
+              ))}
+            </div>
+          </div>
+          <small>
+            {beatPulse.active
+              ? `Gekoppeld aan transportklok & tempo map · tel ${beatPulse.beat + 1}/${beatsPerBar}`
+              : `Project: ${p.bpm} BPM${hasTempoAutomation ? ' (tempo map actief)' : ''} · puls volgt transportklok`}
+          </small>
+        </section>
+
+        <section className="js-keybpm-card" aria-label="Toonsoort">
+          <div className="js-keybpm-card-head">
+            <span className="js-vis-kicker">TOONSOORT</span>
+            <span className={`js-badge ${found?.keys.length && key.source !== 'Manual' ? 'is-live' : ''}`}>
+              {found?.keys.length && key.source !== 'Manual'
+                ? 'Analysedetectie'
+                : key.source === 'Manual'
+                  ? 'Handmatig'
+                  : 'Projecttoonsoort'}
+            </span>
+          </div>
+          <div className="js-keybpm-value">
+            <strong>
+              {found && !found.keys.length && key.source === 'Manual' ? 'Manual · ' + title(key) : title(key)}
+            </strong>
+          </div>
+          <small role="status">
+            {state}
+            {found && !found.keys.length ? ' · Onvoldoende harmonische informatie · handmatige toonsoort' : ''}{' '}
+            {settings}
+          </small>
+        </section>
       </div>
       <Wave data={data?.x} duration={duration || 1} bpm={bpm} offset={offset} beats={found?.beats} first={place} />
       <p>

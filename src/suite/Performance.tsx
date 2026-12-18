@@ -21,6 +21,7 @@ export function Performance({
 }) {
   const ref = useRef<VocalAudio>(undefined),
     events = useRef<Point[]>([]),
+    rafRef = useRef<number>(0),
     midi = useRef<MIDIAccess>(undefined);
   const [live, set] = useState(false),
     [quant, align] = useState('Next beat'),
@@ -29,6 +30,10 @@ export function Performance({
     [seconds, cursor] = useState(0);
   const [devices, names] = useState('');
   const release = () => {
+    if (rafRef.current) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = 0;
+    }
     const player = ref.current;
     ref.current = undefined;
     if (player)
@@ -70,13 +75,18 @@ export function Performance({
         throw Error('Enable this TimeGrid and turn off track Dry first.');
       set(true);
       const step = () => {
-        if (player !== ref.current) return;
+        if (player !== ref.current) {
+          rafRef.current = 0;
+          return;
+        }
         const now = Math.max(0, player.position()),
           tick = timing.map.secondsToTicks(now);
-        cursor(now);
-        show(valueAt({ shape: 'step', points: events.current }, tick, 0));
+        if (!document.hidden) {
+          cursor(now);
+          show(valueAt({ shape: 'step', points: events.current }, tick, 0));
+        }
         if (now >= player.until) finish(true);
-        else requestAnimationFrame(step);
+        else rafRef.current = requestAnimationFrame(step);
       };
       step();
     } catch (e) {

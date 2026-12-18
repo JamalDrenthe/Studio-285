@@ -133,6 +133,13 @@ export function TuneKeyboard({
         </div>
       </div>
 
+      <div className="tx-kb-legend" aria-label="Legenda klavier">
+        <span><b aria-hidden="true">●</b> Gemeten noot</span>
+        <span><b aria-hidden="true">◆</b> Doeltoon</span>
+        <span><b aria-hidden="true">⬚</b> Bypass</span>
+        <span><b aria-hidden="true">×</b> Uitgeschakeld</span>
+      </div>
+
       <div className="tx-kb-scroll" role="group" aria-label="Pianoklavier doelnoten">
         <div className="tx-kb-keys">
           {notes.map((midi) => {
@@ -145,12 +152,19 @@ export function TuneKeyboard({
             const isTarget = midi === activeTarget;
             const oct = Math.floor(midi / 12) - 1;
             const lbl = `${names[pc]}${oct}`;
+            const roleNotes = [
+              state === 1 ? 'Bypass' : state === 2 ? 'Removed' : 'On',
+              isInput ? 'Gemeten noot' : '',
+              isTarget ? 'Doeltoon' : '',
+            ]
+              .filter(Boolean)
+              .join(', ');
 
             return (
               <button
                 key={midi}
                 type="button"
-                aria-label={`${lbl} ${state === 1 ? 'Bypass' : state === 2 ? 'Removed' : 'On'}`}
+                aria-label={`${lbl} (${roleNotes})`}
                 className={[
                   'tx-key',
                   black ? 'tx-key-black' : 'tx-key-white',
@@ -166,7 +180,16 @@ export function TuneKeyboard({
                   if (!latch) handlePress(midi);
                 }}
               >
-                {isTarget && <span className="tx-key-target-dot" title="Doeltoon" />}
+                {isTarget && (
+                  <span className="tx-key-target-mark" title="Doeltoon" aria-hidden="true">
+                    ◆
+                  </span>
+                )}
+                {isInput && (
+                  <span className="tx-key-input-mark" title="Gemeten noot" aria-hidden="true">
+                    ●
+                  </span>
+                )}
                 {!black && pc === 0 && <span className="tx-key-oct">C{oct}</span>}
               </button>
             );

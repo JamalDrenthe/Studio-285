@@ -24,6 +24,8 @@ import { chains, draft, changes, position, range, type Request, type Draft, type
 import { Performance } from './Performance';
 import { Curve, Grid } from './Curves';
 import { KeyPanel, Wave } from './KeyPanel';
+import { DenoiseVisualizer, EchoVisualizer, LimiterVisualizer, SpaceVisualizer } from './PluginVisuals';
+import { StudioKnob } from '../components/shared/StudioKnob';
 import { mix, noiseOnly } from './preview';
 import './suite.css';
 const icons = [Activity, SlidersHorizontal, RadioTower, Disc3, Hourglass, Shield];
@@ -49,44 +51,6 @@ export function Catalog({ pick, active }: { pick: (req: Request) => void; active
         );
       })}
     </div>
-  );
-}
-function Meter({ data, ceiling, seek }: { data: number[][]; ceiling: number; seek: (n: number) => void }) {
-  const db = (x: number) => 20 * Math.log10(Math.max(0.000001, x)),
-    pct = (x: number) => Math.min(100, Math.max(0, x * 2 + 78));
-  if (!data.length)
-    return (
-      <p>
-        Run B · Preview to measure sample peaks. Threshold shapes dynamics, ceiling sets the absolute sample limit.
-        No makeup gain.
-      </p>
-    );
-  const worst = data.reduce((a, b) => (a[2] < b[2] ? a : b));
-  const max = (i: number) => db(data.reduce((a, b) => Math.max(a, b[i]), 0)).toFixed(2);
-  return (
-    <>
-      <svg className="js-wave" viewBox="0 0 800 100" preserveAspectRatio="none">
-        {[0, 1, 2].map((j) => (
-          <polyline
-            key={j}
-            stroke={['#beabff', '#65edce', '#ffb46f'][j]}
-            fill="none"
-            strokeWidth="1.7"
-            points={data
-              .map((v, i) => (i * 800) / data.length + ',' + (j === 2 ? -db(v[j]) * 3 : 100 - pct(db(v[j]))))
-              .join(' ')}
-          />
-        ))}
-        <path d={'M0 ' + (100 - pct(ceiling)) + 'h800'} stroke="white" strokeDasharray="4 4" />
-      </svg>
-      <div className="js-row">
-        <span style={{ color: '#beabff' }}>Input {max(0)} dBFS</span>
-        <b>Output {max(1)} dBFS</b>
-        <button onClick={() => seek(worst[3])}>
-          Max reduction {(-db(worst[2])).toFixed(1)} dB · {worst[3].toFixed(3)} s
-        </button>
-      </div>
-    </>
   );
 }
 function visible(d: Device, k: string, target: Target) {
@@ -130,13 +94,16 @@ export function Editor(props: Props) {
     [message, status] = useState('Ready'),
     [lane, automation] = useState(''),
     [data, measure] = useState<number[][]>([]),
+    [liveGuard, setLiveGuard] = useState<number[] | undefined>(undefined),
     [tail, tails] = useState(true),
     [play, head] = useState(0),
+    [previewing, setPreviewing] = useState(false),
     [busy, wait] = useState(false);
   const before = useRef<Draft[]>([]),
     after = useRef<Draft[]>([]),
     sliding = useRef(false),
     stopper = useRef<AbortController>(undefined),
+    rafRef = useRef<number>(0),
     source = useRef<AudioBufferSourceNode>(undefined);
   const { d, target, send } = state,
     { id, params: q } = d,
@@ -148,10 +115,15 @@ export function Editor(props: Props) {
   const [roomStart, rs] = useState(span?.start ?? 0),
     [roomEnd, re] = useState(span?.end ?? Math.min(1, c?.length ?? 1));
   const stop = () => {
+    if (rafRef.current) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = 0;
+    }
     stopper.current?.abort();
     source.current?.stop();
     source.current?.disconnect();
     source.current = undefined;
+    setPreviewing(false);
     wait(false);
     head(0);
   };
@@ -163,6 +135,43 @@ export function Editor(props: Props) {
       el.close();
     };
   }, []);
+  useEffect(() => {
+    if (id !== 'jd-guard') {
+      setLiveGuard(undefined);
+      return;
+    }
+    let frame = 0;
+    let lastTick = 0;
+    const poll = (now: number) => {
+      if (document.hidden) {
+        frame = 0;
+        return;
+      }
+      if (now - lastTick >= 50) {
+        lastTick = now;
+        const frames = audio.graph?.suite.meters[d.uid];
+        if (frames && frames.length) setLiveGuard(frames[frames.length - 1]);
+        else setLiveGuard(undefined);
+      }
+      frame = requestAnimationFrame(poll);
+    };
+    const onVis = () => {
+      if (document.hidden) {
+        if (frame) {
+          cancelAnimationFrame(frame);
+          frame = 0;
+        }
+      } else if (!frame) {
+        frame = requestAnimationFrame(poll);
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
+    if (!document.hidden) frame = requestAnimationFrame(poll);
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      if (frame) cancelAnimationFrame(frame);
+    };
+  }, [audio, d.uid, id]);
   const edit = (s: Draft, group = false) => {
     stop();
     measure([]);
@@ -278,21 +287,32 @@ export function Editor(props: Props) {
       const at = ctx.currentTime,
         from = action === 'noise' && c ? c.offset * (c.vocalFx?.tempo ?? 1) : 0;
       node.start(at, from, action === 'noise' ? c!.length * (c!.vocalFx?.tempo ?? 1) : out.b.duration);
+      setPreviewing(true);
       const playing = () => {
-        if (token.signal.aborted || node !== source.current) return;
-        const seconds = Math.max(0, ctx.currentTime - at) + (selection?.start ?? 0);
-        head(
-          ((map.secondsToTicks(seconds) - (d.range?.[0] ?? 0)) /
-            (beat * [1, bar / beat / 2, bar / beat, (2 * bar) / beat, (4 * bar) / beat][q.length] || last) +
-            10000) %
-            1,
-        );
-        requestAnimationFrame(playing);
+        if (token.signal.aborted || node !== source.current) {
+          rafRef.current = 0;
+          return;
+        }
+        if (!document.hidden) {
+          const seconds = Math.max(0, ctx.currentTime - at) + (selection?.start ?? 0);
+          head(
+            ((map.secondsToTicks(seconds) - (d.range?.[0] ?? 0)) /
+              (beat * [1, bar / beat / 2, bar / beat, (2 * bar) / beat, (4 * bar) / beat][q.length] || last) +
+              10000) %
+              1,
+          );
+        }
+        rafRef.current = requestAnimationFrame(playing);
       };
       node.onended = () => {
+        if (rafRef.current) {
+          cancelAnimationFrame(rafRef.current);
+          rafRef.current = 0;
+        }
         node.disconnect();
         if (source.current === node) {
           source.current = undefined;
+          setPreviewing(false);
           head(0);
         }
       };
@@ -447,14 +467,16 @@ export function Editor(props: Props) {
               <>
                 <p>
                   {q.detector
-                    ? 'True Peak · 8× detection · 0.35 dB margin · meters show sample peaks'
+                    ? 'True Peak · 8× detection · 0.35 dB margin'
                     : 'Sample Peak'}{' '}
-                  · {target === 'master' ? 'Replaces Glue & Limiter on the master. ' : ''}
-                  {!d.enabled ? 'Protection OFF' : ''} {latency(d, 48000)} samples at 48 kHz
+                  · {target === 'master' ? 'Vervangt Glue & Limiter op de master. ' : ''}
+                  {!d.enabled ? 'Bescherming UIT · ' : ''}
+                  {latency(d, 48000)} samples bij 48 kHz
                 </p>
-                <Meter
+                <LimiterVisualizer
+                  d={d}
                   data={data}
-                  ceiling={q.ceiling}
+                  liveFrame={liveGuard}
                   seek={(n) => {
                     seek(n);
                     close();
@@ -462,19 +484,7 @@ export function Editor(props: Props) {
                 />
               </>
             )}
-            {echo && (
-              <div className="js-stat">
-                <strong>
-                  {delayMs(q, p.bpm).toFixed(2)} <small>ms</small>
-                </strong>
-                <span>
-                  {p.bpm} BPM ·{' '}
-                  {d.range ? 'Echo Throw · only the marked interval feeds the echo' : 'Continuous feed'}
-                  <br />
-                  Feedback and cross feedback share a 96% limit.
-                </span>
-              </div>
-            )}
+            {echo && <EchoVisualizer d={d} bpm={p.bpm} activeAudio={previewing} />}
             {space && q.mode === 5 && (
               <label>
                 Custom IR · local browser only{' '}
@@ -496,18 +506,7 @@ export function Editor(props: Props) {
                 {d.ir ? 'Linked · ' + d.ir.slice(0, 8) : 'Choose an IR'}
               </label>
             )}
-            {space && q.mode !== 5 && (
-              <div className="js-stat">
-                <strong>
-                  {q.decay.toFixed(1)} <small>s</small>
-                </strong>
-                <span>
-                  {q.pre} ms predelay · {fields[id].mode[5]![q.mode]}
-                  <br />
-                  Seed {q.seed} · stereo impulse
-                </span>
-              </div>
-            )}
+            {space && <SpaceVisualizer d={d} activeAudio={previewing} />}
             {target === 'returns' && (
               <div className="js-row">
                 100% wet · changes affect every connected track{' '}
@@ -555,23 +554,13 @@ export function Editor(props: Props) {
                     Noise Only
                   </button>
                 </div>
-                {d.profile && (
-                  <>
-                    <p>
-                      {d.profile.source.startsWith('Mic') ? 'Microphone · ' : ''}
-                      {d.profile.floor.toFixed(1)} dBFS RMS · {d.profile.rate} Hz · 513 bands ·{' '}
-                      {((latency(d, d.profile.rate) * 1000) / d.profile.rate).toFixed(2)} ms processing delay
-                    </p>
-                    <svg className="js-wave" viewBox="0 0 513 100" preserveAspectRatio="none">
-                      <path
-                        stroke="var(--mint)"
-                        d={d.profile.power
-                          .map((v, i) => 'M' + i + ' 100V' + Math.min(100, 50 - 10 * Math.log10(v + 1e-10)))
-                          .join(' ')}
-                      />
-                    </svg>
-                  </>
-                )}
+                <DenoiseVisualizer
+                  d={d}
+                  learning={busy && message.toLowerCase().includes('learning')}
+                  processingDelayMs={
+                    d.profile ? (latency(d, d.profile.rate) * 1000) / d.profile.rate : undefined
+                  }
+                />
               </>
             )}
             {(clean || echo || grid) && target !== 'returns' && (
@@ -634,69 +623,58 @@ export function Editor(props: Props) {
             <div className="js-controls">
               {Object.entries(fields[id])
                 .filter(([k]) => visible(d, k, target))
-                .map(([k, [label, init, min, max, step = 1, items]]) => (
-                  <div
-                    key={id + k}
-                    className="js-field"
-                    onContextMenu={(e) => {
-                      if (automatable(id, k) && !(q.detector && k === 'ceiling')) {
-                        e.preventDefault();
-                        automation(k);
-                      }
-                    }}
-                    onDoubleClick={() => change(k, init)}
-                  >
-                    <div className="js-row">
-                      <label htmlFor={'jd-' + k}>{q.detector && k === 'ceiling' ? 'Ceiling dBTP' : label}</label>
-                      {automatable(id, k) && !(q.detector && k === 'ceiling') && (
-                        <button
-                          aria-label={'Automate ' + label}
-                          aria-pressed={!!d.automation?.[k]}
-                          onClick={() => automation(k === lane ? '' : k)}
-                        >
-                          ∿
-                        </button>
-                      )}
-                      {!items && (
-                        <input
-                          id={'jd-' + k}
-                          key={d.uid + k + q[k]}
-                          type="number"
-                          min={min}
-                          max={max}
-                          step={step}
-                          defaultValue={+q[k].toFixed(3)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') e.currentTarget.blur();
-                          }}
-                          onBlur={(e) => {
-                            if (+e.target.value !== q[k]) change(k, +e.target.value);
-                          }}
-                        />
-                      )}
-                    </div>
-                    {items ? (
-                      <select id={'jd-' + k} value={q[k]} onChange={(e) => change(k, +e.target.value)}>
-                        {items.map((v, i) => (
-                          <option value={i} key={v}>
-                            {v}
-                          </option>
-                        ))}
-                      </select>
-                    ) : (
-                      <input
-                        aria-label={label + ' slider'}
-                        type="range"
+                .map(([k, [label, init, min, max, step = 1, items]]) => {
+                  const displayLabel = q.detector && k === 'ceiling' ? 'Ceiling dBTP' : label;
+                  const canAuto = automatable(id, k) && !(q.detector && k === 'ceiling');
+                  if (items) {
+                    return (
+                      <div key={id + k} className="js-field js-field-select">
+                        <div className="js-row">
+                          <label htmlFor={'jd-' + k}>{displayLabel}</label>
+                          {canAuto && (
+                            <button
+                              type="button"
+                              aria-label={'Automate ' + label}
+                              aria-pressed={!!d.automation?.[k]}
+                              onClick={() => automation(k === lane ? '' : k)}
+                            >
+                              ∿
+                            </button>
+                          )}
+                        </div>
+                        <select id={'jd-' + k} value={q[k]} onChange={(e) => change(k, +e.target.value)}>
+                          {items.map((v, i) => (
+                            <option value={i} key={v}>
+                              {v}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    );
+                  }
+                  const unitMatch = displayLabel.match(/\s(dBTP|dBFS|dB|ms|Hz|%|s)$/);
+                  const unit = unitMatch ? unitMatch[1] : '';
+                  const shortLabel = unit ? displayLabel.slice(0, -unit.length).trim() : displayLabel;
+                  return (
+                    <div key={id + k} className="js-field js-field-knob">
+                      <StudioKnob
+                        label={shortLabel}
+                        unit={unit}
+                        value={q[k]}
                         min={min}
                         max={max}
                         step={step}
-                        value={q[k]}
-                        onPointerUp={() => (sliding.current = false)}
-                        onChange={(e) => change(k, +e.target.value, true)}
+                        defaultValue={init}
+                        bipolar={min < 0 && max > 0}
+                        accent={guard ? 'amber' : 'mint'}
+                        automated={!!d.automation?.[k]}
+                        onChange={(v) => change(k, v, true)}
+                        onCommitEnd={() => (sliding.current = false)}
+                        onAutomate={canAuto ? () => automation(k === lane ? '' : k) : undefined}
                       />
-                    )}
-                  </div>
-                ))}
+                    </div>
+                  );
+                })}
             </div>
             {lane && fields[id][lane] && !(q.detector && lane === 'ceiling') && (
               <Curve
