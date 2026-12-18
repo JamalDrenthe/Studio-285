@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
 :root {
+  --studio-css-ready: 1;
   --daw-bg-deep: #0b0f17;
   --daw-bg-panel: #121722;
   --daw-bg-surface: #182030;
