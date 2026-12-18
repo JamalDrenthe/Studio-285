@@ -19,8 +19,8 @@ import {
   Sliders,
   Square,
 } from 'lucide-react';
-import { StudioRecordings } from './StudioRecordings';
-import { StudioAccountCenter } from './StudioAccountCenter';
+import { StudioMenu, readStudioInputDevice, writeStudioInputDevice, type VocalEntryCommand } from './StudioMenu';
+import { readRecordCountIn, writeRecordCountIn } from '../../utils/studioShortcuts';
 import { TempoControls } from './TempoControls';
 import './productionToolbar.css';
 import { useShallow } from 'zustand/react/shallow';
@@ -37,7 +37,7 @@ const WORKSPACE_TABS: Array<{ id: WorkspaceView; label: string; shortcut: string
   { id: 'mixer', label: 'Mixer', shortcut: 'F9', icon: <Sliders className="w-3.5 h-3.5" /> },
 ];
 
-export const TopTransportBar: React.FC<{vocal:()=>void}> = ({vocal}) => {
+export const TopTransportBar: React.FC<{vocal:(command?:VocalEntryCommand)=>void}> = ({vocal}) => {
   const activeView = useDawStore((s) => s.activeView);
   const isPlaying = useDawStore((s) => s.isPlaying);
   const isRecording = useDawStore((s) => s.isRecording);
@@ -54,6 +54,31 @@ export const TopTransportBar: React.FC<{vocal:()=>void}> = ({vocal}) => {
   const activeProjectName = useDawStore((s) => s.activeProjectName);
   const projectFilename = formatProjectFilename(activeProjectName);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [countIn, setCountIn] = useState(readRecordCountIn);
+  const [input, setInput] = useState(readStudioInputDevice);
+  const [inputs, setInputs] = useState<MediaDeviceInfo[]>([]);
+  const [exporting, setExporting] = useState(false);
+  const [exportStatus, setExportStatus] = useState('');
+  useEffect(()=>{
+    if(!moreOpen)return;
+    let active=true;
+    const enumerate=()=>void navigator.mediaDevices?.enumerateDevices().then(devices=>{
+      if(active)setInputs(devices.filter(d=>d.kind==='audioinput'));
+    }).catch(()=>{});
+    enumerate();
+    navigator.mediaDevices?.addEventListener('devicechange',enumerate);
+    return ()=>{active=false;navigator.mediaDevices?.removeEventListener('devicechange',enumerate);};
+  },[moreOpen]);
+  const exportWav=async()=>{
+    if(exporting)return;
+    setExporting(true);setExportStatus('Export opening…');
+    try{const file=await import('../../utils/studioFileExport');await file.exportStudioWav();setExportStatus('WAV export ready.');}
+    catch(e){setExportStatus(e instanceof Error?e.message:'Could not export WAV.');}
+    finally{setExporting(false);}
+  };
+  const openVocal=(command:VocalEntryCommand)=>{
+    setMoreOpen(false);vocal(command);
+  };
   const [metronomeAnnouncement, setMetronomeAnnouncement] = useState('');
   const moreRoot = useRef<HTMLDivElement>(null);
   const moreButton = useRef<HTMLButtonElement>(null);
@@ -166,10 +191,11 @@ export const TopTransportBar: React.FC<{vocal:()=>void}> = ({vocal}) => {
     <header aria-label="Production toolbar" className="production-toolbar" onKeyDown={event => {
       if ((event.code === 'Space' || event.key === ' ') && event.target instanceof HTMLButtonElement) event.stopPropagation();
     }}>
+      {exportStatus && <p role="status" className="px-3 py-1 text-xs text-cyan-100">{exportStatus}</p>}
       <div className="daw-panel production-toolbar-shell">
         <div className="production-identity">
           <JdBrandMark />
-          <button type="button" className="production-vocal" onClick={vocal} title="Back to Vocal Studio">
+          <button type="button" className="production-vocal" onClick={()=>vocal()} title="Back to Vocal Studio">
             <ArrowLeft aria-hidden="true"/> <span>Vocal Studio</span>
           </button>
           <button type="button" onClick={() => setActiveModal('projects')}
@@ -191,10 +217,15 @@ export const TopTransportBar: React.FC<{vocal:()=>void}> = ({vocal}) => {
                 <Menu aria-hidden="true"/>
               </button>
               <div id="production-more-tools" hidden={!moreOpen} className="production-more">
-                <StudioAccountCenter />
-                <StudioRecordings menuItem />
-                {([['copilot', 'Co-Pilot chat'], ['mcpInspector', 'Connections']] as const).map(([id, label]) =>
-                  <button type="button" key={id} onClick={() => {setMoreOpen(false); setActiveModal(id);}}>{label}</button>)}
+                <StudioMenu id="production-studio-settings" onDismiss={()=>setMoreOpen(false)}
+                  input={input} devices={inputs} onInput={value=>{setInput(value);writeStudioInputDevice(value)}} inputBlocked={isRecording}
+                  countIn={countIn} onCountIn={()=>{setCountIn(!countIn);writeRecordCountIn(!countIn)}} countBlocked={isRecording}
+                  onPlugins={()=>openVocal('plugins')} onSessionTools={()=>openVocal('sessionTools')} sessionBlocked={isRecording}
+                  onExport={()=>void exportWav()} exportBlocked={exporting||isRecording}
+                  onConnections={()=>setActiveModal('mcpInspector')}
+                  onMicCheck={()=>openVocal('micCheck')} checkBlocked={isRecording}
+                  onMonitor={()=>openVocal('monitor')} monitorBlocked={isRecording}
+                />
               </div>
             </div>
           </div>
@@ -209,7 +240,7 @@ export const TopTransportBar: React.FC<{vocal:()=>void}> = ({vocal}) => {
             </button>
             <button type="button" aria-label="Stop playback" title="Stop" onClick={() => dawAudioEngine.stop(true)}
               className="production-pad"><Square className="fill-current" /></button>
-            <button type="button" aria-label="Open vocal recorder" title="Open vocal recorder" onClick={vocal}
+            <button type="button" aria-label="Open vocal recorder" title="Open vocal recorder" onClick={()=>vocal()}
               className={'production-pad production-record' + (isRecording ? ' is-recording' : '')}>
               <Mic aria-hidden="true"/>
             </button>
