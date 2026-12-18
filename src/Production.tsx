@@ -1,4 +1,3 @@
-import { useCallback } from 'react';
 import { ProductionShortcuts } from './components/shared/ProductionShortcuts';
 import { MixCopilot } from './components/ai/MixCopilot';
 import { AiCommandModal } from './components/ai/AiCommandModal';
@@ -9,12 +8,12 @@ import { PlaylistView } from './components/playlist/PlaylistView';
 import { ProjectManagerModal } from './components/projects/ProjectManagerModal';
 import { BottomStatusBar } from './components/shared/BottomStatusBar';
 import { TopTransportBar } from './components/shared/TopTransportBar';
+import type { VocalEntryCommand } from './components/shared/StudioMenu';
 import { useDawStore } from './store/useDawStore';
 
-export default function Production({ vocal }: { vocal: (command?:'record'|'input'|'count',clipId?:string) => void }) {
+export default function Production({ vocal }: { vocal: (command?:VocalEntryCommand,clipId?:string) => void }) {
   const samplePlaybackWarning = useDawStore((s) => s.samplePlaybackWarning);
   const activeView = useDawStore((s) => s.activeView);
-  const showVocal=useCallback(()=>vocal(),[vocal]);
   return (
     <div
       data-active-view={activeView}
@@ -22,7 +21,7 @@ export default function Production({ vocal }: { vocal: (command?:'record'|'input
       tabIndex={-1}
       className="h-screen w-screen flex flex-col bg-[#0b0f17] text-slate-100 overflow-hidden"
     >
-      <TopTransportBar vocal={showVocal} />
+      <TopTransportBar vocal={vocal} />
       <ProductionShortcuts vocal={vocal}/>
       {samplePlaybackWarning && (
         <p role="status" className="shrink-0 bg-amber-950/60 px-3 py-1 text-[11px] text-amber-200">
@@ -37,7 +36,7 @@ export default function Production({ vocal }: { vocal: (command?:'record'|'input
       </main>
       <BottomStatusBar />
       <AiCommandModal />
-      <MixCopilot vocal={showVocal} />
+      <MixCopilot />
       <ProjectManagerModal />
     </div>
   );

@@ -1,6 +1,6 @@
 # Studio 285 AI Mix
 
-In Production open Mixer and choose **AI MIX CO PILOT**, or open **Co-Pilot chat** from the Studio menu. The AI button prepares a contextual mix; the separate **Auto Mix lokaal** button makes a deterministic level balance without sending any data, even when Gemini is off. in chat you can also ask to mix with a specific goal or open Mixer, Playlist, Channel Rack, Piano Roll, or Vocal Studio. The same planner handles both mix entry points.
+In Production open Mixer and choose **AI MIX CO PILOT**. The conversation is a nonmodal **Co-Pilot chat** dock in the bottom right corner of Production and Vocal Studio. The same conversation stays open when changing views. The AI button prepares a contextual mix; the separate **Auto Mix lokaal** button makes a deterministic level balance without sending any data, even when Gemini is off. in chat you can also ask to mix with a specific goal or open Mixer, Playlist, Channel Rack, Piano Roll, or Vocal Studio. The same planner handles both mix entry points.
 
 Open a project with loaded, audible audio clips. The browser measures pre-fader RMS and peak for sampled sections of those clips. The request sends numeric measurements, insert IDs, broad roles and your mix instruction; it sends no filenames, raw audio, or vocals by default. In the Co-Pilot, explicitly opt in to an eight-second stereo excerpt and choose its starting bar. The browser renders the current arrangement (including its existing mixer); only that bounded PCM WAV excerpt and the ordinary metrics are sent. There is no mic, screen access or continuous streaming. MIDI-only inserts and unloaded clips are not analyzed. The proposal targets track faders, EQ, compressor, reverb and delay that already exist in Production, not arbitrary new plugins or the master chain. It does not change any original media or generate music. Vocal Studio's existing deterministic Auto Mix is unchanged.
 
@@ -8,7 +8,7 @@ Open a project with loaded, audible audio clips. The browser measures pre-fader 
 
 ## Personal Gemini access
 
-In **Co-Pilot chat → Eigen Gemini sleutel**, enter a key from a billing-enabled
+In **Co-Pilot chat → Gemini instellingen → Eigen Gemini sleutel**, enter a key from a billing-enabled
 Google AI Studio project. Studio uses Gemini 4 Neon, which is not available on
 the free tier. Model charges go to the Google project behind the personal key;
 there is no Studio-wide key or automatic fallback. The account field never
@@ -36,7 +36,7 @@ previous ciphertext unreadable, so users would need to re-enter their keys.
 Set `STUDIO_PERSONAL_GEMINI=true` only after verifying the schema and secret.
 Preview must not access the production vault. No Firebase changes are needed.
 Only store encrypted records and request counts; the chat history is browser
-memory and clears on close. A removed row may still exist as ciphertext in
+memory and clears when the Firebase account changes or the page is reloaded. A removed row may still exist as ciphertext in
 database backups until those backups expire.
 
 ## Verification

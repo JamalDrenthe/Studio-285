@@ -10,7 +10,8 @@ test('Production AI Mix and chat share a proposed mix, preview, accept and one-s
     name:'studio-local-test-identity',enforce:'pre',transform(code,id){
       if(!id.endsWith('/src/firebase/studioCloud.ts'))return;
       return code.replace(/export async function studioMixToken\(\) \{[\s\S]*?\n\}/,
-        'export async function studioMixToken() { return "local-browser-test"; }');
+        'export async function studioMixToken() { return "local-browser-test"; }')
+        .replace(/^export const watchStudioUser = .*$/m,'export const watchStudioUser = cb => { cb({uid:"browser-studio-user",email:null}); return ()=>{}; };');
     },
   }]});
   let browser;
@@ -67,10 +68,8 @@ test('Production AI Mix and chat share a proposed mix, preview, accept and one-s
     assert.deepEqual(await read(),before);
     await button('Verwerpen').click();
     assert.deepEqual(await read(),before);
-    const question=page.getByRole('textbox',{name:'Vraag de Studio Co-Pilot'});
-    await question.fill('Waar vind ik AI Mix?');await button('Stuur').click();
-    await page.getByText('Open Mixer en kies AI Mix Co Pilot.',{exact:false}).waitFor();
-    await question.fill('Mix mijn vocal vooraan');await button('Stuur').click();
+    const goal=page.getByRole('textbox',{name:'Beschrijf je mixdoel'});
+    await goal.fill('Mix mijn vocal vooraan');await button('Maak voorstel').click();
     await button('Accepteren').click();
     const after=await read();
     assert.equal(after.level,Math.min(10,base.gain+2));
@@ -95,18 +94,35 @@ test('Production AI Mix and chat share a proposed mix, preview, accept and one-s
     assert.deepEqual(await read(),before);
 
 
+    await button('Sluit AI Mix').click();
+    await button('Open Co-Pilot chat').click();
+    const chat=page.getByRole('region',{name:'Studio Co-Pilot chat'});
+    await chat.waitFor();
+    assert.equal(await chat.getAttribute('aria-modal'),null);
+    const desk=await chat.boundingBox(); assert.ok(desk.x>900&&desk.y>100);
     await page.setViewportSize({width:390,height:844});
+    const mobile=await chat.boundingBox(); assert.ok(mobile.x>=0&&mobile.x+mobile.width<=390);
+    await button('Gemini instellingen').click();
     await page.getByLabel('Gemini API sleutel',{exact:true}).fill(fakeKey);
     await page.getByRole('checkbox',{name:/Facturering staat aan/}).check();
     await button('Gemini sleutel opslaan').click();
     await page.getByText('Sleutel versleuteld opgeslagen.',{exact:false}).waitFor();
     assert.equal(await page.getByLabel('Sleutel vervangen',{exact:true}).inputValue(),'');
-    await question.fill('Wat is een high pass?');await button('Stuur').click();
+    await button('Gemini instellingen').click();
+    const question=page.getByRole('textbox',{name:'Vraag de Studio Co-Pilot'});
+    await question.fill('Wat is een high pass?');await question.press('Enter');
     await page.getByText('Een high pass laat hoge frequenties door.',{exact:false}).waitFor();
     assert.equal(await page.locator('body').innerText().then(x=>x.includes(fakeKey)),false);
+    await question.fill('Open Playlist');await button('Versturen').click();
+    await page.locator('[data-active-view="playlist"]').waitFor();
+    await button('Sluit Co-Pilot chat').click();await chat.waitFor({state:'hidden'});
+    await button('Vocal Studio').click();
+    await page.getByRole('banner',{name:'Vocal Studio project'}).waitFor();
+    await button('Open Co-Pilot chat').click();
+    await chat.getByText('Vocal Studio · Gemini Neon',{exact:true}).waitFor();
+    await chat.getByText('Een high pass laat hoge frequenties door.',{exact:false}).waitFor();
+    await button('Gemini instellingen').click();
     await button('Sleutel verwijderen').click();
     await page.getByText('De sleutel is uit Studio 285 verwijderd.',{exact:false}).waitFor();
-    await question.fill('Open Playlist');await button('Stuur').click();
-    await page.locator('[data-active-view="playlist"]').waitFor();
   }finally{await browser?.close();await server.close();}
 });

@@ -1,4 +1,6 @@
 import Studio from './vocal/Studio';
+import type { VocalEntryCommand } from './components/shared/StudioMenu';
+import {FloatingCopilot} from './components/ai/FloatingCopilot';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { dawAudioEngine } from './audio/DawAudioEngine';
 import { useDawStore } from './store/useDawStore';
@@ -8,7 +10,7 @@ const Production = lazy(() => import('./Production'));
 export default function App() {
   const [pitchId,requestPitch]=useState<string>()
   const [vocal, setVocal] = useState(!new URLSearchParams(location.search).has('production'));
-  const [recorderCommand,setRecorderCommand]=useState<'record'|'input'|'count'|undefined>();
+  const [recorderCommand,setRecorderCommand]=useState<VocalEntryCommand | undefined>();
   const setSunoStatus = useDawStore((s) => s.setSunoStatus);
   const setLyriaStatus = useDawStore((s) => s.setLyriaStatus);
   const setAiAssets = useDawStore((s) => s.setAiAssets);
@@ -93,9 +95,8 @@ export default function App() {
     };
   }, [setAiAssets, setAiJob, setLyriaStatus, setSunoStatus, setTelemetry, vocal]);
 
-  if (vocal) return <Studio initialPitch={pitchId} produce={() => {setRecorderCommand(undefined);setVocal(false);}} initialCommand={recorderCommand} />;
-
-  return (
+  return <>
+    {vocal ? <Studio initialPitch={pitchId} produce={() => {setRecorderCommand(undefined);setVocal(false);}} initialCommand={recorderCommand} /> :
     <Suspense fallback={<p>Loading Production…</p>}>
       <Production
         vocal={(command,clipId) => {
@@ -110,6 +111,7 @@ export default function App() {
           }).catch(e => useDawStore.setState({samplePlaybackWarning:e instanceof Error ? e.message : 'Project sync failed.'}));
         }}
       />
-    </Suspense>
-  );
+    </Suspense>}
+    <FloatingCopilot view={vocal ? 'Vocal Studio' : 'Production'}/>
+  </>;
 }

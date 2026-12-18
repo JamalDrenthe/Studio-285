@@ -16,7 +16,7 @@ test('private starter loads four editable tracks, leaves guest demo and saved wo
         const fixture=owner?{uid:'fixture-user',emailVerified:true,email:'info@jamaldrenthe.com',getIdToken:async()=>'fixture-token'}:null;
         const auth={currentUser:fixture};
       `)
-      .replaceAll('onAuthStateChanged(auth, cb)','(queueMicrotask(()=>cb(fixture)),()=>{})')
+      .replace(/onAuthStateChanged\(auth,\s*cb\)/g,'(queueMicrotask(()=>cb(fixture)),()=>{})')
       .replace(' const snaps = await getDocs(query(documents(expected), where(\'name\', \'==\', name), limit(25)));', `
         const p=session();
         p.name=name; p.bpm=92;

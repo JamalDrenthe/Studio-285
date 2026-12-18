@@ -28,7 +28,7 @@ test(
     const fixture={uid:'alice',email:'info@jamaldrenthe.com',emailVerified:true,getIdToken:async()=>'fixture'}
     const auth={currentUser:fixture}`,
               )
-              .replaceAll('onAuthStateChanged(auth, cb)', '(cb(fixture),()=>{})')
+              .replace(/onAuthStateChanged\(auth,\s*cb\)/g, '(cb(fixture),()=>{})')
               .replace(
                 'const db = getFirestore(app);',
                 `

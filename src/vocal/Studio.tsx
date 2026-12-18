@@ -13,19 +13,16 @@ import {
   Cloud,
   Download,
   FolderOpen,
-  Headphones,
   Import,
   Layers,
   Mic2,
   Menu,
   Timer,
   Minus,
-  Settings2,
   Music2,
   Pause,
   Play,
   Plus,
-  Plug,
   Redo2,
   Save,
   Scissors,
@@ -79,7 +76,8 @@ import {
   storeAudio,
 } from './storage';
 import type { VocalDocument } from '../firebase/studioCloud';
-import { StudioAccountCenter } from '../components/shared/StudioAccountCenter';
+import { AiCommandModal } from '../components/ai/AiCommandModal';
+import { StudioMenu, readStudioInputDevice, writeStudioInputDevice, type VocalEntryCommand } from '../components/shared/StudioMenu';
 import { PrivateSamplePacks } from '../components/shared/PrivateSamplePacks';
 import { dawAudioEngine } from '../audio/DawAudioEngine';
 import { Recording, LegacyPanel, LivePanel, Meter, Range, time, tint, Wave } from './Controls';
@@ -115,7 +113,7 @@ function download(blob: Blob, name: string, extension = '.wav') {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 type Mode = 'idle' | 'busy' | 'play' | 'record';
-export default function Studio({ produce, initialCommand, initialPitch }: { initialPitch?:string;  produce: () => void; initialCommand?:'record'|'input'|'count' }) {
+export default function Studio({ produce, initialCommand, initialPitch }: { initialPitch?:string;  produce: () => void; initialCommand?:VocalEntryCommand }) {
   const [audio] = useState(() => new VocalAudio()),
     [p, set] = useState(session),
     [selected, select] = useState(''),
@@ -125,10 +123,10 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
     [status, message] = useState('Opening session…');
   const [tab, panel] = useState('Live FX'),
     [zoom, setZoom] = useState(48),
-    [input, device] = useState(''),
+    [input, device] = useState(readStudioInputDevice),
     [devices, inputs] = useState<MediaDeviceInfo[]>([]);
   const [studioMenu, setStudioMenu] = useState(false);
-  const [studioSettings, setStudioSettings] = useState(false);
+  const showConnections = useDawStore(s=>s.activeModal==='mcpInspector');
   const [hiddenRackFor, setHiddenRackFor] = useState('');
   const pluginCatalog = useRef<HTMLDialogElement>(null);
   const pluginDestination = useRef<TrackPluginId | null>(null);
@@ -869,6 +867,10 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
     if(!initialCommand||startedByShortcut.current||!ready||mode!=='idle')return;
     startedByShortcut.current=true;
     if(initialCommand==='count')leadIn(!count);
+    else if(initialCommand==='plugins')openPluginCatalog(menuToggle.current);
+    else if(initialCommand==='sessionTools')tools(true);
+    else if(initialCommand==='micCheck')void testMic();
+    else if(initialCommand==='monitor')void toggleMonitor(recordTarget);
     else void play(true,cursor,p,initialCommand==='input');
   },[initialCommand,ready,mode]);
   useEffect(() => {
@@ -1057,83 +1059,6 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
       <PluginCatalog onSuite={req=>{pluginCatalog.current?.close();suite(req)}} panel={pluginCatalog} track={t} onPick={pickStudioPlugin} onClip={pickClipPlugin}
         clipUnavailable={!c || !src ? 'Selecteer eerst een audioclip om deze effecten te openen.' : locked || running ? 'Stop de opname of wacht tot de bewerking klaar is.' : ''} onDismiss={finishPluginCatalog} />
       <header className="v-head" aria-label="Vocal Studio project">
-        <div className="v-chrome-menu" ref={chromeMenu} onKeyDown={(event) => {
-          if (studioMenu && event.key === 'Escape') {
-            event.stopPropagation();
-            setStudioMenu(false);
-            menuToggle.current?.focus();
-          }
-        }}>
-          <button className="v-menu-toggle" ref={menuToggle} type="button" aria-label="Studio menu"
-            aria-expanded={studioMenu} aria-controls="v-studio-menu" onClick={() => setStudioMenu(!studioMenu)}>
-            <Menu size={22} />
-          </button>
-          <div className="v-menu-panel" id="v-studio-menu" hidden={!studioMenu}>
-            <StudioAccountCenter />
-            <button type="button" aria-haspopup="dialog" aria-controls="v-plugin-catalog" onClick={() => {
-              setStudioMenu(false);
-              openPluginCatalog(menuToggle.current);
-            }}>
-              <Plug size={18} /> Plug-ins
-            </button>
-            <button type="button" aria-pressed={!!range.countIn} disabled={running} onClick={() => leadIn(!range.countIn)}>
-              <Timer size={18} /> Count-in
-            </button>
-            <div className="v-device">
-              <Mic2 size={17} />
-              <select
-                aria-label="Input device"
-                disabled={running || locked || monitorBusy || !!monitorId}
-                value={input}
-                onChange={(e) => device(e.target.value)}
-              >
-                <option value="">Default Mic</option>
-                {devices
-                  .filter((d) => d.deviceId)
-                  .map((d, i) => (
-                    <option key={d.deviceId} value={d.deviceId}>
-                      {d.label || 'Input ' + (i + 1)}
-                    </option>
-                  ))}
-              </select>
-              <Meter node={() => audio.input} />
-            </div>
-            <button disabled={running||locked} onClick={()=>{setStudioMenu(false);tools(true)}}>Session tools</button>
-            <button disabled={running || locked || !p.clips.length} onClick={() => {
-              setStudioMenu(false);
-              void run(async () => {
-                download(await audio.export(p), p.name);
-                message('Mix exported · stereo WAV');
-              });
-            }}>
-              <Download size={18} /> Export WAV
-            </button>
-            <button className="v-menu-settings" type="button" aria-expanded={studioSettings} aria-controls="v-studio-settings"
-              onClick={() => setStudioSettings(!studioSettings)}>
-              <Settings2 size={18} /> Instellingen <ChevronDown size={14} />
-            </button>
-            <div className="v-menu-options" id="v-studio-settings" hidden={!studioSettings}>
-              <button
-                aria-pressed={checking}
-                title="Check input level for 8 seconds without recording"
-                disabled={monitorBusy || running || (locked && !checking)}
-                onClick={() => (checking ? check(false) : void testMic())}
-              >
-                <Mic2 size={14} />
-                {checking ? 'End check' : 'Mic check'}
-              </button>
-              <button
-                aria-pressed={monitorId === recordTarget.id}
-                disabled={locked || monitorBusy}
-                title="Use headphones to prevent feedback"
-                onClick={() => void toggleMonitor(recordTarget)}
-              >
-                <Headphones size={16} />
-                {monitorId === recordTarget.id ? 'Monitor on' : 'Monitor'}
-              </button>
-            </div>
-          </div>
-        </div>
         <div className="v-brand">
           <JdBrandMark />
           <span>STUDIO <strong>285</strong></span>
@@ -1151,7 +1076,38 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
         <button className="v-production-link" disabled={running || locked} onClick={() => void run(switchMode)}>
           <Layers size={19} /> Production
         </button>
+        <div className="v-chrome-menu" ref={chromeMenu} onKeyDown={(event) => {
+          if (studioMenu && event.key === 'Escape') {
+            event.stopPropagation();
+            setStudioMenu(false);
+            menuToggle.current?.focus();
+          }
+        }}>
+          <button className="v-menu-toggle" ref={menuToggle} type="button" aria-label="Studio menu"
+            aria-expanded={studioMenu} aria-controls="v-studio-menu" onClick={() => setStudioMenu(!studioMenu)}>
+            <Menu size={22} />
+          </button>
+          <div className="v-menu-panel" id="v-studio-menu" hidden={!studioMenu}>
+            <StudioMenu id="v-studio-settings" onDismiss={() => setStudioMenu(false)}
+              input={input} devices={devices} onInput={value=>{device(value);writeStudioInputDevice(value)}}
+              inputBlocked={running||locked||monitorBusy||!!monitorId} meter={<Meter node={() => audio.input} />}
+              countIn={!!range.countIn} countBlocked={running} onCountIn={()=>leadIn(!range.countIn)}
+              onPlugins={()=>openPluginCatalog(menuToggle.current)}
+              sessionBlocked={running||locked} onSessionTools={()=>tools(true)}
+              exportBlocked={running||locked||!p.clips.length} onExport={()=>void run(async()=>{
+                download(await audio.export(p),p.name);
+                message('Mix exported · stereo WAV');
+              })}
+              onConnections={()=>useDawStore.getState().setActiveModal('mcpInspector')}
+              checking={checking} checkBlocked={monitorBusy||running||(locked&&!checking)}
+              onMicCheck={()=>checking?check(false):void testMic()}
+              monitoring={monitorId===recordTarget.id} monitorBlocked={locked||monitorBusy}
+              onMonitor={()=>void toggleMonitor(recordTarget)}
+            />
+          </div>
+        </div>
       </header>
+      {showConnections&&<AiCommandModal />}
       <div className="v-transport" aria-label="Vocal transport" role="group">
         <div className="v-row">
           <button disabled={locked} title="Return to start" onClick={() => void stop(true)}>

@@ -1125,8 +1125,10 @@
   position: absolute;
   z-index: 1;
   top: calc(100% + 6px);
-  left: 0;
-  width: min(250px,calc(100vw - 22px));
+  right: 0;
+  width: min(270px,calc(100vw - 22px));
+  max-height: min(72dvh, 550px);
+  overflow: auto;
   padding: 6px;
   color: #eff5ff;
   background: linear-gradient(150deg,#1b2939fa,#101924fa 62%,#111b29fc);
@@ -1292,17 +1294,18 @@
 @media (max-width: 640px) {
   .v-studio .v-head {
     display: grid;
-    grid-template-columns: 44px minmax(0,1fr) max-content;
+    grid-template-columns: minmax(0,1fr) max-content 44px;
     padding: 7px 9px 9px;
     gap: 5px 7px;
   }
   .v-studio .v-head .v-brand { font-size: clamp(13px,3.8vw,18px); gap: 5px; }
   .v-brand .jd-brand-mark img { height: 26px; }
-  .v-studio .v-head .v-project { grid-row: 2; grid-column: 1 / 3; max-width: none; min-height: 44px; }
+  .v-studio .v-head .v-project { grid-row: 2; grid-column: 1; max-width: none; min-height: 44px; }
   .v-head .v-project > span { font-size: 13px; }
-  .v-studio .v-history { grid-row: 2; grid-column: 3; justify-self: end; gap: 0; }
+  .v-studio .v-history { grid-row: 2; grid-column: 2 / 4; justify-self: end; gap: 0; }
   .v-studio .v-history button { width: 40px; }
-  .v-studio .v-production-link { grid-row: 1; grid-column: 3; font-size: 12px; gap: 4px; }
+  .v-studio .v-head .v-chrome-menu { grid-row: 1; grid-column: 3; }
+  .v-studio .v-production-link { grid-row: 1; grid-column: 2; font-size: 12px; gap: 4px; }
   .v-studio .v-production-link svg { width: 16px; }
   .v-studio .v-transport {
     display: grid;
@@ -1441,3 +1444,6 @@
 .v-track-plugin-slot .v-row { margin-bottom: 6px; justify-content: space-between; }
 .v-track-plugin-slot .v-row h4 { margin: 0; }
 .v-track-plugin-slot .v-row button { min-width: 39px; }
+
+/* The active dropdown stays clickable above the nonmodal Co-Pilot dock. */
+.v-studio .v-head:has(.v-menu-toggle[aria-expanded='true']) { z-index: 48; }
