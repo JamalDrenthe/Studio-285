@@ -82,3 +82,10 @@ test('missing budget storage, insufficient balance, and a failed provider cannot
   assert.equal((await handle(request(),single)).status,429);
   assert.equal(calls,1);
 });
+
+test('Cloudflare dispatches the mix endpoint to a Pages Function',async()=>{
+  const {readFile}=await import('node:fs/promises');
+  const routes=JSON.parse(await readFile(new URL('../public/_routes.json',import.meta.url),'utf8'));
+  assert.ok(routes.include.includes('/api/studio/mix'));
+  assert.ok(!routes.exclude.includes('/api/studio/mix'));
+});
