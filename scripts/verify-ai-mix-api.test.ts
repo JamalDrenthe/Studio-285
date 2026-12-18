@@ -49,3 +49,10 @@ test('listening forwards only a verified bounded WAV after explicit client inclu
   assert.equal((await handle(request({...payload,audioWav:'Y'.repeat(1_100_000)}),env)).status,413);
   assert.equal(calls,1);
 });
+
+test('Cloudflare dispatches the mix endpoint to a Pages Function',async()=>{
+  const {readFile}=await import('node:fs/promises');
+  const routes=JSON.parse(await readFile(new URL('../public/_routes.json',import.meta.url),'utf8'));
+  assert.ok(routes.include.includes('/api/studio/mix'));
+  assert.ok(!routes.exclude.includes('/api/studio/mix'));
+});
