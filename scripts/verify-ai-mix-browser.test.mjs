@@ -22,6 +22,15 @@ test('Production AI Mix and chat share a proposed mix, preview, accept and one-s
     page.setDefaultTimeout(7500);
     const requests=[];
     await page.route('**/*',r=>r.request().url().startsWith(origin)||r.request().url().startsWith('blob:')?r.continue():r.abort());
+    let configured=false;
+    const fakeKey='AQ.'+'k'.repeat(30);
+    await page.route('**/api/studio/copilot',async route=>{
+      const method=route.request().method();
+      if(method==='PUT'){assert.deepEqual(route.request().postDataJSON(),{key:fakeKey,paid:true});configured=true;}
+      if(method==='DELETE')configured=false;
+      if(method==='POST'){assert.deepEqual(route.request().postDataJSON(),{message:'Wat is een high pass?'});return route.fulfill({json:{text:'Een high pass laat hoge frequenties door.'}});}
+      return route.fulfill({json:{configured}});
+    });
     await page.route('**/api/studio/mix',async route=>{
       const data=route.request().postDataJSON();requests.push(data);
       assert.equal(data.channels.length,1);
@@ -86,6 +95,17 @@ test('Production AI Mix and chat share a proposed mix, preview, accept and one-s
     assert.deepEqual(await read(),before);
 
 
+    await page.setViewportSize({width:390,height:844});
+    await page.getByLabel('Gemini API sleutel',{exact:true}).fill(fakeKey);
+    await page.getByRole('checkbox',{name:/Facturering staat aan/}).check();
+    await button('Gemini sleutel opslaan').click();
+    await page.getByText('Sleutel versleuteld opgeslagen.',{exact:false}).waitFor();
+    assert.equal(await page.getByLabel('Sleutel vervangen',{exact:true}).inputValue(),'');
+    await question.fill('Wat is een high pass?');await button('Stuur').click();
+    await page.getByText('Een high pass laat hoge frequenties door.',{exact:false}).waitFor();
+    assert.equal(await page.locator('body').innerText().then(x=>x.includes(fakeKey)),false);
+    await button('Sleutel verwijderen').click();
+    await page.getByText('De sleutel is uit Studio 285 verwijderd.',{exact:false}).waitFor();
     await question.fill('Open Playlist');await button('Stuur').click();
     await page.locator('[data-active-view="playlist"]').waitFor();
   }finally{await browser?.close();await server.close();}

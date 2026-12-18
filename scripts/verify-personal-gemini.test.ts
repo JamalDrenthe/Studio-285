@@ -1,0 +1,57 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {createCopilotHandler} from '../functions/api/studio/copilot';
+import {createMixHandler} from '../functions/api/studio/mix';
+import {cipher,openKey,reservePersonal} from '../server-support/studioGeminiVault';
+import {fixtureKey,makeFixture} from './studio-gemini-fixture';
+const origin='https://studio.example';
+const call=(method:string,body?:object,from=origin)=>new Request(origin+'/api/studio/copilot',{method,headers:{Origin:from,'Content-Type':'application/json'},body:body&&JSON.stringify(body)});
+const alice=async()=>({status:200,uid:'alice'});
+const bob=async()=>({status:200,uid:'bob'});
+test('vault encrypts personal keys with an account-bound nonce and never returns plaintext',async()=>{
+  const {env,sqlite}=await makeFixture();
+  const a=createCopilotHandler(alice);
+  const input={key:fixtureKey,paid:true};
+  assert.equal((await a(call('PUT',input,'https://different.example'),env)).status,403);
+  assert.equal((await a(call('PUT',{...input,paid:false}),env)).status,400);
+  assert.equal((await a(call('PUT',{...input,uid:'bob'}),env)).status,400);
+  assert.deepEqual(await (await a(call('PUT',input),env)).json(),{configured:true});
+  const get=()=>String(sqlite.prepare("SELECT sealed FROM studio_gemini_keys WHERE uid='alice'").get()?.sealed);
+  const first=get();
+  assert.ok(first.startsWith('v1.'));
+  assert.ok(!first.includes(fixtureKey));
+  await a(call('PUT',input),env);
+  assert.notEqual(get(),first);
+  await assert.rejects(openKey((await cipher(env.STUDIO_GEMINI_VAULT_KEY))!,'bob',get()));
+  assert.deepEqual(await (await createCopilotHandler(bob)(call('GET'),env)).json(),{configured:false});
+  assert.deepEqual(await (await a(call('GET'),env)).json(),{configured:true});
+  assert.equal((await createCopilotHandler(async(_r,entitlement)=>entitlement?{status:403}:{uid:'alice',status:200})(call('DELETE'),env)).status,200);
+  assert.deepEqual(await (await a(call('GET'),env)).json(),{configured:false});
+});
+test('chat calls only the paid model using the saved key, refuses secrets in prompts and shares its cooldown',async()=>{
+  const {env}=await makeFixture('alice');
+  let calls=0;
+  const handler=createCopilotHandler(alice,async(url,params)=>{
+    calls++;
+    assert.match(String(url),/^https:\/\/generativelanguage.googleapis.com\/v1beta\/models\/gemini-4-neon:generateContent$/);
+    assert.equal(new Headers(params?.headers).get('x-goog-api-key'),fixtureKey);
+    assert.equal(params?.redirect,'error');
+    assert.ok(!String(params?.body).includes(fixtureKey));
+    return Response.json({candidates:[{content:{parts:[{thought:true,text:'hidden'},{text:'Gebruik EQ.'}]}}]});
+  });
+  assert.equal((await handler(call('POST',{message:fixtureKey}),env)).status,400);
+  assert.deepEqual(await (await handler(call('POST',{message:'Wat is een high pass?'}),env)).json(),{text:'Gebruik EQ.'});
+  const mix=createMixHandler(alice,async()=>{throw Error('must not fetch')});
+  assert.equal((await mix(call('POST',{goal:'Maak een mix',channels:[{id:7,role:'vocal',rms:-18,peak:-6,fader:0}]}),env)).status,429);
+  assert.equal(calls,1);
+});
+test('quota blocks duplicate slots and resets per account and day',async()=>{
+  const {env}=await makeFixture();
+  const db=env.STUDIO_GEMINI_VAULT!;
+  assert.equal(await reservePersonal(db,'alice',0),true);
+  assert.equal(await reservePersonal(db,'alice',1),false);
+  assert.equal(await reservePersonal(db,'bob',1),true);
+  for(let i=1;i<30;i++)assert.equal(await reservePersonal(db,'alice',i*20000),true);
+  assert.equal(await reservePersonal(db,'alice',600000),false);
+  assert.equal(await reservePersonal(db,'alice',86400000),true);
+});
