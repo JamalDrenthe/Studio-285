@@ -1086,7 +1086,16 @@ class DawAudioEngine {
 
   /** Render the current Playlist once, from bar 1, without touching live transport. */
   public async exportArrangementWav(): Promise<Blob> {
-    const state: DawState = { ...useDawStore.getState(), transportMode: 'song', loopEnabled: false };
+    return this.renderArrangementWav(useDawStore.getState());
+  }
+
+  public async renderMixExcerpt(state:DawState,bar:number):Promise<Blob>{
+    if(!Number.isSafeInteger(bar)||bar<1||bar>256)throw Error('Kies een maat van 1 tot 256.');
+    return this.renderArrangementWav(state,{bar,seconds:8});
+  }
+
+  private async renderArrangementWav(input:DawState,excerpt?:{bar:number;seconds:number}):Promise<Blob> {
+    const state: DawState = { ...input, transportMode: 'song', loopEnabled: false };
     const clips = state.playlistClips.filter((clip) =>
       !clip.muted && lowLightClipInSource(clip,state.lowLightSource) && state.playlistTracks.some((track) => track.id === clip.trackId && !track.muted));
     const stepsPerBar = 16;
@@ -1096,13 +1105,25 @@ class DawAudioEngine {
     const steps = Math.max(stepsPerBar, state.legacyRackInSong ? 64 : 0,
       ...clips.map((clip) => Math.ceil((clip.startBar - 1 + clip.lengthBars) * stepsPerBar)));
     if (!Number.isSafeInteger(steps) || steps > 4096) throw new Error('This arrangement is too long to export.');
-    const patternIds = new Set(clips.map((clip) => clip.patternId));
+    const rangeStart=excerpt?tempo.ticksToSeconds(barTick(excerpt.bar)):0;
+    const floor=excerpt?tickFromStep(Math.floor(tempo.secondsToTicks(Math.max(0,rangeStart-2))/TICKS_PER_STEP)):0;
+    const renderStart=tempo.ticksToSeconds(floor);
+    if(excerpt&&rangeStart>=tempo.ticksToSeconds(tickFromStep(steps)))throw Error('Deze maat valt buiten het arrangement.');
+    const rangeEnd=rangeStart+(excerpt?.seconds??0);
+    const relevant=excerpt?clips.filter(c=>{
+      const start=tempo.ticksToSeconds(barTick(c.startBar));
+      const end=audioMode(c,state.globalStretch)==='none'&&c.type==='audio'?start+sourceSeconds(c,state.bpm):
+        tempo.ticksToSeconds(barTick(c.startBar+c.lengthBars));
+      return start<rangeEnd&&end>renderStart;
+    }):clips;
+    if(excerpt)state.playlistClips=relevant;
+    const patternIds = new Set(relevant.map((clip) => clip.patternId));
     const rows = [
       ...(state.legacyRackInSong ? state.stepRows : []),
       ...state.stepPatterns.filter((pattern) => patternIds.has(pattern.id)).flatMap((pattern) => pattern.rows),
     ];
-    const rackIds = [...new Set([...rows.flatMap((row) => row.audioAssetId && !row.muted ? [row.audioAssetId] : []), ...this.midiAssetIds(clips)])];
-    const sampleRate = 44100;
+    const rackIds = [...new Set([...rows.flatMap((row) => row.audioAssetId && !row.muted ? [row.audioAssetId] : []), ...this.midiAssetIds(relevant)])];
+    const sampleRate = excerpt?24000:44100;
     const decoder = new OfflineAudioContext(2, 1, sampleRate);
     const offline = new DawAudioEngine();
     let end = tempo.ticksToSeconds(tickFromStep(steps));
@@ -1126,7 +1147,7 @@ class DawAudioEngine {
       return Math.max(longest, buf.duration / Math.pow(2, slowest / 12));
     }, 0);
     end += rackTail;
-    for (const clip of clips) {
+    for (const clip of relevant) {
       if (!clip.audioAssetId) continue;
       let buffer = this.decodedAssets.get(clip.audioAssetId)??this.rackDecoded.get(clip.audioAssetId);
       if (!buffer && clip.audioAssetId === STARTER_ASSET_ID) {
@@ -1148,22 +1169,31 @@ class DawAudioEngine {
       end = Math.max(end, tempo.ticksToSeconds(barTick(clip.startBar)) + (audioMode(clip,state.globalStretch)==='none'?sourceSeconds(clip,state.bpm):0));
     }
     const routing=dawRouting(state.mixerChannels,state),config=plan(routing,sampleRate)
-    const duration = end + Math.max(4,config.tail); // Includes compressor release and normal reverb/delay tails.
+    const duration = excerpt?rangeEnd-renderStart:end + Math.max(4,config.tail); // Includes compressor release and normal reverb/delay tails.
     if (!Number.isFinite(duration) || duration > 240) throw new Error('WAV export is limited to four minutes including effects.');
     const ctx = new OfflineAudioContext(2, Math.ceil(duration * sampleRate)+config.total, sampleRate);
     await prepareSuite(ctx,routing)
-    if(clips.some(c=>c.type==='audio'&&['stretch','slice'].includes(audioMode(c,state.globalStretch)))) {
+    if(relevant.some(c=>c.type==='audio'&&['stretch','slice'].includes(audioMode(c,state.globalStretch)))) {
       if(!await prepareClipTimeStretch(ctx))throw Error('WAV export cannot preserve pitch on this browser. Choose Resample explicitly.');
     }
-    await offline.prepareEdits(clips);
+    await offline.prepareEdits(relevant);
     offline.buildGraph(ctx, state, false);
-    offline.mountSuite(ctx,state,0,0)
-    const at=(tick:number)=>tempo.ticksToSeconds(tick);
-    for (let i=0;i<steps;i++){
+    offline.mountSuite(ctx,state,0,renderStart)
+    const at=(tick:number)=>Math.max(0,tempo.ticksToSeconds(tick)-renderStart);
+    const first=Math.floor(floor/TICKS_PER_STEP);
+    const last=excerpt?Math.min(steps,Math.ceil(tempo.secondsToTicks(rangeEnd)/TICKS_PER_STEP)):steps;
+    for (let i=first;i<last;i++){
       const now=at(tickFromStep(i));
-      offline.scheduleStep(i,now,at(tickFromStep(i+1))-now,state,false,false,tempo,at);
+      offline.scheduleStep(i,now,at(tickFromStep(i+1))-now,state,false,Boolean(excerpt)&&i===first,tempo,at,floor);
     }
-    return encodeStereoWav(trimLatency(await ctx.startRendering(),config.total));
+    const result=trimLatency(await ctx.startRendering(),config.total);
+    if(!excerpt)return encodeStereoWav(result);
+    const from=Math.round((rangeStart-renderStart)*sampleRate);
+    const length=Math.min(Math.round(excerpt.seconds*sampleRate),result.length-from);
+    if(length<sampleRate/4)throw Error('Deze passage is te kort.');
+    const left=result.getChannelData(0).subarray(from,from+length),right=result.getChannelData(1).subarray(from,from+length);
+    if(!left.some((sample,i)=>Math.abs(sample)>.0005||Math.abs(right[i])>.0005))throw Error('Deze passage bevat geen hoorbare mix.');
+    return encodeStereoWav({length,sampleRate,getChannelData:(channel)=>channel===0?left:right});
   }
 
   public async importRackSample(file: File): Promise<string> {

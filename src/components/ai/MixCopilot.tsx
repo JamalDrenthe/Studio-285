@@ -1,3 +1,4 @@
+import {encodeMixExcerpt} from '../../utils/aiMixExcerpt';
 import { useEffect,useRef,useState } from 'react';
 import { X,SlidersHorizontal } from 'lucide-react';
 import { dawAudioEngine } from '../../audio/DawAudioEngine';
@@ -24,6 +25,8 @@ export function MixCopilot({vocal}:{vocal:()=>void}) {
   const [entries,setEntries]=useState<Entry[]>([]);
   const [text,setText]=useState('');
   const [busy,setBusy]=useState(false);
+  const [listen,setListen]=useState(false);
+  const [measure,setMeasure]=useState('1');
   const [review,setReview]=useState<Review>();
   const [accepted,setAccepted]=useState<Review>();
   const [preview,setPreview]=useState(false);
@@ -34,21 +37,22 @@ export function MixCopilot({vocal}:{vocal:()=>void}) {
     if(!open)return;
     opener.current=document.activeElement instanceof HTMLElement?document.activeElement:null;
     title.current?.focus();
+    setMeasure(String(Math.max(1,Math.floor(useDawStore.getState().currentBar))));
     return ()=>{
       pending.current?.abort();pending.current=null;
       dawAudioEngine.auditionMixer();
-      setBusy(false);setReview(undefined);setPreview(false);setError('');
+      setBusy(false);setReview(undefined);setPreview(false);setError('');setListen(false);
       opener.current?.focus();
     };
   },[open]);
-  const prepareRef=useRef<(goal:string)=>Promise<void>>(async()=>{});
+  const prepareRef=useRef<(goal:string,allowExcerpt?:boolean)=>Promise<void>>(async()=>{});
   useEffect(()=>{
-    const request=()=>void prepareRef.current('Maak een gebalanceerde mix die de bestaande productie respecteert.');
+    const request=()=>void prepareRef.current('Maak een gebalanceerde mix die de bestaande productie respecteert.',false);
     window.addEventListener('jd-studio:prepare-mix',request);
     return ()=>window.removeEventListener('jd-studio:prepare-mix',request);
   },[]);
   function close(){useDawStore.getState().setActiveModal(null);}
-  async function prepare(goal:string) {
+  async function prepare(goal:string,allowExcerpt=listen) {
     if(pending.current)return;
     const controller=new AbortController();pending.current=controller;
     setError('');setBusy(true);setReview(undefined);setPreview(false);dawAudioEngine.auditionMixer();
@@ -60,9 +64,10 @@ export function MixCopilot({vocal}:{vocal:()=>void}) {
       const channels=dawAudioEngine.measureMix(s);
       if(!channels.length)throw Error('Geen meetbare audiosporen. Open een project met geladen audioclips en probeer opnieuw.');
       const token=await studioMixToken();
+      const audioWav=allowExcerpt?await encodeMixExcerpt(await dawAudioEngine.renderMixExcerpt(s,Number(measure))):undefined;
       if(controller.signal.aborted)return;
       const response=await fetch('/api/studio/mix',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},
-        body:JSON.stringify({goal:goal.slice(0,240),channels}),signal:AbortSignal.any([controller.signal,AbortSignal.timeout(24000)])});
+        body:JSON.stringify({goal:goal.slice(0,240),channels,...(audioWav?{audioWav}:{})}),signal:AbortSignal.any([controller.signal,AbortSignal.timeout(24000)])});
       if(!response.headers.get('Content-Type')?.includes('application/json'))throw Error('De Gemini route is nog niet bereikbaar.');
       const data=await response.json();
       if(controller.signal.aborted)return;
@@ -131,12 +136,20 @@ export function MixCopilot({vocal}:{vocal:()=>void}) {
         <h2 id="mix-copilot-title" ref={title} tabIndex={-1} className="flex items-center gap-2 font-semibold"><SlidersHorizontal size={17}/> Audio Engineering Co-Pilot</h2>
         <button type="button" aria-label="Sluit Co-Pilot" onClick={close}><X size={20}/></button>
       </header>
-      <p className="mb-3 text-xs text-slate-300">Maak een mixvoorstel of open een paneel. Alleen meetwaarden gaan naar Gemini.</p>
+      <p className="mb-3 text-xs text-slate-300">Maak een mixvoorstel of open een paneel. Standaard ontvangt Gemini alleen meetwaarden.</p>
       <div className="flex flex-wrap gap-2">
         <button type="button" className="daw-bevel-btn rounded px-3 py-2 text-sm" disabled={busy} onClick={()=>void prepare('Maak een gebalanceerde mix die de bestaande productie respecteert.')}>Maak mixvoorstel</button>
         <button type="button" className="daw-bevel-btn rounded px-3 py-2 text-sm" onClick={()=>navigate('mixer')}>Open Mixer</button>
         {accepted&&<button type="button" className="daw-bevel-btn rounded px-3 py-2 text-sm" disabled={currentMix!==accepted.after} onClick={undo}>Ongedaan maken</button>}
       </div>
+      <fieldset className="my-3 rounded border border-white/15 p-2 text-sm">
+        <legend className="px-1 text-slate-200">Gemini laten meeluisteren</legend>
+        <label className="flex items-start gap-2">
+          <input type="checkbox" checked={listen} disabled={busy} onChange={e=>setListen(e.target.checked)}/>
+          <span>Stuur één stereofragment van maximaal 8 seconden naar Google voor dit voorstel. Geen microfoontoegang.</span>
+        </label>
+        {listen&&<label className="mt-2 flex items-center gap-2">Vanaf maat <input aria-label="Vanaf maat" type="number" min={1} max={256} step={1} className="w-20 rounded border border-white/15 bg-slate-950 px-2 py-1" value={measure} disabled={busy} onChange={e=>setMeasure(e.target.value)}/></label>}
+      </fieldset>
       <div role="log" className="my-3 max-h-40 space-y-2 overflow-auto text-sm">
         {entries.map((m,i)=><p key={i} className={m.user?'text-cyan-200':'text-slate-200'}><strong>{m.user?'Jij':'Co-Pilot'}:</strong> {m.text}</p>)}
       </div>

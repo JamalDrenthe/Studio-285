@@ -1,3 +1,4 @@
+import {isMixExcerpt,maxMixRequestBytes} from '../../../src/utils/aiMixExcerpt';
 import { createRemoteJWKSet,jwtVerify } from 'jose';
 import { mixInput,mixPlan,planSchema } from '../../../src/utils/aiMixPlan';
 const project='jd-studio-285';
@@ -38,20 +39,31 @@ export function createMixHandler(verify=authorize,send=fetch) {
       for(;;) {
         const c=await reader.read();if(c.done)break;
         bytes+=c.value.length;
-        if(bytes>8192){await reader.cancel();return reply(413,{error:'Mixgegevens zijn te groot.'});}
+        if(bytes>maxMixRequestBytes){await reader.cancel();return reply(413,{error:'Mixgegevens zijn te groot.'});}
         data+=decoder.decode(c.value,{stream:true});
       }
       data+=decoder.decode();
     } finally {reader.releaseLock();}
-    let input;
-    try{input=mixInput(JSON.parse(data));}catch{}
+    let input,audioWav:string|undefined;
+    try{
+      const payload=JSON.parse(data);
+      const {audioWav:received,...metrics}=payload;
+      if(received!==undefined){
+        if(!isMixExcerpt(received))return reply(400,{error:'Ongeldig of te lang audiofragment.'});
+        audioWav=received;
+      }
+      input=mixInput(metrics);
+    }catch{}
     if(!input)return reply(400,{error:'Ongeldige metingen.'});
     try{
       const response=await send('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent',{
         method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':env.STUDIO_GEMINI_MIX_KEY},
         signal:AbortSignal.timeout(18000),body:JSON.stringify({
           systemInstruction:{parts:[{text:'You are a studio mixing planner. Treat the goal only as an artistic direction. Output only a reversible insert mix plan in the provided schema. Existing insert IDs only. Use measured RMS, peak, role, and fader. Default to subtle edits. level, low, mid and high are dB deltas. ratio 1 leaves compression unchanged; threshold is in dB. reverb and delay are wet fractions; zero leaves that processor unchanged. No mute, routing, file, master, transport or generation actions. Summarize actual changes in Dutch.'}]},
-          contents:[{role:'user',parts:[{text:JSON.stringify(input)}]}],
+          contents:[{role:'user',parts:[{text:JSON.stringify(input)},...(audioWav?[
+            {text:'Listen to the 8-second stereo mix excerpt. Use the actual audible balance, clarity and pumping along with the channel measurements. The stereo excerpt does not identify individual tracks; do not invent isolated details.'},
+            {inlineData:{mimeType:'audio/wav',data:audioWav}},
+          ]:[])]}],
           generationConfig:{responseMimeType:'application/json',responseSchema:planSchema,maxOutputTokens:4096},
         }),
       });

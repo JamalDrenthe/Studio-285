@@ -26,3 +26,26 @@ test('Gemini receives only metrics and a goal; malformed or out-of-range setting
   const bad=createMixHandler(async()=>200,async()=>Response.json({candidates:[{content:{parts:[{text:JSON.stringify({...result,edits:[{...result.edits[0],id:99}]})}]}}]}));
   assert.equal((await bad(request(),env)).status,502);
 });
+
+test('listening forwards only a verified bounded WAV after explicit client inclusion',async()=>{
+  const length=24000;
+  const bytes=Buffer.alloc(44+length*4);
+  bytes.write('RIFF',0);bytes.writeUInt32LE(bytes.length-8,4);bytes.write('WAVEfmt ',8);
+  bytes.writeUInt32LE(16,16);bytes.writeUInt16LE(1,20);bytes.writeUInt16LE(2,22);
+  bytes.writeUInt32LE(24000,24);bytes.writeUInt32LE(96000,28);bytes.writeUInt16LE(4,32);bytes.writeUInt16LE(16,34);
+  bytes.write('data',36);bytes.writeUInt32LE(length*4,40);
+  const audioWav=bytes.toString('base64');
+  let calls=0;
+  const handle=createMixHandler(async()=>200,async(_url,params)=>{
+    calls++;
+    const out=JSON.parse(String(params?.body));
+    const parts=out.contents[0].parts;
+    assert.deepEqual(JSON.parse(parts[0].text),payload);
+    assert.deepEqual(parts[2],{inlineData:{mimeType:'audio/wav',data:audioWav}});
+    return Response.json({candidates:[{content:{parts:[{text:JSON.stringify(result)}]}}]});
+  });
+  assert.equal((await handle(request({...payload,audioWav}),env)).status,200);
+  assert.equal((await handle(request({...payload,audioWav:'not audio'}),env)).status,400);
+  assert.equal((await handle(request({...payload,audioWav:'Y'.repeat(1_100_000)}),env)).status,413);
+  assert.equal(calls,1);
+});

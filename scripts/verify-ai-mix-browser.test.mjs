@@ -69,6 +69,15 @@ test('Production AI Mix and chat share a proposed mix, preview, accept and one-s
     await button('Ongedaan maken').click();assert.deepEqual(await read(),before);
     assert.equal(requests.length,2);
     assert.match(requests[1].goal,/vocal vooraan/);
+    assert.ok(requests.every(input=>!input.audioWav));
+    await page.getByRole('checkbox',{name:/Stuur één stereofragment/}).check();
+    await button('Maak mixvoorstel').click();
+    await button('Verwerpen').click();
+    const sent=Buffer.from(requests[2].audioWav,'base64');
+    assert.equal(sent.toString('ascii',0,4),'RIFF');
+    assert.equal(sent.readUInt32LE(24),24000);
+    assert.ok(sent.length<=44+8*24000*4);
+
     await question.fill('Open Playlist');await button('Stuur').click();
     await page.locator('[data-active-view="playlist"]').waitFor();
   }finally{await browser?.close();await server.close();}
