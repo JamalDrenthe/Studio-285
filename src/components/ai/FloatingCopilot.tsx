@@ -18,6 +18,7 @@ export function FloatingCopilot({view}:{view:'Production'|'Vocal Studio'}){
   const [uid,setUid]=useState<string|null|undefined>(undefined);
   const account=useRef<string|null|undefined>(undefined);
   const button=useRef<HTMLButtonElement>(null),input=useRef<HTMLTextAreaElement>(null),title=useRef<HTMLHeadingElement>(null);
+  const dock=useRef<HTMLDivElement>(null);
   const log=useRef<HTMLDivElement>(null),pending=useRef<AbortController|null>(null);
   const recent=useRef<Turn[]>([]);
   const previousOverflow=useRef(false);
@@ -39,6 +40,19 @@ export function FloatingCopilot({view}:{view:'Production'|'Vocal Studio'}){
   useEffect(()=>{
     if(!open)return;
     if(matchMedia('(pointer: fine)').matches)input.current?.focus();else title.current?.focus();
+  },[open]);
+  useEffect(()=>{
+    const vv=window.visualViewport, el=dock.current;
+    if(!open||!vv||!el)return;
+    const update=()=>{
+      if(vv.scale!==1){el.style.removeProperty('--chat-keyboard');el.style.removeProperty('--chat-viewport');return;}
+      el.style.setProperty('--chat-keyboard',Math.max(0,window.innerHeight-vv.height-vv.offsetTop)+'px');
+      el.style.setProperty('--chat-viewport',vv.height+'px');
+    };
+    update();
+    vv.addEventListener('resize',update);vv.addEventListener('scroll',update);
+    return ()=>{vv.removeEventListener('resize',update);vv.removeEventListener('scroll',update);
+      el.style.removeProperty('--chat-keyboard');el.style.removeProperty('--chat-viewport');};
   },[open]);
   useEffect(()=>{
     if(!open||!uid)return;
@@ -86,7 +100,7 @@ export function FloatingCopilot({view}:{view:'Production'|'Vocal Studio'}){
     finally{if(pending.current===controller){pending.current=null;setBusy(false);}}
   }
 
-  return <div className="studio-chat-dock">
+  return <div className="studio-chat-dock" ref={dock}>
     {open&&<section aria-label="Studio Co-Pilot chat" onKeyDown={e=>{if(e.key==='Escape'){e.stopPropagation();close();}}}
       className="studio-chat-surface" id="studio-floating-chat">
       <header className="studio-chat-header">

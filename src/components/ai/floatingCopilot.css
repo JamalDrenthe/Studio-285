@@ -1,7 +1,7 @@
 .studio-chat-dock {
   position: fixed;
   inset-inline-end: max(14px, env(safe-area-inset-right));
-  inset-block-end: max(14px, env(safe-area-inset-bottom));
+  inset-block-end: calc(var(--chat-keyboard, 0px) + max(14px, env(safe-area-inset-bottom)));
   z-index: 45;
   display: grid;
   justify-items: end;
@@ -26,8 +26,8 @@
 .studio-chat-launcher {border-radius: 999px; gap: 8px; padding: 0 14px; box-shadow: 0 7px 22px #0008; font: 600 13px/1 system-ui;}
 .studio-chat-surface {
   width: min(390px, calc(100vw - 28px));
-  height: min(555px, calc(100dvh - max(86px, env(safe-area-inset-bottom))));
-  min-height: min(240px, calc(100dvh - 86px));
+  height: min(555px, calc(var(--chat-viewport, 100dvh) - max(86px, env(safe-area-inset-bottom))));
+  min-height: min(240px, calc(var(--chat-viewport, 100dvh) - 86px));
   overflow: hidden;
   display: flex;
   flex-direction: column;
