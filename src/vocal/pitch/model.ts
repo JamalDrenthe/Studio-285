@@ -73,8 +73,12 @@ export type Segment = {
   midi?: number;
   delay?: number;
   auto?: boolean;
+  retuneSpeed?: number;
+  naturalVibrato?: number;
+  formant?: number;
 };
 export type Point = [number, number];
+export type TimeAnchor = { source: number; target: number; fixed?: boolean };
 export type Pitch = {
   v: 1;
   engine: 'JD1';
@@ -92,6 +96,10 @@ export type Pitch = {
   bypass: boolean;
   range: [number, number];
   guide?: string;
+  noteStates?: Record<number, 0 | 1 | 2>;
+  classic?: boolean;
+  mix?: number;
+  timeAnchors?: TimeAnchor[];
 };
 export const hzToMidi = (n: number) => 69 + 12 * Math.log2(n / 440);
 export const midiToHz = (n: number) => 440 * 2 ** ((n - 69) / 12);

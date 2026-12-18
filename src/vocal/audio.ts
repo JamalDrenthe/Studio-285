@@ -12,7 +12,15 @@ import { encodeStereoWav } from '../audio/wavExport';
 
 import { addClick, cycleFrames, cycleGrid, cycleLead, cycleWindow } from './cycle';
 import type { CycleRange } from './model';
+import {
+  applyTuneXToPitch,
+  renderHarmonyStems,
+  tuneXToWorkletConfig,
+  type TuneXMeter,
+  type TuneXState,
+} from './pitch/tuneX';
 const moduleURL = '/worklets/vocal.js?v=4';
+const tuneLiveURL = '/worklets/jd-tune-live.js?v=1';
 export type CycleTransport = {
  range:CycleRange;
  shiftMs:number;
@@ -267,16 +275,108 @@ export class VocalAudio {
   private revision=0;
   private cues:OscillatorNode[]=[];
   private monitorDelay=0
+  liveTuneAvailable = false;
+  private liveTuneNodes = new Map<string, AudioWorkletNode>();
+  public tuneMeterListeners = new Set<(trackId: string, meter: TuneXMeter) => void>();
+  public latestTuneMeters = new Map<string, TuneXMeter>();
   at = 0;
   from = 0;
   until = 0;
   progress = (text: string) => {};
+  onTuneMeter(fn: (trackId: string, meter: TuneXMeter) => void) {
+    this.tuneMeterListeners.add(fn);
+    return () => {
+      this.tuneMeterListeners.delete(fn);
+    };
+  }
+  sendTuneMidiNote(trackId: string, note: number) {
+    this.liveTuneNodes.get(trackId)?.port.postMessage({ type: 'midiTarget', note });
+  }
+  getLiveLatencyInfo(trackId?: string) {
+    const meter = trackId ? this.latestTuneMeters.get(trackId) : undefined;
+    const baseMs = typeof this.ctx?.baseLatency === 'number' ? this.ctx.baseLatency * 1000 : null;
+    const outMs =
+      this.ctx && 'outputLatency' in this.ctx && typeof (this.ctx as AudioContext & { outputLatency?: number }).outputLatency === 'number'
+        ? ((this.ctx as AudioContext & { outputLatency?: number }).outputLatency ?? 0) * 1000
+        : null;
+    return {
+      algoLatencyMs: meter?.algoLatencyMs ?? (this.liveTuneAvailable ? 18.5 : null),
+      browserBaseLatencyMs: baseMs,
+      browserOutputLatencyMs: outMs,
+      measuredRoundtripMs: null as number | null,
+    };
+  }
+  private createLiveTuneNode(ctx: AudioContext, track: Track): AudioWorkletNode | undefined {
+    if (!this.liveTuneAvailable || !track.tuneX) return undefined;
+    const slot = track.plugins?.find((s) => s.id === 'jd-tune-x');
+    if (slot && !slot.enabled) return undefined;
+    const node = new AudioWorkletNode(ctx, 'jd-tune-live', {
+      numberOfInputs: 1,
+      numberOfOutputs: 1,
+      outputChannelCount: [2],
+      processorOptions: { config: tuneXToWorkletConfig(track.tuneX) },
+    });
+    node.port.onmessage = ({ data }) => {
+      if (data?.type === 'meter') {
+        const m: TuneXMeter = {
+          inputMidi: data.inputMidi,
+          targetMidi: data.targetMidi,
+          outputMidi: data.outputMidi,
+          correctionCents: data.correctionCents,
+          status: data.status,
+          inputPeak: data.inputPeak,
+          outputPeak: data.outputPeak,
+          rms: data.rms,
+          voiceLevels: data.voiceLevels,
+          algoLatencyMs: data.algoLatencyMs,
+        };
+        this.latestTuneMeters.set(track.id, m);
+        this.tuneMeterListeners.forEach((fn) => fn(track.id, m));
+      }
+    };
+    this.liveTuneNodes.set(track.id, node);
+    return node;
+  }
+  private disposeLiveTune(trackId?: string) {
+    if (trackId) {
+      const node = this.liveTuneNodes.get(trackId);
+      if (node) {
+        node.port.postMessage('dispose');
+        node.disconnect();
+        this.liveTuneNodes.delete(trackId);
+      }
+      return;
+    }
+    this.liveTuneNodes.forEach((node) => {
+      node.port.postMessage('dispose');
+      node.disconnect();
+    });
+    this.liveTuneNodes.clear();
+  }
+  syncTuneX(trackId: string, tx?: TuneXState, slotEnabled = true) {
+    const node = this.liveTuneNodes.get(trackId);
+    if (!node || !tx) return;
+    node.port.postMessage({
+      type: 'config',
+      config: tuneXToWorkletConfig(slotEnabled ? tx : { ...tx, bypass: true }),
+    });
+  }
   async init() {
     if (!this.ctx) {
       if (!globalThis.AudioContext || !globalThis.AudioWorkletNode)
         throw Error('Web Audio is unavailable. Use a current browser via HTTPS or localhost.');
       this.ctx = new AudioContext({ latencyHint: 'interactive', sampleRate: 48000 });
-      this.ready = this.ctx.audioWorklet.addModule(moduleURL);
+      this.ready = Promise.all([
+        this.ctx.audioWorklet.addModule(moduleURL),
+        this.ctx.audioWorklet
+          .addModule(tuneLiveURL)
+          .then(() => {
+            this.liveTuneAvailable = true;
+          })
+          .catch(() => {
+            this.liveTuneAvailable = false;
+          }),
+      ]).then(() => {});
     }
     const ctx = this.ctx;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -313,13 +413,34 @@ export class VocalAudio {
       const src = this.assets.get(c.asset);
       if (!src) throw Error('Missing audio · ' + c.name + ' — relink in Clip');
       const slots = t.mix.legacy && !t.mix.bypass ? t.mix.slots : null;
-      const key = JSON.stringify([c.asset, c.offset, c.length, c.trim, c.fadeIn, c.fadeOut, slots, c.pitch, c.vocalFx, src.sampleRate, src.length]);
+      const tuneSlot = t.plugins?.find((s) => s.id === 'jd-tune-x');
+      const activeTuneX = t.tuneX && !t.tuneX.bypass && (tuneSlot ? tuneSlot.enabled : true) ? t.tuneX : undefined;
+      const effectivePitch =
+        c.pitch && activeTuneX
+          ? applyTuneXToPitch(c.pitch, activeTuneX)
+          : c.pitch;
+      const key = JSON.stringify([c.asset, c.offset, c.length, c.trim, c.fadeIn, c.fadeOut, slots, effectivePitch, c.vocalFx, activeTuneX?.harmony, src.sampleRate, src.length]);
       let entry = this.cache.get(c.id);
       if (!entry || entry.key !== key) {
         const abort=new AbortController();
-        if(c.pitch||c.vocalFx) {this.progress((c.vocalFx?.engine??'JD Pitch')+' · '+c.name);this.cancel=()=>abort.abort();}
+        if(effectivePitch||c.vocalFx) {this.progress((c.vocalFx?.engine??'JD Tune X')+' · '+c.name);this.cancel=()=>abort.abort();}
         let prepared:AudioBuffer;
-        try {prepared=await clipSource(src,c,abort.signal)} finally {this.cancel=undefined}
+        try {prepared=await clipSource(src,{...c, pitch: effectivePitch},abort.signal)} finally {this.cancel=undefined}
+        if (activeTuneX?.harmony.enabled && activeTuneX.harmony.voices.some((v) => v.enabled || activeTuneX.harmony.triggers.length > 0)) {
+          const { mix } = await renderHarmonyStems(prepared, activeTuneX);
+          const stereo = new AudioBuffer({ numberOfChannels: 2, length: prepared.length, sampleRate: prepared.sampleRate });
+          const pL = prepared.getChannelData(0);
+          const pR = prepared.numberOfChannels > 1 ? prepared.getChannelData(1) : pL;
+          const hL = mix.getChannelData(0);
+          const hR = mix.getChannelData(1);
+          const oL = stereo.getChannelData(0);
+          const oR = stereo.getChannelData(1);
+          for (let i = 0; i < prepared.length; i++) {
+            oL[i] = pL[i] + hL[i];
+            oR[i] = pR[i] + hR[i];
+          }
+          prepared = stereo;
+        }
         const channels = audioSlice(prepared, c);
         const result = slots
           ? await new Promise<Float32Array[]>((resolve, reject) => {
@@ -491,7 +612,13 @@ export class VocalAudio {
       if(generation!==this.monitorGeneration){stream.getTracks().forEach(t=>t.stop());return false}
       source = ctx.createMediaStreamSource(stream);
       graph = mixGraph(ctx, session, ctx.currentTime, 0);
-      source.connect(graph.strips[0].input);
+      const trackObj = session.tracks[0];
+      const liveTune = this.createLiveTuneNode(ctx, trackObj);
+      if (liveTune) {
+        source.connect(liveTune).connect(graph.strips[0].input);
+      } else {
+        source.connect(graph.strips[0].input);
+      }
       this.monitored = { source, graph, trackId };
       stream.getAudioTracks().forEach(track => track.addEventListener('ended', () => {
         if (generation !== this.monitorGeneration) return;
@@ -501,6 +628,7 @@ export class VocalAudio {
       return true;
     } catch (error) {
       stream.getTracks().forEach(track => track.stop());
+      this.disposeLiveTune(trackId);
       source?.disconnect();
       graph?.close();
       throw error;
@@ -511,6 +639,7 @@ export class VocalAudio {
     const active = this.monitored;
     this.monitored = undefined;
     if (!active) return;
+    this.disposeLiveTune(active.trackId);
     active.source.mediaStream.getTracks().forEach(track => track.stop());
     active.source.disconnect();
     active.graph.close();
@@ -630,8 +759,15 @@ export class VocalAudio {
     this.tempoState={bpm:p.bpm,meta:p.productionTempo};
     this.minimumEnd=this.duration({...p,midiOverlays:undefined},buffers);
     if (record) {
-      if (record.monitor)
-        this.mic!.connect(graph.strips[p.tracks.findIndex((t) => t.id === record.track.id)].input);
+      if (record.monitor) {
+        const trackIdx = p.tracks.findIndex((t) => t.id === record.track.id);
+        const stripInput = graph.strips[trackIdx]?.input;
+        if (stripInput) {
+          const liveTune = this.createLiveTuneNode(ctx, record.track);
+          if (liveTune) this.mic!.connect(liveTune).connect(stripInput);
+          else this.mic!.connect(stripInput);
+        }
+      }
       if (record.leadIn && !cycle) {
         const beats=timing.signature.numerator*(record.countBars||1);
         for (let i = 0; i < beats; i++) {
@@ -692,6 +828,12 @@ export class VocalAudio {
   }
   sync(p:Session){
     this.graph?.sync(p);
+    for (const tr of p.tracks) {
+      if (tr.tuneX && this.liveTuneNodes.has(tr.id)) {
+        const slot = tr.plugins?.find((s) => s.id === 'jd-tune-x');
+        this.syncTuneX(tr.id, tr.tuneX, slot ? slot.enabled : true);
+      }
+    }
     if (this.monitored) {
       const session = this.monitorSession(p, this.monitored.trackId);
       if (session) this.monitored.graph.sync(session);
@@ -704,6 +846,7 @@ export class VocalAudio {
   }
   async stop() {
     this.stopMonitoring();
+    this.disposeLiveTune();
     this.revision++;
     this.cycleSource=undefined;
     this.cycleGain=undefined;

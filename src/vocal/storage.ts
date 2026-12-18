@@ -1,7 +1,8 @@
 import { validCycle, cycleFrames } from './cycle';
 import { renderComp, type Recipe } from './takes';
 import {validFx} from './pitch/fx';
-import { validPitch,validKey } from './pitch/model';
+import { validPitch, validKey } from './pitch/model';
+import { validTuneX } from './pitch/tuneX';
 import {validSuite} from '../suite/spec'
 import { clampBpm, validateTempoAutomation, validateTempoSegments, validateTimeSignature } from '../tempo/tempoMap';
 import { validateMidiOverlays } from '../utils/midiRows';
@@ -146,6 +147,7 @@ export function checkSession(p: Session) {
       (t) =>
         !validPreset(t.mix) || (t.aux!==undefined&&(!t.aux||typeof t.aux!=='object'||Object.values(t.aux).some(v=>!num(v,0,100)))) ||
         (t.plugins !== undefined && !validTrackPlugins(t.plugins)) ||
+        (t.tuneX !== undefined && !validTuneX(t.tuneX)) ||
         !['Vocals', 'Music', 'Master'].includes(t.bus) ||
         typeof t.name !== 'string' ||
         !num(t.volume) ||

@@ -164,11 +164,15 @@ export function track(name: string, index: number, style = 'Clean Lead') {
 export type GlueLimiterParams = { level: number; threshold: number; ratio: number; ceiling: number };
 export const trackGlueDefaults: GlueLimiterParams = { level: 0, threshold: -18, ratio: 1, ceiling: -1 };
 export type ClassicSlot =
-  | { id: 'vocal-de-esser' | 'room-and-delay'; enabled: boolean }
+  | { id: 'vocal-de-esser' | 'room-and-delay' | 'jd-tune-x'; enabled: boolean }
   | { id: 'glue-limiter'; enabled: boolean; params: GlueLimiterParams };
 export type TrackPluginSlot = ClassicSlot | Device;
 export type TrackPluginId = ClassicSlot['id'];
-export type Track = ReturnType<typeof track> & { plugins?: TrackPluginSlot[]; aux?:Record<string,number> };
+export type Track = ReturnType<typeof track> & {
+  plugins?: TrackPluginSlot[];
+  aux?: Record<string, number>;
+  tuneX?: import('./pitch/tuneX').TuneXState;
+};
 
 export function validTrackPlugins(slots: unknown): slots is TrackPluginSlot[] {
   const num = (v: unknown, min: number, max: number) => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
@@ -181,7 +185,7 @@ export function validTrackPlugins(slots: unknown): slots is TrackPluginSlot[] {
       continue
     }
     if (!slot || typeof slot !== 'object' || typeof slot.enabled !== 'boolean' ||
-        !['vocal-de-esser','room-and-delay','glue-limiter'].includes(slot.id) || ids.has(slot.id)) return false;
+        !['vocal-de-esser','room-and-delay','glue-limiter','jd-tune-x'].includes(slot.id) || ids.has(slot.id)) return false;
     ids.add(slot.id);
     if (slot.id === 'glue-limiter') {
       const p = slot.params;
@@ -216,7 +220,8 @@ export type CycleRange = {
 export type FavoriteMarker = { at:number; frame:number; takeNumber:number };
 export type RecordingMetadata = { rate:number; frames:number; recordedAt:number; shiftMs:number; runId:string };
 export type Take = Clip & {
-  number:number; favorite:boolean; markers:FavoriteMarker[]; partial:boolean; recording:RecordingMetadata
+  number:number; favorite:boolean; markers:FavoriteMarker[]; partial:boolean; recording:RecordingMetadata;
+  tuneXSnapshot?: import('./pitch/tuneX').TuneXState;
 };
 export type Crossfade = { ms:number; curve:'Linear'|'Equal power'|'Custom'; shape:number; zero:boolean };
 // Segment coordinates are half-open frame intervals relative to the folder.

@@ -1,21 +1,24 @@
-import { AudioLines, Droplets, Plug, SlidersVertical, X } from 'lucide-react';
+import { Activity, AudioLines, Droplets, Plug, SlidersVertical, X } from 'lucide-react';
 import type { RefObject } from 'react';
 import { Catalog } from '../suite/Editor'
 import type {Request} from '../suite/edit'
 import { isDevice,names,type Device } from '../suite/spec'
 import { Range } from './Controls';
 import { liveParams, trackGlueDefaults, type GlueLimiterParams, type Live, type Param, type Preset, type Track, type TrackPluginId, type ClassicSlot } from './model';
+import { SCALES, SHARP_NAMES } from './pitch/tuneX';
 
 const catalog = {
+  'jd-tune-x': {title:'JD Tune X', description:'Live tooncorrectie, Graph-editor en 4-stemmige Harmony Player.', icon:Activity},
   'glue-limiter': {title:'Glue & Limiter', description:'Compressie en piekbegrenzing op dit spoor.', icon:SlidersVertical},
   'vocal-de-esser': {title:'De-esser', description:'Verzacht scherpe s-klanken.', icon:AudioLines},
   'room-and-delay': {title:'Room & Delay', description:'Stel ruimte en echo in.', icon:Droplets},
 } satisfies Record<TrackPluginId, {title:string;description:string;icon:typeof X}>;
-const order: TrackPluginId[] = ['glue-limiter','vocal-de-esser','room-and-delay'];
+const order: TrackPluginId[] = ['jd-tune-x','glue-limiter','vocal-de-esser','room-and-delay'];
 export const pluginHeading = (id: TrackPluginId) => 'v-track-plugin-' + id;
 
-export type ClipPluginId = 'tune-to-beat' | 'edit-pitch' | 'realtime-fx';
+export type ClipPluginId = 'jd-tune-x' | 'tune-to-beat' | 'edit-pitch' | 'realtime-fx';
 const clipPlugins: {id:ClipPluginId;title:string;description:string}[] = [
+  {id:'jd-tune-x',title:'JD Tune X (Auto / Graph / Harmony)',description:'Open JD Tune X op de geselecteerde audioclip of selectie.'},
   {id:'tune-to-beat',title:'Tune to Beat',description:'Stem de geselecteerde audioclip af op de beat.'},
   {id:'edit-pitch',title:'Edit Pitch',description:'Bewerk de toonhoogte van de geselecteerde audioclip.'},
   {id:'realtime-fx',title:'JD Real-TimeFX',description:'Open de creatieve effecten voor de geselecteerde audioclip.'},
@@ -46,7 +49,7 @@ export function PluginCatalog({ panel, track, onPick,onSuite, onClip, clipUnavai
             <span className="v-plugin-name">{title}</span>
             <small id={'v-description-' + id}>{description}</small>
           </span>
-          <span className="v-plugin-scope">{installed ? 'Geplaatst' : 'Toevoegen'}</span>
+          <span className="v-plugin-scope">{installed ? 'Openen' : 'Toevoegen'}</span>
         </button>;
       })}
     </div>
@@ -73,12 +76,13 @@ const glueControls: [keyof GlueLimiterParams, Param][] = [
   ['ratio', ['Compressieverhouding', trackGlueDefaults.ratio, 1, 20, .1]],
   ['ceiling', ['Spoorlimiet dBFS', trackGlueDefaults.ceiling, -20, 0, .1]],
 ];
-export function TrackPluginRack({ track, apply, updateSlot, onAction, onSuite, onAdd, onClose }: {
+export function TrackPluginRack({ track, apply, updateSlot, onAction, onSuite, onOpenTuneX, onAdd, onClose }: {
   track: Track;
   apply: (patch: Partial<Preset>) => void;
   updateSlot: (slot: ClassicSlot) => void;
   onAction:(d:Device,which:string)=>void;
   onSuite:(req:Request)=>void;
+  onOpenTuneX?: (view?: 'auto' | 'graph' | 'harmony') => void;
   onAdd: () => void;
   onClose: () => void;
 }) {
@@ -99,6 +103,23 @@ export function TrackPluginRack({ track, apply, updateSlot, onAction, onSuite, o
           <div className="v-row">{['up','down','copy','remove'].map((a,i)=><button key={a} aria-label={a+' '+names[slot.id]} onClick={()=>onAction(slot,a)}>{['↑','↓','Copy','Remove'][i]}</button>)}</div>
         </section>;
         const title=catalog[slot.id].title, heading=pluginHeading(slot.id);
+        if (slot.id === 'jd-tune-x') {
+          const tx = track.tuneX;
+          const keyTxt = tx ? `${SHARP_NAMES[tx.key.root]} ${SCALES[tx.scaleId]?.label ?? tx.key.mode}` : 'Chromatic';
+          return <section key={slot.id} aria-labelledby={heading} className="v-track-plugin-slot">
+            <div className="v-row">
+              <h4 id={heading} tabIndex={-1} className="v-grow">{title}</h4>
+              <button type="button" aria-label="JD Tune X ingeschakeld" aria-pressed={slot.enabled && !tx?.bypass}
+                onClick={() => updateSlot({...slot, enabled:!slot.enabled})}>{slot.enabled && !tx?.bypass ? 'Aan' : 'Uit'}</button>
+            </div>
+            <small>{tx ? `${tx.preset} · ${keyTxt} · ${tx.retuneSpeed} ms · ${tx.mode === 'classic' ? 'Classic' : 'Modern'}` : 'Live & Studio zangcorrectie'}</small>
+            <div className="v-row">
+              <button type="button" onClick={() => onOpenTuneX?.('auto')}>Auto</button>
+              <button type="button" onClick={() => onOpenTuneX?.('graph')}>Graph</button>
+              <button type="button" onClick={() => onOpenTuneX?.('harmony')}>Harmony</button>
+            </div>
+          </section>;
+        }
         const liveControls: (keyof Live)[]=slot.id==='vocal-de-esser'?['deEss']:['room','echo'];
         return <section key={slot.id} aria-labelledby={heading} className="v-track-plugin-slot">
           <div className="v-row">

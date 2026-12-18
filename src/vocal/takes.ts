@@ -86,6 +86,7 @@ export function captureTake(
       shiftMs: options.shiftMs,
       runId: options.runId,
     },
+    tuneXSnapshot: target.tuneX ? structuredClone(target.tuneX) : undefined,
   };
   const comp = { id: id(), name: 'Comp A', segments: fullTake(take) };
   const section = p.sections?.find((m) => Math.abs(sectionSpan(p, m).start - r.start) < 0.001);

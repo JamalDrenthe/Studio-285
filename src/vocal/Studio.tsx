@@ -93,6 +93,8 @@ import {activate,projectComp,source as takeSource} from './compAudio'
 import {SessionTools} from './SessionTools'
 import {FxPanel} from './pitch/FxPanel';
 import { Panel as PitchPanel } from './pitch/Panel';
+import { TuneXWindow, type TuneXTargetKind } from './pitch/tunex/TuneXWindow';
+import { defaultTuneX } from './pitch/tuneX';
 import type { Region } from './regions';
 import { WaveEditor } from './WaveEditor';
 import { MasterPluginPanel } from './MasterPluginPanel';
@@ -165,6 +167,15 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
   const [takePitch,pitchTake]=useState<{folder:TakeFolder;take:Take;source:AudioBuffer}>()
   const [fxPanel,openFx]=useState(false)
   const [pitchPanel,openPitch]=useState<{span?:Region;tune:boolean}>()
+  const [tuneXPanel, openTuneX] = useState<{
+    trackId: string;
+    clipId?: string;
+    take?: Take;
+    span?: Region;
+    view?: 'auto' | 'graph' | 'harmony';
+    kind: TuneXTargetKind;
+    name: string;
+  }>();
   const [suitePanel,suite]=useState<SuiteRequest>()
   const requestedPitch=useRef(initialPitch)
   const [editing, showEditor] = useState(false);
@@ -982,6 +993,14 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
     pluginDestination.current = null;
     pluginCatalog.current?.showModal();
   }
+  function launchTuneX(view: 'auto' | 'graph' | 'harmony' = 'auto', span?: Region) {
+    const activeClip = c && c.track === t.id ? c : p.clips.find((x) => x.track === t.id && !x.muted);
+    const folder = activeClip ? p.takeFolders?.find((f) => f.clipId === activeClip.id) : undefined;
+    const activeComp = folder?.comps.find((cp) => cp.id === folder.activeComp);
+    const kind: TuneXTargetKind = folder && activeComp ? 'Comp' : activeClip ? 'Clip' : 'Track';
+    const name = folder && activeComp ? `${t.name} · ${activeComp.name}` : activeClip ? activeClip.name : t.name;
+    openTuneX({ trackId: t.id, clipId: activeClip?.id, span, view, kind, name });
+  }
   function pickStudioPlugin(id: TrackPluginId) {
     pluginDestination.current = id;
     const slots = t.plugins ?? [];
@@ -990,9 +1009,13 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
       const slot: ClassicSlot = id === 'glue-limiter'
         ? { id, enabled: true, params: { ...trackGlueDefaults } }
         : { id, enabled: true };
-      change({ ...p, tracks: p.tracks.map(a => a.id === t.id ? { ...a, plugins: [...slots, slot] } : a) });
+      const tuneX = id === 'jd-tune-x' ? (t.tuneX ?? defaultTuneX(p.pitchKey)) : t.tuneX;
+      change({ ...p, tracks: p.tracks.map(a => a.id === t.id ? { ...a, plugins: [...slots, slot], tuneX } : a) });
     }
     setHiddenRackFor('');
+    if (id === 'jd-tune-x') {
+      clipPluginLaunch.current = () => launchTuneX('auto');
+    }
     pluginCatalog.current?.close();
   }
   function updateTrackPlugin(slot: ClassicSlot) {
@@ -1006,6 +1029,7 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
     if (!c || !src || locked || running) return;
     clipPluginLaunch.current = () => {
       if (id === 'realtime-fx') openFx(true);
+      else if (id === 'jd-tune-x') launchTuneX('graph');
       else openPitch({tune:id === 'tune-to-beat'});
     };
     pluginCatalog.current?.close();
@@ -1467,7 +1491,7 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
           </div>
         </main>
         <aside className="v-rack-dock" hidden={!mixerVisible && !masterVisible && !rackVisible} aria-label="Vocal Studio racks">
-          {rackVisible && <TrackPluginRack track={t} onSuite={suite} onAction={(d,which)=>{if(locked||running)return message('Stop playback first.');change({...p,tracks:p.tracks.map(row=>row===t?{...row,plugins:rackAction(t,d,which)}:row)})}} apply={mix} updateSlot={updateTrackPlugin}
+          {rackVisible && <TrackPluginRack track={t} onSuite={suite} onOpenTuneX={view => launchTuneX(view)} onAction={(d,which)=>{if(locked||running)return message('Stop playback first.');change({...p,tracks:p.tracks.map(row=>row===t?{...row,plugins:rackAction(t,d,which)}:row)})}} apply={mix} updateSlot={updateTrackPlugin}
             onAdd={() => openPluginCatalog(document.activeElement as HTMLElement)}
             onClose={() => {
               setHiddenRackFor(t.id);
@@ -1787,6 +1811,35 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
          void projectComp({...p,pitchKey:result.pitchKey},next,audio.assets).then(s=>saveFolder(s,next)).catch(error);
        }}/>}
       {pitchPanel&&c&&src&&<PitchPanel {...pitchPanel} p={p} c={c} source={src} audio={audio} close={()=>openPitch(undefined)} apply={next=>{change(next);openPitch(undefined);message('Vocal edit applied · Ctrl Z to undo')}}/>}
+      {tuneXPanel && (() => {
+        const txTrack = p.tracks.find((tr) => tr.id === tuneXPanel.trackId) ?? t;
+        const txClip = tuneXPanel.clipId ? p.clips.find((x) => x.id === tuneXPanel.clipId) : undefined;
+        const txSrc = txClip ? audio.assets.get(txClip.asset) : undefined;
+        return (
+          <TuneXWindow
+            session={p}
+            track={txTrack}
+            clip={txClip}
+            take={tuneXPanel.take}
+            source={txSrc}
+            span={tuneXPanel.span}
+            targetKind={tuneXPanel.kind}
+            targetName={tuneXPanel.name}
+            initialView={tuneXPanel.view}
+            audio={audio}
+            monitoring={monitorId === txTrack.id}
+            onToggleMonitor={() => void toggleMonitor(txTrack)}
+            onLiveSync={(next) => {
+              change(next, true);
+            }}
+            onUpdateSession={(next, note) => {
+              change(next);
+              if (note) message(note);
+            }}
+            onClose={() => openTuneX(undefined)}
+          />
+        );
+      })()}
       {editing && c && src && (
         <WaveEditor
           clip={c}
