@@ -11,7 +11,6 @@ import {
   Radio,
   RefreshCw,
   Terminal,
-  Waypoints,
   X,
 } from 'lucide-react';
 import { dawAudioEngine } from '../../audio/DawAudioEngine';
@@ -23,7 +22,6 @@ export const AiCommandModal: React.FC = () => {
   const bpm = useDawStore((s) => s.bpm);
   const timeWarpRatio = useDawStore((s) => s.timeWarpRatio);
   const sunoStatus = useDawStore((s) => s.sunoStatus);
-  const lyriaStatus = useDawStore((s) => s.lyriaStatus);
   const aiJob = useDawStore((s) => s.aiJob);
   const aiAssets = useDawStore((s) => s.aiAssets);
   const selectedMixerChannelId = useDawStore((s) => s.selectedMixerChannelId);
@@ -34,22 +32,15 @@ export const AiCommandModal: React.FC = () => {
   const setActiveModal = useDawStore((s) => s.setActiveModal);
   const setTimeWarpRatio = useDawStore((s) => s.setTimeWarpRatio);
   const setSunoStatus = useDawStore((s) => s.setSunoStatus);
-  const setLyriaStatus = useDawStore((s) => s.setLyriaStatus);
   const setAiJob = useDawStore((s) => s.setAiJob);
   const addAiAsset = useDawStore((s) => s.addAiAsset);
   const commitAssetToPlaylist = useDawStore((s) => s.commitAssetToPlaylist);
   const setChannelSpatial = useDawStore((s) => s.setChannelSpatial);
 
-  const [tab, setTab] = useState<'lyria' | 'suno' | 'diagnostics'>('lyria');
-  const [prompt, setPrompt] = useState(
-    'Futuristic melodic neuro bass and shimmering cyber synth arpeggio stem'
-  );
-  const [stemLabel, setStemLabel] = useState('Lyria_Neural_Stem');
-  const [lyriaModel, setLyriaModel] = useState<'lyria-3-clip-preview' | 'lyria-3-pro-preview'>(
-    'lyria-3-clip-preview'
-  );
-  const [musicalKey, setMusicalKey] = useState('C Minor');
-  const [targetTrackId, setTargetTrackId] = useState(18);
+  const [tab, setTab] = useState<'suno' | 'diagnostics'>('suno');
+  const musicalKey = 'C Minor';
+  const targetTrackId = 18;
+  const sampleTools = sunoStatus.tools.filter(t=>/^sounds[-_]create$/.test(t.name));
   const [selectedSunoTool, setSelectedSunoTool] = useState('');
   const [sunoArgsJson, setSunoArgsJson] = useState('{}');
   const [reconnecting, setReconnecting] = useState(false);
@@ -57,70 +48,15 @@ export const AiCommandModal: React.FC = () => {
   useEffect(() => {
     if (activeModal === 'mcpInspector') setTab('diagnostics');
     else if (activeModal === 'aiStem') setTab('suno');
-    else if (activeModal === 'neuralSynth' || activeModal === 'morph' || activeModal === 'copilot') {
-      setTab('lyria');
-    }
   }, [activeModal]);
 
   useEffect(() => {
-    if (sunoStatus.tools.length > 0 && !selectedSunoTool) {
-      setSelectedSunoTool(sunoStatus.tools[0].name);
+    if (sampleTools.length > 0 && !sampleTools.some(tool=>tool.name===selectedSunoTool)) {
+      setSelectedSunoTool(sampleTools[0].name);
     }
   }, [sunoStatus.tools, selectedSunoTool]);
 
-  if (!activeModal) return null;
-
-  const handleGenerateLyria = async () => {
-    setAiJob({
-      status: 'running',
-      engine: 'lyria',
-      prompt,
-      progress: 10,
-      message: 'Contacting server Lyria 3 bridge...',
-      error: undefined,
-    });
-    try {
-      const resp = await fetch('/api/lyria/generate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          prompt,
-          model: lyriaModel,
-          bpm,
-          musicalKey,
-          stemLabel,
-          weights: activeModal === 'morph' ? lyriaStatus.activeWeights : undefined,
-        }),
-      });
-      const data = await resp.json();
-      if (!resp.ok) {
-        setAiJob({
-          status: 'error',
-          progress: 0,
-          message: 'Lyria request returned an error.',
-          error: data.error || 'Lyria generation failed',
-        });
-        return;
-      }
-      const asset = data.asset as AiAsset;
-      addAiAsset(asset);
-      void dawAudioEngine.loadAudioAsset(asset.id, asset.audioUrl);
-      setAiJob({
-        status: 'completed',
-        progress: 100,
-        message: `Generated ${asset.name} in ${data.latencyMs}ms`,
-        asset,
-        error: undefined,
-      });
-    } catch (err) {
-      setAiJob({
-        status: 'error',
-        progress: 0,
-        message: 'Network error calling Lyria endpoint.',
-        error: err instanceof Error ? err.message : String(err),
-      });
-    }
-  };
+  if (!activeModal || ['copilot','neuralSynth','morph'].includes(activeModal)) return null;
 
   const handleReconnectSuno = async () => {
     setReconnecting(true);
@@ -139,7 +75,7 @@ export const AiCommandModal: React.FC = () => {
   };
 
   const handleInvokeSunoTool = async () => {
-    if (!selectedSunoTool) return;
+    if (!sampleTools.some(tool=>tool.name===selectedSunoTool)) return;
     let parsedArgs: Record<string, unknown> = {};
     try {
       parsedArgs = JSON.parse(sunoArgsJson || '{}');
@@ -204,11 +140,6 @@ export const AiCommandModal: React.FC = () => {
     }
   };
 
-  const updateMorphWeight = (idx: number, weight: number) => {
-    const next = lyriaStatus.activeWeights.map((w, i) => (i === idx ? { ...w, weight } : w));
-    setLyriaStatus({ activeWeights: next });
-  };
-
   return (
     <div
       role="dialog"
@@ -237,8 +168,8 @@ export const AiCommandModal: React.FC = () => {
                 : activeModal === 'spatial3d'
                   ? `Spatial 3D Soundfield • Insert ${selectedMixerChannelId}`
                   : activeModal === 'mcpInspector'
-                    ? 'Suno MCP & Lyria Diagnostics Inspector'
-                    : 'Dual AI Studio Co Pilot • Google Lyria 3 & Suno MCP'}
+                    ? 'Suno Samples en Verbindingen'
+                    : 'Suno Samples'}
             </h2>
           </div>
           <button
@@ -332,18 +263,6 @@ export const AiCommandModal: React.FC = () => {
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() => setTab('lyria')}
-                  className={`px-3 py-1.5 rounded-t text-xs font-semibold flex items-center gap-1.5 border-b-2 cursor-pointer ${
-                    tab === 'lyria'
-                      ? 'border-cyan-400 text-cyan-200 bg-cyan-500/10'
-                      : 'border-transparent text-slate-400 hover:text-slate-200'
-                  }`}
-                >
-                  <Waypoints className="w-3.5 h-3.5" />
-                  Google Lyria 3
-                </button>
-                <button
-                  type="button"
                   onClick={() => setTab('suno')}
                   className={`px-3 py-1.5 rounded-t text-xs font-semibold flex items-center gap-1.5 border-b-2 cursor-pointer ${
                     tab === 'suno'
@@ -369,9 +288,6 @@ export const AiCommandModal: React.FC = () => {
               </div>
 
               <div className="flex items-center gap-3 text-[10px] font-mono-tabular pb-1.5">
-                <span className={lyriaStatus.configured ? 'text-emerald-400' : 'text-amber-400'}>
-                  Lyria: {lyriaStatus.configured ? 'Configured' : 'Key Missing'}
-                </span>
                 <span className={sunoStatus.connected ? 'text-emerald-400' : 'text-amber-400'}>
                   Suno MCP: {sunoStatus.connected ? `${sunoStatus.tools.length} Tools` : 'Disconnected'}
                 </span>
@@ -380,115 +296,7 @@ export const AiCommandModal: React.FC = () => {
 
             {/* Body */}
             <div className="p-4 overflow-y-auto flex flex-col gap-3">
-              {/* TAB 1: GOOGLE LYRIA */}
-              {tab === 'lyria' && (
-                <>
-                  {!lyriaStatus.configured && (
-                    <div className="rounded-md bg-amber-500/10 border border-amber-400/35 px-3 py-2 text-xs text-amber-200 flex items-start gap-2">
-                      <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-400" />
-                      <div>
-                        Google Lyria API key is not configured yet in server Secrets. Local Web Audio synthesis,
-                        sequencing, and 20 channel 3D mixing continue running at full fidelity.
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="grid grid-cols-3 gap-2 text-xs">
-                    <label className="flex flex-col gap-1">
-                      <span className="text-[10px] text-slate-400">Lyria Model</span>
-                      <select
-                        value={lyriaModel}
-                        onChange={(e) =>
-                          setLyriaModel(e.target.value as 'lyria-3-clip-preview' | 'lyria-3-pro-preview')
-                        }
-                        className="bg-[#0b101b] border border-white/15 rounded px-2 py-1.5 text-slate-100"
-                      >
-                        <option value="lyria-3-clip-preview">lyria-3-clip-preview (30s Stem)</option>
-                        <option value="lyria-3-pro-preview">lyria-3-pro-preview (Full Track)</option>
-                      </select>
-                    </label>
-                    <label className="flex flex-col gap-1">
-                      <span className="text-[10px] text-slate-400">Stem Label</span>
-                      <input
-                        type="text"
-                        value={stemLabel}
-                        onChange={(e) => setStemLabel(e.target.value)}
-                        className="bg-[#0b101b] border border-white/15 rounded px-2 py-1.5 text-slate-100"
-                      />
-                    </label>
-                    <label className="flex flex-col gap-1">
-                      <span className="text-[10px] text-slate-400">Key & Target Track</span>
-                      <div className="flex gap-1">
-                        <input
-                          type="text"
-                          value={musicalKey}
-                          onChange={(e) => setMusicalKey(e.target.value)}
-                          className="w-1/2 bg-[#0b101b] border border-white/15 rounded px-2 py-1.5 text-slate-100"
-                        />
-                        <select
-                          value={targetTrackId}
-                          onChange={(e) => setTargetTrackId(Number(e.target.value))}
-                          className="w-1/2 bg-[#0b101b] border border-white/15 rounded px-1.5 py-1.5 text-slate-100"
-                        >
-                          <option value={18}>Track 18 (AI BUSS)</option>
-                          <option value={5}>Track 5 (Chord)</option>
-                          <option value={6}>Track 6 (Holo Arp)</option>
-                          <option value={11}>Track 11 (Risers)</option>
-                        </select>
-                      </div>
-                    </label>
-                  </div>
-
-                  <label className="flex flex-col gap-1 text-xs">
-                    <span className="text-[10px] text-slate-400">Instrumental Prompt (Synced to {bpm} BPM)</span>
-                    <textarea
-                      rows={2}
-                      value={prompt}
-                      onChange={(e) => setPrompt(e.target.value)}
-                      className="bg-[#0b101b] border border-white/15 rounded px-2.5 py-2 text-slate-100 resize-none"
-                    />
-                  </label>
-
-                  {/* Weighted Prompt Morph Sliders */}
-                  <div className="daw-recessed rounded-md p-2.5 flex flex-col gap-2">
-                    <div className="text-[10px] font-semibold text-cyan-300 uppercase tracking-wider">
-                      Weighted Prompt Morph Steering (Routed to Mixer Insert 18 • AI BUSS)
-                    </div>
-                    <div className="grid grid-cols-2 gap-2.5">
-                      {lyriaStatus.activeWeights.map((w, idx) => (
-                        <label key={idx} className="flex flex-col gap-1 text-[10px]">
-                          <div className="flex justify-between text-slate-300">
-                            <span className="truncate">{w.prompt}</span>
-                            <span className="font-mono-tabular text-cyan-300">{Math.round(w.weight * 100)}%</span>
-                          </div>
-                          <input
-                            type="range"
-                            min={0}
-                            max={100}
-                            value={Math.round(w.weight * 100)}
-                            onChange={(e) => updateMorphWeight(idx, Number(e.target.value) / 100)}
-                            className="w-full accent-cyan-400 cursor-pointer"
-                          />
-                        </label>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between pt-1">
-                    <span className="text-[11px] text-slate-400">{aiJob.message}</span>
-                    <button
-                      type="button"
-                      disabled={aiJob.status === 'running'}
-                      onClick={() => void handleGenerateLyria()}
-                      className="px-4 py-2 rounded-md bg-gradient-to-r from-cyan-500 to-violet-600 text-xs font-bold text-white hover:brightness-110 disabled:opacity-50 cursor-pointer flex items-center gap-1.5"
-                    >
-                      {aiJob.status === 'running' ? 'Generating...' : 'Generate via Lyria 3'}
-                    </button>
-                  </div>
-                </>
-              )}
-
-              {/* TAB 2: SUNO MCP */}
+              {/* Suno Sounds sample tools only */}
               {tab === 'suno' && (
                 <>
                   <div className="flex items-center justify-between daw-recessed rounded-md p-2.5 text-xs">
@@ -516,14 +324,14 @@ export const AiCommandModal: React.FC = () => {
                     </button>
                   </div>
 
-                  {sunoStatus.tools.length === 0 ? (
+                  {sampleTools.length === 0 ? (
                     <div className="rounded-md bg-[#0b101b] border border-white/10 p-4 text-xs text-slate-300 flex flex-col gap-2">
                       <div className="font-semibold text-amber-300">No Verified Suno MCP Tools Discovered Yet</div>
                       <p className="text-slate-400 leading-relaxed">
                         This bridge strictly queries <code className="text-violet-300">listTools()</code> against{' '}
                         <code className="text-violet-300">{sunoStatus.endpoint}</code> and never fabricates tool names or
                         schemas. Configure <code className="text-cyan-300">SUNO_MCP_API_KEY</code> in server environment
-                        secrets and click Discover Tools to inspect live schemas and invoke vocal or stem workflows.
+                        secrets and click Discover Tools to inspect live schemas and generate samples or loops.
                       </p>
                     </div>
                   ) : (
@@ -535,7 +343,7 @@ export const AiCommandModal: React.FC = () => {
                           onChange={(e) => setSelectedSunoTool(e.target.value)}
                           className="bg-[#0b101b] border border-white/15 rounded px-2 py-1.5 text-slate-100"
                         >
-                          {sunoStatus.tools.map((t) => (
+                          {sampleTools.map((t) => (
                             <option key={t.name} value={t.name}>
                               {t.name} {t.description ? `• ${t.description.slice(0, 60)}` : ''}
                             </option>
@@ -583,7 +391,7 @@ export const AiCommandModal: React.FC = () => {
 
                   {aiAssets.length === 0 ? (
                     <div className="daw-recessed rounded p-3 text-[11px] text-slate-400">
-                      No generated stems cached yet. Generated Google Lyria or Suno audio stems appear here for instant
+                      No generated stems cached yet. Generated Suno samples appear here for instant
                       preview and Playlist drop.
                     </div>
                   ) : (

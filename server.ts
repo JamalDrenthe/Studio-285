@@ -6,6 +6,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { audioAssetStore } from './server/audioAssetStore';
 import { lyriaService } from './server/lyriaService';
 import { sunoMcpService } from './server/sunoMcpService';
+import { onRequest as studioMix } from './functions/api/studio/mix';
 
 const PORT = Number(process.env.PORT) || 3000;
 const IS_PROD = process.env.NODE_ENV === 'production';
@@ -46,6 +47,17 @@ async function startServer() {
     });
   });
 
+  app.post('/api/studio/mix', async (req, res) => {
+    const headers = new Headers({'Content-Type': req.get('Content-Type') || 'application/json'});
+    const authorization = req.get('Authorization');
+    if (authorization) headers.set('Authorization',authorization);
+    const response=await studioMix({request:new Request('http://localhost/api/studio/mix',{
+      method:'POST',headers,body:JSON.stringify(req.body ?? {}),
+    }),env:process.env});
+    response.headers.forEach((value,key)=>res.setHeader(key,value));
+    res.status(response.status).send(await response.text());
+  });
+
   // Health & status
   app.get('/api/health', (_req, res) => {
     res.json({
@@ -70,8 +82,8 @@ async function startServer() {
 
   app.post('/api/suno/invoke', async (req, res) => {
     const { toolName, args, bpm, musicalKey } = req.body ?? {};
-    if (typeof toolName !== 'string' || !toolName.trim()) {
-      res.status(400).json({ error: 'toolName is required' });
+    if (typeof toolName !== 'string' || !/^sounds[-_]create$/.test(toolName)) {
+      res.status(400).json({ error: 'Only the verified Suno Sounds sample tool can be used.' });
       return;
     }
     try {
@@ -94,31 +106,8 @@ async function startServer() {
     res.json(lyriaService.getStatus());
   });
 
-  app.post('/api/lyria/generate', async (req, res) => {
-    const { prompt, model, bpm, musicalKey, weights, stemLabel } = req.body ?? {};
-    if (typeof prompt !== 'string' && (!Array.isArray(weights) || weights.length === 0)) {
-      res.status(400).json({ error: 'A text prompt or weighted morph blend is required.' });
-      return;
-    }
-    try {
-      const result = await lyriaService.generateMusic(
-        {
-          prompt: typeof prompt === 'string' ? prompt : '',
-          model,
-          bpm: Number(bpm) || 138,
-          musicalKey: typeof musicalKey === 'string' ? musicalKey : 'C Minor',
-          weights: Array.isArray(weights) ? weights : undefined,
-          stemLabel: typeof stemLabel === 'string' ? stemLabel : undefined,
-        },
-        (progress, message) => {
-          broadcast({ type: 'ai_progress', engine: 'lyria', progress, message });
-        }
-      );
-      res.json(result);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Lyria generation failed';
-      res.status(502).json({ error: message });
-    }
+  app.post('/api/lyria/generate', (_req, res) => {
+    res.status(410).json({error:'Studio 285 does not offer music generation.'});
   });
 
   // Cached Audio Asset Store

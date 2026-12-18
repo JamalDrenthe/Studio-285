@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { dawAudioEngine } from '../../audio/DawAudioEngine';
 import { useDawStore } from '../../store/useDawStore';
+import { startAiMix } from '../ai/MixCopilot';
 import { MixerInspector } from './MixerInspector';
 
 function StripIcon({ icon, color }: { icon: string; color: string }) {
@@ -67,7 +68,6 @@ export const MixerView: React.FC = () => {
   const toggleMasterSolo = useDawStore((s) => s.toggleMasterSolo);
   const setMixerCompact = useDawStore((s) => s.setMixerCompact);
   const toggleMixerInspector = useDawStore((s) => s.toggleMixerInspector);
-  const applyAiAutoMix = useDawStore((s) => s.applyAiAutoMix);
   const setActiveModal = useDawStore((s) => s.setActiveModal);
 
   const [masterMode, setMasterMode] = useState<'effects' | 'masters'>('effects');
@@ -254,9 +254,7 @@ export const MixerView: React.FC = () => {
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={() => {
-                applyAiAutoMix();
-              }}
+              onClick={startAiMix}
               className="px-2.5 py-1 rounded bg-gradient-to-r from-cyan-500/25 to-violet-500/25 border border-cyan-400/60 text-[10px] font-bold text-cyan-200 flex items-center gap-1.5 hover:brightness-110 cursor-pointer"
             >
               AI MIX CO PILOT
@@ -269,7 +267,7 @@ export const MixerView: React.FC = () => {
               onClick={() => setActiveModal('copilot')}
               className="px-2 py-1 rounded bg-[#0c111b] border border-white/10 text-[10px] text-slate-200 hover:border-white/25 cursor-pointer"
             >
-              Master Routing Presets
+              Co-Pilot chat
             </button>
           </div>
         </div>

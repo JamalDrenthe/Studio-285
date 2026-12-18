@@ -341,7 +341,60 @@ class DawAudioEngine {
     };
   }
 
+  private mixAudition?:{base:DawState['mixerChannels'];channels:DawState['mixerChannels']};
+  public auditionMixer(channels?:DawState['mixerChannels']) {
+    const state=useDawStore.getState();
+    this.mixAudition=channels?{base:state.mixerChannels,channels}:undefined;
+    this.syncMixerState(state);
+  }
+  public async prepareMixSources(state:DawState,signal:AbortSignal) {
+    // Preload the same local/private sources playback uses, without starting transport.
+    const audible=state.playlistClips.filter(c=>c.type==='audio'&&c.audioAssetId&&this.playlistClipAudible(state,c));
+    const seen=new Set<string>();
+    for(const clip of audible){
+      const id=clip.audioAssetId!;
+      if(signal.aborted||seen.size>=24)return;
+      if(seen.has(id)||this.decodedAssets.has(id)||this.rackDecoded.has(id))continue;
+      seen.add(id);
+      if(id===STARTER_ASSET_ID)await this.loadAudioAsset(id,STARTER_AUDIO_URL);
+      else await this.prepareRackSample(id);
+    }
+  }
+  public measureMix(state:DawState) {
+    const groups=new Map<number,{squares:number; count:number; peak:number; roles:Set<string>}>();
+    const anySolo=state.mixerChannels.some(c=>c.solo);
+    for(const clip of state.playlistClips) {
+      if(clip.type!=='audio'||!clip.audioAssetId||!this.playlistClipAudible(state,clip))continue;
+      const track=state.playlistTracks.find(t=>t.id===clip.trackId);
+      const mix=state.mixerChannels.find(c=>c.id===track?.mixerInsert);
+      if(!track||!mix||mix.muted||mix.jdBypass||!mix.routedToMaster||anySolo&&!mix.solo)continue;
+      const buffer=clip.pitch||clip.vocalFx?this.editedSources.get(clip.id):
+        this.decodedAssets.get(clip.audioAssetId)??this.rackDecoded.get(clip.audioAssetId);
+      if(!buffer)continue;
+      const from=Math.min(buffer.length,Math.max(0,Math.floor(offsetSeconds(clip,state.bpm)*buffer.sampleRate)));
+      const to=Math.min(buffer.length,from+Math.ceil(sourceSeconds(clip,state.bpm)*buffer.sampleRate));
+      if(to<=from)continue;
+      const m=groups.get(mix.id)??{squares:0,count:0,peak:0,roles:new Set<string>()};
+      const stride=Math.max(1,Math.floor((to-from)/12000)), gain=Math.pow(10,(clip.audioTrimDb??0)/20);
+      for(let channel=0;channel<Math.min(buffer.numberOfChannels,2);channel++){
+        const samples=buffer.getChannelData(channel);
+        for(let i=from;i<to;i+=stride){
+          const sample=Math.abs(samples[i])*gain;
+          m.squares+=sample*sample;m.count++;m.peak=Math.max(m.peak,sample);
+        }
+      }
+      m.roles.add(track.category==='auto'?'mixed':track.category);
+      groups.set(mix.id,m);
+    }
+    const db=(x:number)=>Math.round(Math.max(-100,Math.min(24,20*Math.log10(x)))*10)/10;
+    return Array.from(groups,([id,m])=>({
+      id,role:m.roles.size===1?[...m.roles][0]:'mixed',rms:db(Math.sqrt(m.squares/m.count)),
+      peak:db(m.peak),fader:state.mixerChannels.find(c=>c.id===id)!.volumeDb,
+    })).filter(m=>m.peak>-85);
+  }
   public syncMixerState(state = useDawStore.getState(), immediate = false): void {
+    if(this.mixAudition?.base!==state.mixerChannels)this.mixAudition=undefined;
+    if(this.mixAudition)state={...state,mixerChannels:this.mixAudition.channels};
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
     const apply = (param: AudioParam, value: number, time: number, smoothing: number) => {
@@ -1033,7 +1086,16 @@ class DawAudioEngine {
 
   /** Render the current Playlist once, from bar 1, without touching live transport. */
   public async exportArrangementWav(): Promise<Blob> {
-    const state: DawState = { ...useDawStore.getState(), transportMode: 'song', loopEnabled: false };
+    return this.renderArrangementWav(useDawStore.getState());
+  }
+
+  public async renderMixExcerpt(state:DawState,bar:number):Promise<Blob>{
+    if(!Number.isSafeInteger(bar)||bar<1||bar>256)throw Error('Kies een maat van 1 tot 256.');
+    return this.renderArrangementWav(state,{bar,seconds:8});
+  }
+
+  private async renderArrangementWav(input:DawState,excerpt?:{bar:number;seconds:number}):Promise<Blob> {
+    const state: DawState = { ...input, transportMode: 'song', loopEnabled: false };
     const clips = state.playlistClips.filter((clip) =>
       !clip.muted && lowLightClipInSource(clip,state.lowLightSource) && state.playlistTracks.some((track) => track.id === clip.trackId && !track.muted));
     const stepsPerBar = 16;
@@ -1043,13 +1105,25 @@ class DawAudioEngine {
     const steps = Math.max(stepsPerBar, state.legacyRackInSong ? 64 : 0,
       ...clips.map((clip) => Math.ceil((clip.startBar - 1 + clip.lengthBars) * stepsPerBar)));
     if (!Number.isSafeInteger(steps) || steps > 4096) throw new Error('This arrangement is too long to export.');
-    const patternIds = new Set(clips.map((clip) => clip.patternId));
+    const rangeStart=excerpt?tempo.ticksToSeconds(barTick(excerpt.bar)):0;
+    const floor=excerpt?tickFromStep(Math.floor(tempo.secondsToTicks(Math.max(0,rangeStart-2))/TICKS_PER_STEP)):0;
+    const renderStart=tempo.ticksToSeconds(floor);
+    if(excerpt&&rangeStart>=tempo.ticksToSeconds(tickFromStep(steps)))throw Error('Deze maat valt buiten het arrangement.');
+    const rangeEnd=rangeStart+(excerpt?.seconds??0);
+    const relevant=excerpt?clips.filter(c=>{
+      const start=tempo.ticksToSeconds(barTick(c.startBar));
+      const end=audioMode(c,state.globalStretch)==='none'&&c.type==='audio'?start+sourceSeconds(c,state.bpm):
+        tempo.ticksToSeconds(barTick(c.startBar+c.lengthBars));
+      return start<rangeEnd&&end>renderStart;
+    }):clips;
+    if(excerpt)state.playlistClips=relevant;
+    const patternIds = new Set(relevant.map((clip) => clip.patternId));
     const rows = [
       ...(state.legacyRackInSong ? state.stepRows : []),
       ...state.stepPatterns.filter((pattern) => patternIds.has(pattern.id)).flatMap((pattern) => pattern.rows),
     ];
-    const rackIds = [...new Set([...rows.flatMap((row) => row.audioAssetId && !row.muted ? [row.audioAssetId] : []), ...this.midiAssetIds(clips)])];
-    const sampleRate = 44100;
+    const rackIds = [...new Set([...rows.flatMap((row) => row.audioAssetId && !row.muted ? [row.audioAssetId] : []), ...this.midiAssetIds(relevant)])];
+    const sampleRate = excerpt?24000:44100;
     const decoder = new OfflineAudioContext(2, 1, sampleRate);
     const offline = new DawAudioEngine();
     let end = tempo.ticksToSeconds(tickFromStep(steps));
@@ -1073,7 +1147,7 @@ class DawAudioEngine {
       return Math.max(longest, buf.duration / Math.pow(2, slowest / 12));
     }, 0);
     end += rackTail;
-    for (const clip of clips) {
+    for (const clip of relevant) {
       if (!clip.audioAssetId) continue;
       let buffer = this.decodedAssets.get(clip.audioAssetId)??this.rackDecoded.get(clip.audioAssetId);
       if (!buffer && clip.audioAssetId === STARTER_ASSET_ID) {
@@ -1095,22 +1169,31 @@ class DawAudioEngine {
       end = Math.max(end, tempo.ticksToSeconds(barTick(clip.startBar)) + (audioMode(clip,state.globalStretch)==='none'?sourceSeconds(clip,state.bpm):0));
     }
     const routing=dawRouting(state.mixerChannels,state),config=plan(routing,sampleRate)
-    const duration = end + Math.max(4,config.tail); // Includes compressor release and normal reverb/delay tails.
+    const duration = excerpt?rangeEnd-renderStart:end + Math.max(4,config.tail); // Includes compressor release and normal reverb/delay tails.
     if (!Number.isFinite(duration) || duration > 240) throw new Error('WAV export is limited to four minutes including effects.');
     const ctx = new OfflineAudioContext(2, Math.ceil(duration * sampleRate)+config.total, sampleRate);
     await prepareSuite(ctx,routing)
-    if(clips.some(c=>c.type==='audio'&&['stretch','slice'].includes(audioMode(c,state.globalStretch)))) {
+    if(relevant.some(c=>c.type==='audio'&&['stretch','slice'].includes(audioMode(c,state.globalStretch)))) {
       if(!await prepareClipTimeStretch(ctx))throw Error('WAV export cannot preserve pitch on this browser. Choose Resample explicitly.');
     }
-    await offline.prepareEdits(clips);
+    await offline.prepareEdits(relevant);
     offline.buildGraph(ctx, state, false);
-    offline.mountSuite(ctx,state,0,0)
-    const at=(tick:number)=>tempo.ticksToSeconds(tick);
-    for (let i=0;i<steps;i++){
+    offline.mountSuite(ctx,state,0,renderStart)
+    const at=(tick:number)=>Math.max(0,tempo.ticksToSeconds(tick)-renderStart);
+    const first=Math.floor(floor/TICKS_PER_STEP);
+    const last=excerpt?Math.min(steps,Math.ceil(tempo.secondsToTicks(rangeEnd)/TICKS_PER_STEP)):steps;
+    for (let i=first;i<last;i++){
       const now=at(tickFromStep(i));
-      offline.scheduleStep(i,now,at(tickFromStep(i+1))-now,state,false,false,tempo,at);
+      offline.scheduleStep(i,now,at(tickFromStep(i+1))-now,state,false,Boolean(excerpt)&&i===first,tempo,at,floor);
     }
-    return encodeStereoWav(trimLatency(await ctx.startRendering(),config.total));
+    const result=trimLatency(await ctx.startRendering(),config.total);
+    if(!excerpt)return encodeStereoWav(result);
+    const from=Math.round((rangeStart-renderStart)*sampleRate);
+    const length=Math.min(Math.round(excerpt.seconds*sampleRate),result.length-from);
+    if(length<sampleRate/4)throw Error('Deze passage is te kort.');
+    const left=result.getChannelData(0).subarray(from,from+length),right=result.getChannelData(1).subarray(from,from+length);
+    if(!left.some((sample,i)=>Math.abs(sample)>.0005||Math.abs(right[i])>.0005))throw Error('Deze passage bevat geen hoorbare mix.');
+    return encodeStereoWav({length,sampleRate,getChannelData:(channel)=>channel===0?left:right});
   }
 
   public async importRackSample(file: File): Promise<string> {
