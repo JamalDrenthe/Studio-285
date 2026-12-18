@@ -213,7 +213,10 @@ export const TopTransportBar: React.FC<{vocal:(command?:VocalEntryCommand)=>void
             }}>
               <button type="button" ref={moreButton} aria-controls="production-more-tools"
                 aria-expanded={moreOpen} aria-label="Studio menu" title="Studio menu"
-                onClick={() => setMoreOpen(value => !value)} className="production-pad">
+                onClick={() => {
+                  if(!moreOpen){setCountIn(readRecordCountIn());setInput(readStudioInputDevice());}
+                  setMoreOpen(!moreOpen);
+                }} className="production-pad">
                 <Menu aria-hidden="true"/>
               </button>
               <div id="production-more-tools" hidden={!moreOpen} className="production-more">

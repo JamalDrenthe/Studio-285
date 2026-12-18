@@ -41,6 +41,9 @@ test('Studio menus align on phone and desktop and route actions in both directio
     await menu().getByLabel('Input device').waitFor();
     const count=button('Count-in'),before=await count.getAttribute('aria-pressed');
     await count.click();assert.notEqual(await count.getAttribute('aria-pressed'),before);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Control+p');
+    await open();assert.equal(await count.getAttribute('aria-pressed'),before);
     await settings();await button('Mic check').waitFor();await button('Monitor').waitFor();
     await button('Co-Pilot chat').click();
     assert.equal(await page.evaluate(()=>window.menuChatRequests),2);
@@ -50,5 +53,16 @@ test('Studio menus align on phone and desktop and route actions in both directio
     await button('Production').click();
     await open();await button('Session tools').click();
     await page.locator('dialog[open]').getByText('Session tools',{exact:true}).waitFor();
+    await button('Close session tools').click();
+    await button('Production').click();
+    await open();await settings();await button('Mic check').click();
+    await page.locator('footer').getByText(/Mic check.*Peak/).waitFor();
+    await open();await settings();await button('End check').click();
+    await page.keyboard.press('Escape');
+    await button('Production').click();
+    await open();await settings();await button('Monitor').click();
+    await page.locator('footer').getByText(/Monitoring.*use headphones/).waitFor();
+    await open();await settings();await button('Monitor on').click();
+    await page.locator('footer').getByText('Monitoring off',{exact:true}).waitFor();
   }finally{await browser?.close();await new Promise(r=>server.httpServer.close(r));}
 });
