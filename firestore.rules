@@ -214,5 +214,118 @@ service cloud.firestore {
       allow list: if own(uid) && request.query.limit <= 25;
       allow create: if canSaveToStudio(uid, true) && presetId.matches('[a-zA-Z0-9]{20}') && valid(request.resource.data);
     }
+    function validMusicDrive(data) {
+      return data.keys().hasOnly(['schema','revision','payload','updatedAt']) &&
+        data.keys().hasAll(['schema','revision','payload','updatedAt']) &&
+        data.schema == 1 && data.revision is int && data.revision >= 1 &&
+        data.payload is string && data.payload.size() <= 180000 && data.updatedAt == request.time;
+    }
+    match /studioUsers/{uid}/musicDrive/library {
+      allow get: if own(uid);
+      allow list, delete: if false;
+      allow create: if canSaveToStudio(uid, false) && validMusicDrive(request.resource.data) &&
+        request.resource.data.revision == 1;
+      allow update: if canSaveToStudio(uid, false) && validMusicDrive(request.resource.data) &&
+        request.resource.data.revision == resource.data.revision + 1;
+    }
+
+    // Artist network: integrate into the canonical Studio-285 rules (match /documents).
+    // Depends on canSaveToStudio(uid, false) and studioOwner() from that file.
+    function networkActive() {
+      return request.auth != null && canSaveToStudio(request.auth.uid, false);
+    }
+    function networkAlias(alias) {
+      return alias is string && alias.matches('^[A-Za-z0-9]{20}$');
+    }
+    function networkOwnerPath(alias) {
+      return /databases/$(database)/documents/artistNetworkOwners/$(alias);
+    }
+    function networkProfilePath(uid) {
+      return /databases/$(database)/documents/studioUsers/$(uid)/artistNetwork/profile;
+    }
+    function networkArtistPath(alias) {
+      return /databases/$(database)/documents/artistNetworkArtists/$(alias);
+    }
+    function ownsNetworkAlias(alias) {
+      return request.auth != null && networkAlias(alias) &&
+        get(networkOwnerPath(alias)).data.uid == request.auth.uid;
+    }
+    function networkText(value, maxLength) {
+      return value is string && value.size() > 0 && value.size() <= maxLength &&
+        !value.matches('^\\s*$');
+    }
+    function validNetworkArtist(data) {
+      return data.keys().hasOnly(['displayName','createdAt','updatedAt']) &&
+        data.keys().hasAll(['displayName','createdAt','updatedAt']) &&
+        networkText(data.displayName, 60) &&
+        data.createdAt is timestamp && data.updatedAt == request.time;
+    }
+    function validNetworkMessage(data, maxLength) {
+      return data.keys().hasOnly(['alias','displayName','body','createdAt']) &&
+        data.keys().hasAll(['alias','displayName','body','createdAt']) &&
+        ownsNetworkAlias(data.alias) && networkText(data.displayName, 60) &&
+        data.displayName == get(networkArtistPath(data.alias)).data.displayName &&
+        networkText(data.body, maxLength) && data.createdAt == request.time;
+    }
+    match /studioUsers/{uid}/artistNetwork/profile {
+      allow get: if own(uid);
+      allow list, update, delete: if false;
+      allow create: if own(uid) && networkActive() &&
+        request.resource.data.keys().hasOnly(['alias']) &&
+        networkAlias(request.resource.data.alias) &&
+        getAfter(networkOwnerPath(request.resource.data.alias)).data.uid == uid &&
+        existsAfter(networkArtistPath(request.resource.data.alias));
+    }
+    match /artistNetworkOwners/{alias} {
+      // Only rules may resolve a public pseudonym to its private Firebase UID.
+      allow read, update, delete: if false;
+      allow create: if networkActive() && networkAlias(alias) &&
+        request.resource.data.keys().hasOnly(['uid']) &&
+        request.resource.data.uid == request.auth.uid &&
+        getAfter(networkProfilePath(request.auth.uid)).data.alias == alias &&
+        existsAfter(networkArtistPath(alias));
+    }
+    match /artistNetworkArtists/{alias} {
+      allow get: if networkActive();
+      allow list, delete: if false;
+      allow create: if networkActive() && networkAlias(alias) &&
+        validNetworkArtist(request.resource.data) &&
+        request.resource.data.createdAt == request.time &&
+        getAfter(networkOwnerPath(alias)).data.uid == request.auth.uid &&
+        getAfter(networkProfilePath(request.auth.uid)).data.alias == alias;
+      allow update: if networkActive() && ownsNetworkAlias(alias) &&
+        validNetworkArtist(request.resource.data) &&
+        request.resource.data.createdAt == resource.data.createdAt;
+    }
+    match /artistNetworkPosts/{postId} {
+      allow get: if networkActive();
+      allow list: if networkActive() && request.query.limit <= 25;
+      allow create: if networkActive() && networkAlias(postId) &&
+        validNetworkMessage(request.resource.data, 1600);
+      allow update: if false;
+      allow delete: if ownsNetworkAlias(resource.data.alias) || studioOwner();
+      match /comments/{commentId} {
+        allow get: if networkActive() && exists(/databases/$(database)/documents/artistNetworkPosts/$(postId));
+        allow list: if networkActive() && request.query.limit <= 20 &&
+          exists(/databases/$(database)/documents/artistNetworkPosts/$(postId));
+        allow create: if networkActive() && networkAlias(commentId) &&
+          exists(/databases/$(database)/documents/artistNetworkPosts/$(postId)) &&
+          validNetworkMessage(request.resource.data, 700);
+        allow update: if false;
+        allow delete: if ownsNetworkAlias(resource.data.alias) || studioOwner();
+      }
+      match /likes/{alias} {
+        allow get: if networkActive() && exists(/databases/$(database)/documents/artistNetworkPosts/$(postId));
+        allow list: if networkActive() && request.query.limit <= 26 &&
+          exists(/databases/$(database)/documents/artistNetworkPosts/$(postId));
+        allow create: if networkActive() && ownsNetworkAlias(alias) &&
+          exists(/databases/$(database)/documents/artistNetworkPosts/$(postId)) &&
+          request.resource.data.keys().hasOnly(['createdAt']) &&
+          request.resource.data.createdAt == request.time;
+        allow update: if false;
+        allow delete: if ownsNetworkAlias(alias) || studioOwner();
+      }
+    }
+
   }
 }
