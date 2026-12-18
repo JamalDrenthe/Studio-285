@@ -1,16 +1,31 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    function usernameDocPath(name) {
+      return /databases/$(database)/documents/usernames/$(name);
+    }
     function own(uid) {
       return request.auth != null && request.auth.uid == uid &&
+        'firebase' in request.auth.token &&
+        request.auth.token.firebase is map &&
+        'sign_in_provider' in request.auth.token.firebase &&
         (request.auth.token.firebase.sign_in_provider == 'google.com' ||
           (request.auth.token.firebase.sign_in_provider in ['password','custom'] &&
+           'email' in request.auth.token &&
+           request.auth.token.email is string &&
            request.auth.token.email.matches('^[a-z0-9._-]{3,24}@users[.]studio285[.]app$') &&
-           get(/databases/$(database)/documents/usernames/$(request.auth.token.email.split('@')[0])).data.uid == uid));
+           exists(usernameDocPath(request.auth.token.email.split('@')[0])) &&
+           'uid' in get(usernameDocPath(request.auth.token.email.split('@')[0])).data &&
+           get(usernameDocPath(request.auth.token.email.split('@')[0])).data.uid == uid));
     }
     function usernameOwner(name) {
       return request.auth != null && isValidUsername(name) &&
+        'firebase' in request.auth.token &&
+        request.auth.token.firebase is map &&
+        'sign_in_provider' in request.auth.token.firebase &&
         request.auth.token.firebase.sign_in_provider in ['password','custom'] &&
+        'email' in request.auth.token &&
+        request.auth.token.email is string &&
         request.auth.token.email == name + '@users.studio285.app';
     }
     function hasRequiredFields(fields) {
@@ -19,10 +34,6 @@ service cloud.firestore {
 
     function hasOnlyAllowedFields(fields) {
       return request.resource.data.keys().hasOnly(fields);
-    }
-
-    function areImmutableFieldsUnchanged(fields) {
-      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
     }
 
     function isValidUsername(username) {
@@ -116,29 +127,54 @@ service cloud.firestore {
     }
 
 
+    function isValidProfileUpdate(data) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'firstName',
+          'lastName',
+          'artistName',
+          'phone',
+          'updatedAt'
+        ]) &&
+        'firstName' in data && data.firstName is string && data.firstName.size() >= 1 && data.firstName.size() <= 80 &&
+        'lastName' in data && data.lastName is string && data.lastName.size() >= 1 && data.lastName.size() <= 80 &&
+        isValidOptionalString(data, 'artistName', 0, 80) &&
+        isValidOptionalString(data, 'phone', 0, 40) &&
+        'updatedAt' in data && data.updatedAt == request.time;
+    }
+
     // Registration writes both documents in one batch. Never expose profile fields here.
     match /usernames/{username} {
       allow get: if isValidUsername(username);
       allow list, update: if false;
       allow create: if usernameOwner(username) && isValidUsernameDoc(request.resource.data)
+        && existsAfter(/databases/$(database)/documents/studioUsers/$(request.auth.uid)/profile/account)
+        && 'username' in getAfter(/databases/$(database)/documents/studioUsers/$(request.auth.uid)/profile/account).data
         && getAfter(/databases/$(database)/documents/studioUsers/$(request.auth.uid)/profile/account).data.username == username;
-      allow delete: if usernameOwner(username) && resource.data.uid == request.auth.uid &&
+      allow delete: if usernameOwner(username) && 'uid' in resource.data && resource.data.uid == request.auth.uid &&
         !existsAfter(/databases/$(database)/documents/studioUsers/$(request.auth.uid)/profile/account);
     }
     match /studioUsers/{uid}/profile/account {
       allow get: if request.auth != null && request.auth.uid == uid;
       allow list: if false;
-      allow create: if usernameOwner(request.resource.data.username) && request.auth.uid == uid
+      allow create: if request.auth != null && request.auth.uid == uid
         && isValidAccountProfile(request.resource.data)
+        && usernameOwner(request.resource.data.username)
         && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time
-        && getAfter(/databases/$(database)/documents/usernames/$(request.resource.data.username)).data.uid == uid;
-      allow update: if own(uid) && isValidAccountProfile(request.resource.data)
-        && areImmutableFieldsUnchanged(['username','createdAt']) && request.resource.data.updatedAt == request.time;
+        && existsAfter(usernameDocPath(request.resource.data.username))
+        && 'uid' in getAfter(usernameDocPath(request.resource.data.username)).data
+        && getAfter(usernameDocPath(request.resource.data.username)).data.uid == uid;
+      allow update: if own(uid) && isValidProfileUpdate(request.resource.data);
       allow delete: if request.auth != null && request.auth.uid == uid &&
-        !existsAfter(/databases/$(database)/documents/usernames/$(resource.data.username));
+        'username' in resource.data && isValidUsername(resource.data.username) &&
+        !existsAfter(usernameDocPath(resource.data.username));
     }
     function studioOwner() {
       return request.auth != null &&
+        'email' in request.auth.token &&
+        'email_verified' in request.auth.token &&
+        'firebase' in request.auth.token &&
+        request.auth.token.firebase is map &&
+        'sign_in_provider' in request.auth.token.firebase &&
         request.auth.token.email == 'info@jamaldrenthe.com' &&
         request.auth.token.email_verified == true &&
         request.auth.token.firebase.sign_in_provider == 'google.com';
@@ -147,12 +183,16 @@ service cloud.firestore {
       return /databases/$(database)/documents/studioUsers/$(uid)/access/membership;
     }
     function enabledMembership(m) {
-      return m.decision == 'approved' && m.subscription == 'active' && m.expiresAt > request.time;
+      return 'decision' in m && m.decision == 'approved' &&
+        'subscription' in m && m.subscription == 'active' &&
+        'expiresAt' in m && m.expiresAt is timestamp && m.expiresAt > request.time;
     }
     function canSaveToStudio(uid, needsPresets) {
       return own(uid) && (studioOwner() ||
         (exists(membershipPath(uid)) && enabledMembership(get(membershipPath(uid)).data) &&
-          (!needsPresets || get(membershipPath(uid)).data.plan in ['pro','studio'])));
+          (!needsPresets ||
+            ('plan' in get(membershipPath(uid)).data &&
+             get(membershipPath(uid)).data.plan in ['pro','studio']))));
     }
     function validMembership(data, uid) {
       return data.keys().hasAll(['decision','plan','subscription','expiresAt','updatedAt','updatedBy','auditId']) &&
@@ -168,24 +208,28 @@ service cloud.firestore {
     }
     // A bounded collection-group query shows existing and new registrations.
     match /{parent=**}/profile/{document} {
-      allow list: if studioOwner() && request.query.limit <= 20;
+      allow list: if studioOwner() && request.query.limit != null && request.query.limit <= 20;
     }
     match /studioUsers/{uid}/access/membership {
-      allow get: if own(uid) || studioOwner();
+      allow get: if studioOwner() || own(uid);
       allow create, update: if studioOwner() && validMembership(request.resource.data,uid) &&
         !exists(/databases/$(database)/documents/studioUsers/$(uid)/membershipHistory/$(request.resource.data.auditId)) &&
+        existsAfter(/databases/$(database)/documents/studioUsers/$(uid)/membershipHistory/$(request.resource.data.auditId)) &&
         getAfter(/databases/$(database)/documents/studioUsers/$(uid)/membershipHistory/$(request.resource.data.auditId)).data == request.resource.data;
     }
     match /studioUsers/{uid}/membershipHistory/{event} {
-      allow list: if studioOwner() && request.query.limit <= 15;
+      allow list: if studioOwner() && request.query.limit != null && request.query.limit <= 15;
       allow create: if studioOwner() && validMembership(request.resource.data,uid) &&
-        event == request.resource.data.auditId && getAfter(membershipPath(uid)).data == request.resource.data;
+        event == request.resource.data.auditId &&
+        existsAfter(membershipPath(uid)) &&
+        getAfter(membershipPath(uid)).data == request.resource.data;
     }
     function bounded(n, lo, hi) {
       return n is number && n >= lo && n <= hi;
     }
     function vocal(v) {
-      return v.keys().hasOnly(['volumeDb','pan','lowDb','midDb','highDb','threshold','ratio','attack','release','reverb','delay'])
+      return v.keys().hasAll(['volumeDb','pan','lowDb','midDb','highDb','threshold','ratio','attack','release','reverb','delay'])
+        && v.keys().hasOnly(['volumeDb','pan','lowDb','midDb','highDb','threshold','ratio','attack','release','reverb','delay'])
         && bounded(v.volumeDb,-40,10) && bounded(v.pan,-1,1)
         && bounded(v.lowDb,-15,15) && bounded(v.midDb,-15,15) && bounded(v.highDb,-15,15)
         && bounded(v.threshold,-100,0) && bounded(v.ratio,1,20)
@@ -193,25 +237,28 @@ service cloud.firestore {
         && bounded(v.reverb,0,1) && bounded(v.delay,0,1);
     }
     function valid(p) {
-      return p.keys().hasOnly(['schema','name','kind','values','createdAt'])
+      return p.keys().hasAll(['schema','name','kind','values','createdAt'])
+        && p.keys().hasOnly(['schema','name','kind','values','createdAt'])
         && p.schema == 1 && p.name is string && p.name.size() > 0 && p.name.size() <= 64
         && p.createdAt == request.time && p.values is map
         && ((p.kind == 'vocal' && vocal(p.values)) ||
-            (p.kind == 'master' && p.values.keys().hasOnly(['masterDb']) && bounded(p.values.masterDb,-40,10)));
+            (p.kind == 'master' && p.values.keys().hasAll(['masterDb']) && p.values.keys().hasOnly(['masterDb']) && bounded(p.values.masterDb,-40,10)));
     }
     match /studioUsers/{uid}/vocalV2/{id} {
       allow get, delete: if own(uid);
-      allow list: if own(uid) && request.query.limit <= 25;
-      allow create: if canSaveToStudio(uid, request.resource.data.kind == 'preset') && id.matches('[a-zA-Z0-9]{20}')
+      allow list: if own(uid) && request.query.limit != null && request.query.limit <= 25;
+      allow create: if id.matches('[a-zA-Z0-9]{20}')
+        && request.resource.data.keys().hasAll(['schema','kind','name','payload','createdAt'])
         && request.resource.data.keys().hasOnly(['schema','kind','name','payload','createdAt'])
         && request.resource.data.schema == 2 && request.resource.data.kind in ['session','preset']
+        && canSaveToStudio(uid, request.resource.data.kind == 'preset')
         && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 64
         && request.resource.data.payload is string && request.resource.data.payload.size() <= 180000
         && request.resource.data.createdAt == request.time;
     }
     match /studioUsers/{uid}/mixPresets/{presetId} {
       allow get, delete: if own(uid);
-      allow list: if own(uid) && request.query.limit <= 25;
+      allow list: if own(uid) && request.query.limit != null && request.query.limit <= 25;
       allow create: if canSaveToStudio(uid, true) && presetId.matches('[a-zA-Z0-9]{20}') && valid(request.resource.data);
     }
     function validMusicDrive(data) {
@@ -226,6 +273,7 @@ service cloud.firestore {
       allow create: if canSaveToStudio(uid, false) && validMusicDrive(request.resource.data) &&
         request.resource.data.revision == 1;
       allow update: if canSaveToStudio(uid, false) && validMusicDrive(request.resource.data) &&
+        'revision' in resource.data && resource.data.revision is int &&
         request.resource.data.revision == resource.data.revision + 1;
     }
 
@@ -248,6 +296,8 @@ service cloud.firestore {
     }
     function ownsNetworkAlias(alias) {
       return request.auth != null && networkAlias(alias) &&
+        exists(networkOwnerPath(alias)) &&
+        'uid' in get(networkOwnerPath(alias)).data &&
         get(networkOwnerPath(alias)).data.uid == request.auth.uid;
     }
     function networkText(value, maxLength) {
@@ -264,6 +314,8 @@ service cloud.firestore {
       return data.keys().hasOnly(['alias','displayName','body','createdAt']) &&
         data.keys().hasAll(['alias','displayName','body','createdAt']) &&
         ownsNetworkAlias(data.alias) && networkText(data.displayName, 60) &&
+        exists(networkArtistPath(data.alias)) &&
+        'displayName' in get(networkArtistPath(data.alias)).data &&
         data.displayName == get(networkArtistPath(data.alias)).data.displayName &&
         networkText(data.body, maxLength) && data.createdAt == request.time;
     }
@@ -272,7 +324,10 @@ service cloud.firestore {
       allow list, update, delete: if false;
       allow create: if own(uid) && networkActive() &&
         request.resource.data.keys().hasOnly(['alias']) &&
+        request.resource.data.keys().hasAll(['alias']) &&
         networkAlias(request.resource.data.alias) &&
+        existsAfter(networkOwnerPath(request.resource.data.alias)) &&
+        'uid' in getAfter(networkOwnerPath(request.resource.data.alias)).data &&
         getAfter(networkOwnerPath(request.resource.data.alias)).data.uid == uid &&
         existsAfter(networkArtistPath(request.resource.data.alias));
     }
@@ -281,7 +336,10 @@ service cloud.firestore {
       allow read, update, delete: if false;
       allow create: if networkActive() && networkAlias(alias) &&
         request.resource.data.keys().hasOnly(['uid']) &&
+        request.resource.data.keys().hasAll(['uid']) &&
         request.resource.data.uid == request.auth.uid &&
+        existsAfter(networkProfilePath(request.auth.uid)) &&
+        'alias' in getAfter(networkProfilePath(request.auth.uid)).data &&
         getAfter(networkProfilePath(request.auth.uid)).data.alias == alias &&
         existsAfter(networkArtistPath(alias));
     }
@@ -291,39 +349,45 @@ service cloud.firestore {
       allow create: if networkActive() && networkAlias(alias) &&
         validNetworkArtist(request.resource.data) &&
         request.resource.data.createdAt == request.time &&
+        existsAfter(networkOwnerPath(alias)) &&
+        'uid' in getAfter(networkOwnerPath(alias)).data &&
         getAfter(networkOwnerPath(alias)).data.uid == request.auth.uid &&
+        existsAfter(networkProfilePath(request.auth.uid)) &&
+        'alias' in getAfter(networkProfilePath(request.auth.uid)).data &&
         getAfter(networkProfilePath(request.auth.uid)).data.alias == alias;
       allow update: if networkActive() && ownsNetworkAlias(alias) &&
         validNetworkArtist(request.resource.data) &&
+        'createdAt' in resource.data &&
         request.resource.data.createdAt == resource.data.createdAt;
     }
     match /artistNetworkPosts/{postId} {
       allow get: if networkActive();
-      allow list: if networkActive() && request.query.limit <= 25;
+      allow list: if networkActive() && request.query.limit != null && request.query.limit <= 25;
       allow create: if networkActive() && networkAlias(postId) &&
         validNetworkMessage(request.resource.data, 1600);
       allow update: if false;
-      allow delete: if ownsNetworkAlias(resource.data.alias) || studioOwner();
+      allow delete: if studioOwner() || ('alias' in resource.data && ownsNetworkAlias(resource.data.alias));
       match /comments/{commentId} {
         allow get: if networkActive() && exists(/databases/$(database)/documents/artistNetworkPosts/$(postId));
-        allow list: if networkActive() && request.query.limit <= 20 &&
+        allow list: if networkActive() && request.query.limit != null && request.query.limit <= 20 &&
           exists(/databases/$(database)/documents/artistNetworkPosts/$(postId));
         allow create: if networkActive() && networkAlias(commentId) &&
           exists(/databases/$(database)/documents/artistNetworkPosts/$(postId)) &&
           validNetworkMessage(request.resource.data, 700);
         allow update: if false;
-        allow delete: if ownsNetworkAlias(resource.data.alias) || studioOwner();
+        allow delete: if studioOwner() || ('alias' in resource.data && ownsNetworkAlias(resource.data.alias));
       }
       match /likes/{alias} {
         allow get: if networkActive() && exists(/databases/$(database)/documents/artistNetworkPosts/$(postId));
-        allow list: if networkActive() && request.query.limit <= 26 &&
+        allow list: if networkActive() && request.query.limit != null && request.query.limit <= 26 &&
           exists(/databases/$(database)/documents/artistNetworkPosts/$(postId));
         allow create: if networkActive() && ownsNetworkAlias(alias) &&
           exists(/databases/$(database)/documents/artistNetworkPosts/$(postId)) &&
           request.resource.data.keys().hasOnly(['createdAt']) &&
+          request.resource.data.keys().hasAll(['createdAt']) &&
           request.resource.data.createdAt == request.time;
         allow update: if false;
-        allow delete: if ownsNetworkAlias(alias) || studioOwner();
+        allow delete: if studioOwner() || ownsNetworkAlias(alias);
       }
     }
 
