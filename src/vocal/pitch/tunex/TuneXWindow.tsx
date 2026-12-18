@@ -702,10 +702,17 @@ export function TuneXWindow({
         }
       }}
     >
-      {/* 1. FIXED TOP BAR */}
-      <header className="tx-topbar">
+      <header className="tx-titlebar">
+        <span className="tx-brand">JD TUNE X</span>
+        <button type="button" className="tx-close" onClick={commitAndClose} title="Sluiten (Esc)">
+          <X size={16} aria-hidden="true" />
+          Sluiten
+        </button>
+      </header>
+
+      {/* Controls may wrap independently of the visible close action. */}
+      <div className="tx-topbar">
         <div className="tx-top-left">
-          <span className="tx-brand">JD TUNE X</span>
           <span className="tx-scope-badge" title={`${targetKind}: ${targetName}`}>
             {targetKind} · {targetName}
           </span>
@@ -814,11 +821,8 @@ export function TuneXWindow({
           <button type="button" className="tx-icon-btn" onClick={() => setFull((v) => !v)} aria-label="Vergroten">
             {full ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
           </button>
-          <button type="button" className="tx-icon-btn" onClick={commitAndClose} aria-label="Sluiten">
-            <X size={14} />
-          </button>
         </div>
-      </header>
+      </div>
 
       {/* 2. SETTINGS STRIP (collapsible in Graph for maximum drawing space) */}
       {!collapseHeader && (

@@ -2,6 +2,7 @@
   width: min(1160px, 96vw);
   max-width: 1220px;
   max-height: 92vh;
+  max-height: 92dvh;
   margin: auto;
   padding: 0;
   border: 1px solid #2b3240;
@@ -23,6 +24,32 @@
   height: 94vh;
   max-height: 94vh;
 }
+
+.tx-titlebar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 3px 12px;
+  background: #1b2028;
+  border-bottom: 1px solid #28303d;
+}
+.tx-close {
+  flex: 0 0 auto;
+  min-height: 44px;
+  min-width: 44px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border: 1px solid #46566b;
+  border-radius: 6px;
+  background: #232b38;
+  color: #f8fafc;
+  cursor: pointer;
+}
+.tx-close:hover { background: #334155; }
+.tx-close:focus-visible { outline: 2px solid #93c5fd; outline-offset: 2px; }
 
 /* Fixed Top Bar */
 .tx-topbar {
