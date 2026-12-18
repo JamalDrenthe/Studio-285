@@ -1,4 +1,3 @@
-import { useCallback } from 'react';
 import { ProductionShortcuts } from './components/shared/ProductionShortcuts';
 import { MixCopilot } from './components/ai/MixCopilot';
 import { AiCommandModal } from './components/ai/AiCommandModal';
@@ -15,7 +14,6 @@ import { useDawStore } from './store/useDawStore';
 export default function Production({ vocal }: { vocal: (command?:VocalEntryCommand,clipId?:string) => void }) {
   const samplePlaybackWarning = useDawStore((s) => s.samplePlaybackWarning);
   const activeView = useDawStore((s) => s.activeView);
-  const showVocal=useCallback(()=>vocal(),[vocal]);
   return (
     <div
       data-active-view={activeView}

@@ -100,7 +100,7 @@ export function FloatingCopilot({view}:{view:'Production'|'Vocal Studio'}){
     finally{if(pending.current===controller){pending.current=null;setBusy(false);}}
   }
 
-  return <div className="studio-chat-dock" ref={dock}>
+  return <div className="studio-chat-dock" ref={dock} onKeyDown={e=>e.stopPropagation()}>
     {open&&<section aria-label="Studio Co-Pilot chat" onKeyDown={e=>{if(e.key==='Escape'){e.stopPropagation();close();}}}
       className="studio-chat-surface" id="studio-floating-chat">
       <header className="studio-chat-header">

@@ -36,6 +36,8 @@ test('Studio menus align on phone and desktop and route actions in both directio
     await button('Close modal').click();
     await open();await button('Co-Pilot chat').click();
     assert.equal(await page.evaluate(()=>window.menuChatRequests),1);
+    await page.getByRole('region',{name:'Studio Co-Pilot chat'}).waitFor();
+    await button('Sluit Co-Pilot chat').click();
     await button('Production').click();
     await open();assert.deepEqual(await items(),vocal);
     await menu().getByLabel('Input device').waitFor();
@@ -47,6 +49,8 @@ test('Studio menus align on phone and desktop and route actions in both directio
     await settings();await button('Mic check').waitFor();await button('Monitor').waitFor();
     await button('Co-Pilot chat').click();
     assert.equal(await page.evaluate(()=>window.menuChatRequests),2);
+    await page.getByRole('region',{name:'Studio Co-Pilot chat'}).waitFor();
+    await button('Sluit Co-Pilot chat').click();
     await open();await button('Plug-ins').click();
     await page.getByRole('dialog',{name:'Plug-ins',exact:true}).waitFor();
     await button('Plug-ins sluiten').click();
