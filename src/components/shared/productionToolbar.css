@@ -337,3 +337,226 @@
   .production-toolbar .production-vocal { font-size: 9px; }
   .console-tempo .tempo-primary { grid-template-columns: minmax(14px,.68fr) minmax(0,1.4fr) minmax(14px,.68fr) minmax(18px,.85fr); }
 }
+
+/* Desktop & curved/ultrawide: crisp compact DAW bar instead of vw-inflated mobile blocks */
+@media (min-width: 1024px) {
+  .production-toolbar {
+    --p-gap: 8px;
+    --p-pad: 8px 12px;
+    padding: 6px 10px 4px;
+  }
+
+  .production-toolbar-shell {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px 12px;
+    border-radius: 12px;
+  }
+
+  .production-identity {
+    grid-column: 1 / -1;
+    gap: 10px;
+  }
+
+  .production-identity .jd-brand-mark img {
+    height: 24px;
+  }
+
+  .production-toolbar .production-vocal {
+    min-height: 30px;
+    gap: 5px;
+    font-size: 13px;
+  }
+
+  .production-vocal svg,
+  .production-project svg {
+    width: 15px;
+  }
+
+  .production-project {
+    min-height: 30px;
+    padding: 2px 10px;
+    gap: 6px;
+    border-radius: 7px;
+    font-size: 13px;
+    max-width: 320px;
+  }
+
+  .production-toolbar .production-account > button,
+  .production-toolbar .production-account .production-pad {
+    width: 32px;
+    height: 32px;
+    border-radius: 7px;
+  }
+
+  .production-toolbar :is(.production-pad, .production-account > button) svg {
+    width: 15px;
+  }
+
+  .production-transport {
+    grid-column: 1 / -1;
+    grid-template-columns: auto minmax(180px, 230px) minmax(240px, 310px);
+    justify-content: start;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .production-pads {
+    grid-template-columns: repeat(6, 36px);
+    grid-template-rows: 1fr;
+    gap: 5px;
+  }
+
+  .production-pads > button {
+    min-height: 34px;
+    border-radius: 7px;
+    font-size: 12px;
+  }
+
+  .production-display {
+    padding: 4px 10px;
+    border-radius: 8px;
+  }
+
+  .production-time {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 4px 10px;
+  }
+
+  .production-timecode {
+    font-size: 16px;
+  }
+
+  .production-bar {
+    font-size: 11px;
+  }
+
+  .production-meter {
+    width: 100%;
+    height: 3px;
+    margin-top: 2px;
+  }
+
+  .console-tempo {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .console-tempo .tempo-primary {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .console-tempo .tempo-secondary {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .console-tempo .tempo-value {
+    width: 44px;
+    font-size: 16px;
+  }
+
+  .console-tempo :is(input.tempo-value, .tempo-value[data-fractional="true"]) {
+    font-size: 14px;
+  }
+
+  .console-tempo :is(.tempo-step, .tempo-tap, .tempo-signature, .tempo-units) {
+    min-height: 26px;
+    padding: 0 6px;
+    font-size: 11.5px;
+  }
+
+  .console-tempo .tempo-step {
+    min-width: 24px;
+    font-size: 15px;
+  }
+
+  .console-tempo .tempo-meter-mark {
+    width: 14px;
+  }
+
+  .console-tempo .tempo-signature {
+    border-radius: 6px;
+    gap: 3px;
+  }
+
+  .console-tempo .tempo-signature svg {
+    width: 11px;
+  }
+
+  .production-workspaces {
+    grid-column: 1 / 2;
+    margin-top: 0;
+    max-width: 560px;
+    border-radius: 8px;
+  }
+
+  .production-workspaces::before {
+    display: none;
+  }
+
+  .production-workspaces button {
+    min-height: 34px;
+    padding: 0 12px;
+    gap: 6px;
+    font-size: 12.5px;
+  }
+
+  .production-workspaces svg {
+    width: 14px;
+  }
+
+  .production-tools {
+    grid-column: 2 / 3;
+    justify-self: end;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .production-tools button {
+    width: 34px;
+    min-height: 34px;
+    border-radius: 7px;
+  }
+
+  .production-tools svg {
+    width: 16px;
+  }
+}
+
+/* Ultrawide & curved monitors (>= 1520px): sleek two-band centered-max-density bar */
+@media (min-width: 1520px) {
+  .production-toolbar-shell {
+    grid-template-columns: auto auto 1fr auto;
+    align-items: center;
+    gap: 6px 14px;
+    padding: 7px 14px;
+  }
+
+  .production-identity {
+    grid-column: 1 / 2;
+    grid-template-columns: auto auto minmax(0, 240px) auto;
+  }
+
+  .production-transport {
+    grid-column: 2 / 4;
+    justify-content: center;
+  }
+
+  .production-workspaces {
+    grid-column: 1 / 3;
+    max-width: 520px;
+  }
+
+  .production-tools {
+    grid-column: 3 / 5;
+  }
+}
+

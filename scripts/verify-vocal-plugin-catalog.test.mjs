@@ -55,7 +55,7 @@ test('Three plugins coexist on one Vocal Studio track and retain separate state 
       const add = name => picker.getByRole('button',{name,exact:true}).click();
       await button('Select Lead Vocal').click();
       await launch();
-      assert.equal(await picker.locator('.v-plugin-choice').count(),6);
+      assert.equal(await picker.locator('.v-plugin-choice').count(),8);
       for (const name of ['Tune to Beat','Edit Pitch','JD Real-TimeFX']) {
         assert.equal(await picker.getByRole('button',{name,exact:true}).isDisabled(),true);
         assert.equal(await page.locator('.v-tools').getByRole('button',{name,exact:true}).count(),0);
