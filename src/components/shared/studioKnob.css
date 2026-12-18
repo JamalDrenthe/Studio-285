@@ -1,0 +1,125 @@
+.jd-knob {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  user-select: none;
+  min-width: 72px;
+}
+
+.jd-knob.is-disabled {
+  opacity: 0.45;
+}
+
+.jd-knob-head {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  max-width: 100%;
+}
+
+.jd-knob-label {
+  font-size: 11px;
+  font-weight: 500;
+  color: #cbd5e1;
+  text-align: center;
+  line-height: 1.2;
+}
+
+.jd-knob-lg .jd-knob-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: #e2e8f0;
+}
+
+.jd-knob-auto {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  min-height: 22px;
+  padding: 0 4px;
+  border-radius: 5px;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(15, 23, 42, 0.7);
+  color: #94a3b8;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.jd-knob-auto[aria-pressed='true'] {
+  border-color: #5eead4;
+  color: #5eead4;
+  background: rgba(20, 184, 166, 0.16);
+}
+
+.jd-knob-dial {
+  position: relative;
+  display: grid;
+  place-items: center;
+  cursor: ns-resize;
+  touch-action: none;
+  border-radius: 50%;
+  box-shadow:
+    0 6px 16px rgba(0, 0, 0, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.jd-knob-dial:focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 3px;
+  box-shadow:
+    0 0 0 4px rgba(56, 189, 248, 0.2),
+    0 6px 16px rgba(0, 0, 0, 0.42);
+}
+
+.jd-knob-val {
+  background: rgba(15, 23, 42, 0.55);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 5px;
+  color: #f1f5f9;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  padding: 2px 7px;
+  min-height: 24px;
+  cursor: text;
+}
+
+.jd-knob-val:hover:not(:disabled) {
+  border-color: rgba(148, 163, 184, 0.5);
+  background: rgba(30, 41, 59, 0.85);
+}
+
+.jd-knob-val:focus-visible,
+.jd-knob-input:focus-visible,
+.jd-knob-auto:focus-visible {
+  outline: 2px solid #38bdf8;
+  outline-offset: 2px;
+}
+
+.jd-knob-input {
+  width: 68px;
+  min-height: 24px;
+  background: #0b111c;
+  border: 1px solid #38bdf8;
+  border-radius: 5px;
+  color: #f8fafc;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  text-align: center;
+  padding: 2px 5px;
+}
+
+@media (pointer: coarse) {
+  .jd-knob-dial {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .jd-knob-val {
+    min-height: 32px;
+    padding: 4px 9px;
+  }
+}

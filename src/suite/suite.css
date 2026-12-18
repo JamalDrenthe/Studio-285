@@ -289,3 +289,317 @@
     font-size: 19px;
   }
 }
+
+/* Morph Liquid Glass Logic X upgrades for JD Suite */
+.v-studio .js-editor {
+  border-color: rgba(148, 163, 184, 0.24);
+  background: linear-gradient(165deg, rgba(16, 23, 35, 0.97), rgba(9, 13, 21, 0.99));
+  backdrop-filter: blur(18px);
+  box-shadow:
+    0 28px 90px rgba(0, 0, 0, 0.78),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.js-vis-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: linear-gradient(145deg, rgba(22, 34, 49, 0.88), rgba(11, 17, 28, 0.95));
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.js-vis-panel.is-bypassed {
+  border-color: rgba(245, 158, 11, 0.45);
+  background: linear-gradient(145deg, rgba(38, 28, 18, 0.72), rgba(14, 17, 24, 0.94));
+}
+
+.js-vis-panel.is-learning {
+  border-color: rgba(94, 234, 212, 0.65);
+  box-shadow: 0 0 0 1px rgba(94, 234, 212, 0.28);
+}
+
+.js-vis-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.js-vis-kicker {
+  display: block;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #94a3b8;
+  margin-bottom: 2px;
+}
+
+.js-vis-head strong {
+  font-size: clamp(18px, 2.4vw, 24px);
+  color: #f8fafc;
+  letter-spacing: -0.02em;
+}
+
+.js-vis-head strong small {
+  font-size: 12px;
+  color: var(--mint);
+}
+
+.js-vis-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.js-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  background: rgba(15, 23, 42, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  color: #cbd5e1;
+}
+
+.js-badge.is-live {
+  background: rgba(20, 184, 166, 0.18);
+  border-color: rgba(94, 234, 212, 0.55);
+  color: #5eead4;
+}
+
+.js-badge.is-warn {
+  background: rgba(245, 158, 11, 0.18);
+  border-color: rgba(251, 191, 36, 0.55);
+  color: #fde68a;
+}
+
+.js-vis-svg {
+  width: 100%;
+  height: 112px;
+  display: block;
+  border-radius: 9px;
+  background:
+    linear-gradient(90deg, rgba(148, 163, 184, 0.08) 1px, transparent 1px) 0 0 / 12.5% 100%,
+    linear-gradient(0deg, rgba(148, 163, 184, 0.08) 1px, transparent 1px) 0 0 / 100% 25%,
+    #080d16;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.js-vis-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.js-vis-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.js-vis-legend i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.js-vis-legend .dot-mint {
+  background: #5eead4;
+}
+
+.js-vis-legend .dot-amber {
+  background: #f59e0b;
+}
+
+.js-vis-legend .dot-muted {
+  background: #64748b;
+}
+
+.js-vis-note {
+  font-size: 11.5px;
+  color: #94a3b8;
+}
+
+.js-lim-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.js-lim-row {
+  display: grid;
+  grid-template-columns: 68px 1fr 78px;
+  align-items: center;
+  gap: 10px;
+}
+
+.js-lim-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: #cbd5e1;
+}
+
+.js-lim-track {
+  position: relative;
+  height: 11px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.92);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  overflow: hidden;
+}
+
+.js-lim-fill {
+  height: 100%;
+  border-radius: 999px;
+}
+
+.js-lim-fill.is-in {
+  background: linear-gradient(90deg, #6366f1, #beabff);
+}
+
+.js-lim-fill.is-out {
+  background: linear-gradient(90deg, #14b8a6, #5eead4);
+}
+
+.js-lim-fill.is-gr {
+  background: linear-gradient(90deg, #f59e0b, #fb7185);
+}
+
+.js-lim-marker {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+}
+
+.js-lim-marker.is-thresh {
+  background: #fbbf24;
+}
+
+.js-lim-marker.is-ceil {
+  background: #f8fafc;
+}
+
+.js-lim-val {
+  text-align: right;
+  font-size: 11px;
+  color: #e2e8f0;
+  font-variant-numeric: tabular-nums;
+}
+
+.js-keybpm-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.js-keybpm-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 13px 16px;
+  border-radius: 12px;
+  background: linear-gradient(145deg, rgba(22, 34, 49, 0.88), rgba(11, 17, 28, 0.95));
+  border: 1px solid rgba(148, 163, 184, 0.22);
+}
+
+.js-keybpm-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.js-keybpm-value {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.js-keybpm-value strong {
+  font-size: clamp(24px, 3vw, 34px);
+  color: var(--mint);
+  line-height: 1.15;
+}
+
+.js-beat-leds {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+}
+
+.js-beat-led {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: rgba(148, 163, 184, 0.25);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+}
+
+.js-beat-led.is-lit {
+  background: #5eead4;
+  border-color: #99f6e4;
+  box-shadow: 0 0 8px rgba(94, 234, 212, 0.7);
+}
+
+.js-beat-led.is-downbeat.is-lit {
+  background: #fbbf24;
+  border-color: #fde68a;
+  box-shadow: 0 0 10px rgba(251, 191, 36, 0.75);
+}
+
+.js-controls {
+  grid-template-columns: repeat(auto-fit, minmax(126px, 1fr));
+}
+
+.js-editor .js-field-knob {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 10px 8px;
+  background: rgba(20, 30, 44, 0.78);
+  border-color: rgba(148, 163, 184, 0.18);
+  border-radius: 10px;
+}
+
+.js-editor .js-field-select {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  background: rgba(20, 30, 44, 0.78);
+  border-color: rgba(148, 163, 184, 0.18);
+  border-radius: 10px;
+}
+
+@media (max-width: 760px) {
+  .js-keybpm-grid {
+    grid-template-columns: 1fr;
+  }
+  .js-lim-row {
+    grid-template-columns: 58px 1fr 68px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .v-studio .js-editor,
+  .js-beat-led,
+  .js-lim-fill,
+  .v-studio .js-editor button {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
