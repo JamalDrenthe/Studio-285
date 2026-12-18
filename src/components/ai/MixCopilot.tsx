@@ -1,3 +1,5 @@
+import {GeminiKeySettings} from './GeminiKeySettings';
+import {geminiAccount} from './personalGemini';
 import {encodeMixExcerpt} from '../../utils/aiMixExcerpt';
 import { useEffect,useRef,useState } from 'react';
 import { X,SlidersHorizontal } from 'lucide-react';
@@ -23,6 +25,8 @@ export function MixCopilot({vocal}:{vocal:()=>void}) {
   const dialog=useRef<HTMLElement>(null);
   const opener=useRef<HTMLElement|null>(null);
   const [entries,setEntries]=useState<Entry[]>([]);
+  const [configured,setConfigured]=useState<boolean|null>(null);
+  const [chatBusy,setChatBusy]=useState(false);
   const [text,setText]=useState('');
   const [busy,setBusy]=useState(false);
   const [listen,setListen]=useState(false);
@@ -32,16 +36,21 @@ export function MixCopilot({vocal}:{vocal:()=>void}) {
   const [preview,setPreview]=useState(false);
   const [error,setError]=useState('');
   const pending=useRef<AbortController|null>(null);
+  const cloudTurns=useRef<{question:string;answer:string}[]>([]);
   const say=(text:string,user=false)=>setEntries(x=>[...x.slice(-19),{text,user}]);
   useEffect(()=>{
     if(!open)return;
     opener.current=document.activeElement instanceof HTMLElement?document.activeElement:null;
     title.current?.focus();
+    const statusRequest=new AbortController();
+    setConfigured(null);
+    void geminiAccount('GET',undefined,statusRequest.signal).then(result=>{if(!statusRequest.signal.aborted)setConfigured(result.configured===true);}).catch(()=>{});
     setMeasure(String(Math.max(1,Math.floor(useDawStore.getState().currentBar))));
     return ()=>{
+      statusRequest.abort();setChatBusy(false);cloudTurns.current=[];
       pending.current?.abort();pending.current=null;
       dawAudioEngine.auditionMixer();
-      setBusy(false);setReview(undefined);setPreview(false);setError('');setListen(false);
+      setBusy(false);setReview(undefined);setPreview(false);setError('');setListen(false);setText('');setEntries([]);
       opener.current?.focus();
     };
   },[open]);
@@ -90,8 +99,17 @@ export function MixCopilot({vocal}:{vocal:()=>void}) {
   function navigate(view:'playlist'|'mixer'|'channelRack'|'pianoRoll') {
     useDawStore.getState().setActiveView(view);close();
   }
+  async function askGemini(value:string) {
+    if(pending.current)return;
+    const controller=new AbortController();pending.current=controller;setChatBusy(true);
+    try{const recent=cloudTurns.current;const r=await geminiAccount('POST',{message:value,...(recent.length?{recent}:{})},controller.signal);
+      if(!controller.signal.aborted&&r.text){say(r.text);cloudTurns.current=[...recent.slice(-2),{question:value,answer:r.text.slice(0,1200)}];}}
+    catch(e){if(!controller.signal.aborted)setError(e instanceof Error?e.message:'Gemini is niet beschikbaar.');}
+    finally{if(pending.current===controller){pending.current=null;setChatBusy(false);}}
+  }
   function ask(value:string) {
     if(!value.trim())return;
+    if(/\b(?:AQ\.[A-Za-z0-9_-]{20,}|AIza[A-Za-z0-9_-]{35})/.test(value)){setText('');setError('Gebruik het beveiligde sleutelveld. Een sleutel hoort niet in de chat.');return;}
     say(value,true);setText('');setError('');
     if(/ongedaan|undo/i.test(value)){undo();return;}
     if(/waar|hoe vind|what|where|how.*find/i.test(value)&&/mix/i.test(value)){
@@ -108,7 +126,8 @@ export function MixCopilot({vocal}:{vocal:()=>void}) {
     if(/\b(mix|mixen|mixvoorstel|balanceer|zet|maak|geef|breng|druk|temper|verbeter|kleiner|groter|harder|zachter)\b/i.test(value)&&/mix|vocal|drum|bas|punch|balance|eq|compress|reverb|delay/i.test(value)){
       void prepare(value);return;
     }
-    say('Ik kan een mix voorbereiden of de Mixer, Playlist, Channel Rack, Piano Roll of Vocal Studio openen.');
+    if(configured===true){void askGemini(value);return;}
+    say('Voor Gemini chat heb je een eigen sleutel nodig. Mixer, Playlist en Auto Mix lokaal zijn ook zonder sleutel beschikbaar.');
   }
   function toggle() {
     if(!review||!same(review)){setPreview(false);setReview(undefined);dawAudioEngine.auditionMixer();setError('Het project is gewijzigd. Maak een nieuw voorstel.');return;}
@@ -150,6 +169,7 @@ export function MixCopilot({vocal}:{vocal:()=>void}) {
         <button type="button" className="daw-bevel-btn rounded px-3 py-2 text-sm" onClick={()=>navigate('mixer')}>Open Mixer</button>
         {accepted&&<button type="button" className="daw-bevel-btn rounded px-3 py-2 text-sm" disabled={currentMix!==accepted.after} onClick={undo}>Ongedaan maken</button>}
       </div>
+      <GeminiKeySettings configured={configured} onChange={setConfigured}/>
       <fieldset className="my-3 rounded border border-white/15 p-2 text-sm">
         <legend className="px-1 text-slate-200">Gemini laten meeluisteren</legend>
         <label className="flex items-start gap-2">
@@ -161,6 +181,7 @@ export function MixCopilot({vocal}:{vocal:()=>void}) {
       <div role="log" className="my-3 max-h-40 space-y-2 overflow-auto text-sm">
         {entries.map((m,i)=><p key={i} className={m.user?'text-cyan-200':'text-slate-200'}><strong>{m.user?'Jij':'Co-Pilot'}:</strong> {m.text}</p>)}
       </div>
+      {chatBusy&&<p role="status" className="my-2 text-xs text-cyan-200">Gemini denkt na…</p>}
       {busy&&<p role="status" className="my-2 text-xs text-cyan-200">Gemini maakt een mixvoorstel…</p>}
       {error&&<p role="alert" className="my-2 text-sm text-rose-200">{error}</p>}
       {review&&<div className="mb-3 rounded border border-cyan-400/40 p-3 text-sm">
@@ -181,8 +202,8 @@ export function MixCopilot({vocal}:{vocal:()=>void}) {
         </div>
       </div>}
       <form className="flex gap-2" onSubmit={e=>{e.preventDefault();ask(text);}}>
-        <input aria-label="Vraag de Studio Co-Pilot" className="min-w-0 flex-1 rounded border border-white/20 bg-slate-950 px-2 py-2 text-sm" value={text} maxLength={240} placeholder="Waar vind ik AI Mix? / Zet de vocal vooraan" onChange={e=>setText(e.target.value)}/>
-        <button type="submit" className="daw-bevel-btn rounded px-2 py-1" disabled={busy||!text.trim()}>Stuur</button>
+        <input aria-label="Vraag de Studio Co-Pilot" className="min-w-0 flex-1 rounded border border-white/20 bg-slate-950 px-2 py-2 text-sm" value={text} maxLength={480} placeholder="Waar vind ik AI Mix? / Zet de vocal vooraan" onChange={e=>setText(e.target.value)}/>
+        <button type="submit" className="daw-bevel-btn rounded px-2 py-1" disabled={chatBusy||busy||!text.trim()}>Stuur</button>
       </form>
     </section>
   </div>;

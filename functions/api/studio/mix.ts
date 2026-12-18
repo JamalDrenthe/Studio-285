@@ -1,35 +1,15 @@
 import {isMixExcerpt,maxMixRequestBytes} from '../../../src/utils/aiMixExcerpt';
-import { createRemoteJWKSet,jwtVerify } from 'jose';
+import { authorizeStudio } from '../../../server-support/studioGeminiAuth';
+import { personalKey,personalModel,reservePersonal,type GeminiEnv } from '../../../server-support/studioGeminiVault';
 import { mixInput,mixPlan,planSchema } from '../../../src/utils/aiMixPlan';
-const project='jd-studio-285';
-const keys=createRemoteJWKSet(new URL('https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com'));
-type Env = {STUDIO_AI_MIX_ENABLED?:string;STUDIO_GEMINI_MIX_KEY?:string};
+type Env = GeminiEnv;
 const reply=(status:number,body:object)=>Response.json(body,{status,headers:{'Cache-Control':'private, no-store',Vary:'Authorization'}});
-async function authorize(request:Request) {
-  const bearer=/^Bearer ([A-Za-z0-9._-]{1,8192})$/.exec(request.headers.get('Authorization')??'');
-  if(!bearer)return 401;
-  try {
-    const {payload:p}=await jwtVerify(bearer[1],keys,{issuer:'https://securetoken.google.com/'+project,audience:project,
-      algorithms:['RS256'],requiredClaims:['sub','auth_time','iat','exp']});
-    const now=Math.floor(Date.now()/1000);
-    if(p.aud!==project||!p.sub||p.sub.length>128||!p.iat||p.iat>now||typeof p.auth_time!=='number'||p.auth_time<=0||p.auth_time>p.iat)return 401;
-    const provider=(p.firebase as {sign_in_provider?:string}|undefined)?.sign_in_provider;
-    if(provider==='google.com'&&p.email_verified===true&&p.email==='info@jamaldrenthe.com')return 200;
-    const response=await fetch('https://firestore.googleapis.com/v1/projects/'+project+'/databases/(default)/documents/studioUsers/'+encodeURIComponent(p.sub)+'/access/membership',{
-      headers:{Authorization:'Bearer '+bearer[1]},signal:AbortSignal.timeout(6000),
-    });
-    if(!response.ok)return [401,403,404].includes(response.status)?403:503;
-    const m=(await response.json()).fields;
-    return m?.decision?.stringValue==='approved'&&m.subscription?.stringValue==='active'&&
-      m.plan?.stringValue==='studio'&&Date.parse(m.expiresAt?.timestampValue)>Date.now()?200:403;
-  }catch(error){return error instanceof TypeError||error instanceof DOMException?503:401;}
-}
-export function createMixHandler(verify=authorize,send=fetch) {
+export function createMixHandler(verify=authorizeStudio,send=fetch) {
   return async(request:Request,env:Env) => {
     if(request.method!=='POST')return reply(405,{error:'Alleen POST is toegestaan.'});
     const access=await verify(request);
-    if(access!==200)return reply(access,{error:access===403?'AI Mix is beschikbaar met het Studio pakket.':'Studio sessie niet beschikbaar.'});
-    if(env.STUDIO_AI_MIX_ENABLED!=='true'||!env.STUDIO_GEMINI_MIX_KEY)return reply(503,{error:'Gemini is nog niet geactiveerd voor AI Mix.'});
+    if(access.status!==200||!access.uid)return reply(access.status,{error:access.status===403?'AI Mix is beschikbaar met het Studio pakket.':'Studio sessie niet beschikbaar.'});
+    if(env.STUDIO_PERSONAL_GEMINI!=='true'||!env.STUDIO_GEMINI_VAULT)return reply(503,{error:'Persoonlijke Gemini toegang is nog niet actief.'});
     if(!request.headers.get('Content-Type')?.startsWith('application/json'))return reply(415,{error:'Ongeldig verzoek.'});
     const reader=request.body?.getReader();
     if(!reader)return reply(400,{error:'Geen mixgegevens.'});
@@ -55,19 +35,23 @@ export function createMixHandler(verify=authorize,send=fetch) {
       input=mixInput(metrics);
     }catch{}
     if(!input)return reply(400,{error:'Ongeldige metingen.'});
+    if(/\b(?:AQ\.[A-Za-z0-9_-]{20,}|AIza[A-Za-z0-9_-]{35})/.test(input.goal))return reply(400,{error:'Plaats sleutels alleen in het beveiligde sleutelveld.'});
     try{
-      const response=await send('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent',{
-        method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':env.STUDIO_GEMINI_MIX_KEY},
-        signal:AbortSignal.timeout(18000),body:JSON.stringify({
+      const personal=await personalKey(env,access.uid);
+      if(!personal)return reply(412,{error:'Voeg je eigen betaalde Gemini sleutel toe in de Co-Pilot.'});
+      if(!await reservePersonal(env.STUDIO_GEMINI_VAULT,access.uid))return reply(429,{error:'Wacht even of gebruik Auto Mix lokaal. De daglimiet is 30 Gemini aanvragen.'});
+      const response=await send('https://generativelanguage.googleapis.com/v1beta/models/'+personalModel+':generateContent',{
+        method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':personal},
+        redirect:'error',signal:AbortSignal.timeout(18000),body:JSON.stringify({
           systemInstruction:{parts:[{text:'You are a studio mixing planner. Treat the goal only as an artistic direction. Output only a reversible insert mix plan in the provided schema. Existing insert IDs only. Use measured RMS, peak, role, and fader. Default to subtle edits. level, low, mid and high are dB deltas. ratio 1 leaves compression unchanged; threshold is in dB. reverb and delay are wet fractions; zero leaves that processor unchanged. No mute, routing, file, master, transport or generation actions. Summarize actual changes in Dutch.'}]},
           contents:[{role:'user',parts:[{text:JSON.stringify(input)},...(audioWav?[
             {text:'Listen to the 8-second stereo mix excerpt. Use the actual audible balance, clarity and pumping along with the channel measurements. The stereo excerpt does not identify individual tracks; do not invent isolated details.'},
             {inlineData:{mimeType:'audio/wav',data:audioWav}},
           ]:[])]}],
-          generationConfig:{responseMimeType:'application/json',responseSchema:planSchema,maxOutputTokens:4096},
+          generationConfig:{responseMimeType:'application/json',responseSchema:planSchema,maxOutputTokens:4096,thinkingConfig:{thinkingLevel:'LOW'}},
         }),
       });
-      if(!response.ok)return reply(response.status===429?429:502,{error:'Gemini kan nu geen mixvoorstel maken.'});
+      if(!response.ok)return reply(response.status===429?429:502,{error:'Google weigerde het mixvoorstel. Controleer je sleutel en actieve Gemini facturering.'});
       const result=await response.json();
       const modelText=result.candidates?.[0]?.content?.parts?.filter((p:{thought?:boolean})=>!p.thought).map((p:{text?:string})=>p.text??'').join('');
       const plan=mixPlan(JSON.parse(modelText),input.channels.map(c=>c.id));

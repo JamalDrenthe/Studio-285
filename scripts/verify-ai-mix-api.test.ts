@@ -3,18 +3,21 @@ import assert from 'node:assert/strict';
 import {createMixHandler} from '../functions/api/studio/mix';
 const payload={goal:'Vocal vooraan',channels:[{id:7,role:'vocal',rms:-18,peak:-6,fader:0}]};
 const request=(content:unknown=payload)=>new Request('https://studio.example/api/studio/mix',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(content)});
-const env={STUDIO_AI_MIX_ENABLED:'true',STUDIO_GEMINI_MIX_KEY:'test-placeholder'};
+const access=async()=>({status:200,uid:'studio-user'});
+import {makeFixture} from './studio-gemini-fixture';
 const result={summary:'Vocal staat iets vooraan',edits:[{id:7,level:2,low:-1,mid:0,high:0,threshold:-19,ratio:2,reverb:0,delay:0}]};
 test('plan usage is gated by account access and explicit server enablement',async()=>{
+  const {env}=await makeFixture('studio-user');
   const fail=async()=>{throw Error('must not fetch')};
-  assert.equal((await createMixHandler(async()=>401,fail)(request(),env)).status,401);
-  assert.equal((await createMixHandler(async()=>403,fail)(request(),env)).status,403);
-  assert.equal((await createMixHandler(async()=>200,fail)(request(),{})).status,503);
-  assert.equal((await createMixHandler(async()=>200,fail)(request({...payload,audio:'no'}),env)).status,400);
+  assert.equal((await createMixHandler(async()=>({status:401}),fail)(request(),env)).status,401);
+  assert.equal((await createMixHandler(async()=>({status:403}),fail)(request(),env)).status,403);
+  assert.equal((await createMixHandler(access,fail)(request(),{})).status,503);
+  assert.equal((await createMixHandler(access,fail)(request({...payload,audio:'no'}),env)).status,400);
 });
 test('Gemini receives only metrics and a goal; malformed or out-of-range settings are rejected',async()=>{
-  const handle=createMixHandler(async()=>200,async(url,params)=>{
-    assert.match(String(url),/gemini-3\.8-flash:generateContent$/);
+  const {env}=await makeFixture('studio-user');
+  const handle=createMixHandler(access,async(url,params)=>{
+    assert.match(String(url),/gemini-4-neon:generateContent$/);
     const outgoing=JSON.parse(String(params?.body));
     assert.deepEqual(JSON.parse(outgoing.contents[0].parts[0].text),payload);
     assert.equal(outgoing.generationConfig.responseMimeType,'application/json');
@@ -23,8 +26,9 @@ test('Gemini receives only metrics and a goal; malformed or out-of-range setting
   const reply=await handle(request(),env);
   assert.equal(reply.status,200);
   assert.deepEqual(await reply.json(),result);
-  const bad=createMixHandler(async()=>200,async()=>Response.json({candidates:[{content:{parts:[{text:JSON.stringify({...result,edits:[{...result.edits[0],id:99}]})}]}}]}));
-  assert.equal((await bad(request(),env)).status,502);
+  const badFixture=await makeFixture('studio-user');
+  const bad=createMixHandler(access,async()=>Response.json({candidates:[{content:{parts:[{text:JSON.stringify({...result,edits:[{...result.edits[0],id:99}]})}]}}]}));
+  assert.equal((await bad(request(),badFixture.env)).status,502);
 });
 
 test('listening forwards only a verified bounded WAV after explicit client inclusion',async()=>{
@@ -36,7 +40,8 @@ test('listening forwards only a verified bounded WAV after explicit client inclu
   bytes.write('data',36);bytes.writeUInt32LE(length*4,40);
   const audioWav=bytes.toString('base64');
   let calls=0;
-  const handle=createMixHandler(async()=>200,async(_url,params)=>{
+  const {env}=await makeFixture('studio-user');
+  const handle=createMixHandler(access,async(_url,params)=>{
     calls++;
     const out=JSON.parse(String(params?.body));
     const parts=out.contents[0].parts;
