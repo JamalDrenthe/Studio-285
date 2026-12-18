@@ -77,6 +77,14 @@ test('Production AI Mix and chat share a proposed mix, preview, accept and one-s
     assert.equal(sent.toString('ascii',0,4),'RIFF');
     assert.equal(sent.readUInt32LE(24),24000);
     assert.ok(sent.length<=44+8*24000*4);
+    await button('Auto Mix lokaal').click();
+    await page.getByText('Lokale Auto Mix: faders gebalanceerd',{exact:false}).waitFor();
+    assert.equal(requests.length,3);
+    await button('Accepteren').click();
+    assert.equal((await read()).ratio,before.ratio);
+    await button('Ongedaan maken').click();
+    assert.deepEqual(await read(),before);
+
 
     await question.fill('Open Playlist');await button('Stuur').click();
     await page.locator('[data-active-view="playlist"]').waitFor();
