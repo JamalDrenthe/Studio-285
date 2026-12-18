@@ -58,6 +58,7 @@ function AccountDetails({ account, cloud, signOut, busy }: { account: StudioAcco
         <p>Rol: {access === 'owner' ? 'Eigenaar' : access === 'member' ? (membership?.decision==='approved'?'Studiolid':'Studio account') : access === 'checking' ? 'Wordt gecontroleerd' : 'Niet bevestigd'}</p>
         {access==='member'&&<p>{membership?<>Aanvraag: {decisionLabel[membership.decision]}. Abonnement: {statusLabel[subscriptionStatus(membership)]}{membership.plan?' · '+studioPlans[membership.plan].name:''}{membership.expiresAt?' · geldig t/m '+inclusiveDate(membership.expiresAt):''}.</>:'Aanvraagstatus niet bevestigd.'}</p>}
         <p className="flex items-center gap-2"><Cloud size={16}/> Privéopslag voor mixerpresets: {presetStatus}{presetCount !== null ? ' · ' + presetCount + ' recente presets' : ''}</p>
+        <a className={button} href="https://studio285.jamaldrenthe.com/account.html">Muziekdrive &amp; artiestennetwerk</a>
         <p className="text-slate-400">Projecten in Project Manager blijven in deze browser. Bekijk Cloud presets in de mixer om je opgeslagen presets te beheren.</p>
         {access === 'unavailable' && <button type="button" className={button} onClick={() => setCheck(c => c + 1)}>Beheerrechten opnieuw controleren</button>}
       </section>
