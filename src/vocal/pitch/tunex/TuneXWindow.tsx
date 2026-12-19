@@ -695,6 +695,12 @@ export function TuneXWindow({
         commitAndClose();
       }}
       onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          if (!e.repeat) commitAndClose();
+          return;
+        }
         if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
           e.preventDefault();
           if (e.shiftKey) handleRedo();
