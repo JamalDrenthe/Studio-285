@@ -46,8 +46,11 @@ export type DelayTap3D = {
   side: 'L' | 'R' | 'C';
 };
 
+export type DelayVisualStyle = 'corridor' | 'waves' | 'fluid' | 'spin';
+
 export type Delay3DProps = {
   kind: 'delay';
+  style?: DelayVisualStyle;
   bypassed: boolean;
   hasSignal: boolean;
   mode: number;

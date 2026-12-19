@@ -464,7 +464,7 @@ function buildReverbScene(
 function buildDelayScene(
   scene: THREE.Scene,
   camera: THREE.PerspectiveCamera,
-  _quality: QualityTier,
+  quality: QualityTier,
 ): SceneController {
   camera.fov = 38;
   camera.position.set(0, 1.85, 4.7);
@@ -530,6 +530,50 @@ function buildDelayScene(
   const rail = new THREE.Line(lineGeo, lineMat);
   root.add(rail);
 
+  // Distinct presentations of the same measured delay return, not alternate DSP.
+  const waveGroup = new THREE.Group();
+  const waves = Array.from({ length: 5 }, (_, i) => {
+    const geometry = new THREE.BufferGeometry();
+    const points = new THREE.Float32BufferAttribute(new Float32Array(49 * 3), 3);
+    geometry.setAttribute('position', points);
+    const material = new THREE.LineBasicMaterial({ color: i % 2 ? AMBER_LIGHT : CYAN, transparent: true });
+    const ribbon = new THREE.Line(geometry, material);
+    ribbon.frustumCulled = false;
+    waveGroup.add(ribbon);
+    return { points, material };
+  });
+  root.add(waveGroup);
+
+  const fluidGeo = new THREE.BufferGeometry();
+  const fluidCount = quality === 'high' ? 380 : 180;
+  const fluidPoints = new THREE.Float32BufferAttribute(new Float32Array(fluidCount * 3), 3);
+  const fluidColors = new THREE.Float32BufferAttribute(new Float32Array(fluidCount * 3), 3);
+  for (let i=0;i<fluidCount;i++){
+    const color=new THREE.Color(i % 2 ? AMBER_LIGHT : CYAN);
+    fluidColors.setXYZ(i,color.r,color.g,color.b);
+  }
+  fluidGeo.setAttribute('position',fluidPoints);
+  fluidGeo.setAttribute('color',fluidColors);
+  const fluidMat = new THREE.PointsMaterial({ size:.052, transparent:true, vertexColors:true, depthWrite:false, blending:THREE.AdditiveBlending });
+  const fluid = new THREE.Points(fluidGeo, fluidMat);
+  fluid.frustumCulled=false;
+  root.add(fluid);
+
+  const spinGroup = new THREE.Group();
+  const spinRings = Array.from({length:6}, (_, i) => {
+    const geo=new THREE.BufferGeometry();
+    const points=new THREE.Float32BufferAttribute(new Float32Array(72 * 3),3);
+    geo.setAttribute('position',points);
+    const mat=new THREE.LineBasicMaterial({ color:i%2 ? 0x94a3b8 : WHITE, transparent:true });
+    const ring=new THREE.LineLoop(geo,mat);
+    ring.frustumCulled=false;
+    spinGroup.add(ring);
+    return {points,mat};
+  });
+  root.add(spinGroup);
+
+  let wetPhase=0;
+
   let smoothDry = 0;
   let smoothWetL = 0;
   let smoothWetR = 0;
@@ -545,6 +589,59 @@ function buildDelayScene(
       [smoothWetL, m2] = smoothStep(smoothWetL, active ? clamp(p.wetPeakL * 1.8, 0, 1.4) : 0, dt, 12);
       [smoothWetR, m3] = smoothStep(smoothWetR, active ? clamp(p.wetPeakR * 1.8, 0, 1.4) : 0, dt, 12);
 
+      const style=p.style ?? 'corridor';
+      const corridor=style==='corridor';
+      const returnLevel=Math.max(smoothWetL,smoothWetR);
+      const wetActive=active && Math.max(p.wetPeakL,p.wetPeakR)>.0005;
+      if (wetActive && !corridor) wetPhase=(wetPhase+dt*(.65+returnLevel*2.7))% (Math.PI*200);
+      const phase=wetPhase;
+      const shape=clamp(p.feedback/100,0,.96);
+      waveGroup.visible=style==='waves';
+      fluid.visible=style==='fluid';
+      spinGroup.visible=style==='spin';
+      rail.visible=corridor;
+      if (waveGroup.visible) waves.forEach(({points,material},i)=>{
+        const wet=i%2?smoothWetR:smoothWetL;
+        const ms=i%2?p.rightMs:p.leftMs;
+        const rate=1.6+clamp(1200/Math.max(30,ms),.4,4);
+        for(let j=0;j<points.count;j++){
+          const u=j/(points.count-1);
+          const x=(u-.5)*4.3;
+          const a=Math.sin(u*Math.PI)*(.065+wet*.63)/(1+i*.17);
+          points.setXYZ(j,x,(-.17+i*.135)+Math.sin(u*Math.PI*rate + i*.79-phase)*a,1.3-i*.56 + Math.cos(u*6+i)*.3);
+        }
+        points.needsUpdate=true;
+        material.opacity=p.bypassed?.15:clamp(.24+wet*.78,.24,.98);
+      });
+      if(fluid.visible){
+        for(let i=0;i<fluidCount;i++){
+          const f=i/fluidCount, a=i*2.39996323;
+          const wet=i%2?smoothWetR:smoothWetL;
+          const level=.28+wet*.82;
+          const turn=phase*(.38+f*.42)+a;
+          const radius=Math.sqrt(f)*(1.26+wet*.46);
+          fluidPoints.setXYZ(i,Math.cos(turn)*radius + Math.sin(f*13+phase)*level*.38,
+            -.43+Math.sin(a*.41+phase*.57)*level*.63 + f*.53,
+            -.35+Math.sin(turn)*radius*(.54+shape*.37)+Math.cos(f*9+phase)*wet*.33);
+        }
+        fluidPoints.needsUpdate=true;
+        fluidMat.opacity=p.bypassed?.12:clamp(.34+returnLevel*.63,.34,.95);
+      }
+      if(spinGroup.visible) spinRings.forEach(({points,mat},i)=>{
+        const tilt=i*Math.PI/6;
+        const wet=i%2?smoothWetR:smoothWetL;
+        for(let j=0;j<points.count;j++){
+          const angle=(j/points.count)*Math.PI*2;
+          const lobes=4+i%3;
+          const radius=(.57+i*.145)*(1+Math.cos(angle*lobes-phase*.8)*(.10+wet*.16));
+          const x=Math.cos(angle+phase*.29+tilt)*radius;
+          const y=Math.sin(angle+phase*.29+tilt)*radius;
+          points.setXYZ(j,x*1.1,y*Math.cos(tilt)*.59+.19,-.25+y*Math.sin(tilt)-i*.065);
+        }
+        points.needsUpdate=true;
+        mat.opacity=p.bypassed?.12:clamp(.25+wet*.67,.25,.94);
+      });
+
       const dryH = 0.55 + smoothDry * 0.95;
       dryPillar.scale.set(1, dryH, 1);
       dryPillar.position.y = -0.68 + dryH * 0.5;
@@ -559,7 +656,7 @@ function buildDelayScene(
 
       for (let i = 0; i < MAX_TAPS; i++) {
         const b = beacons[i];
-        if (i >= taps.length) {
+        if (!corridor || i >= taps.length) {
           b.group.visible = false;
           continue;
         }
@@ -592,7 +689,7 @@ function buildDelayScene(
       posAttr.needsUpdate = true;
       lineMat.opacity = p.bypassed ? 0.14 : 0.45 + (smoothWetL + smoothWetR) * 0.25;
 
-      return active || m1 || m2 || m3;
+      return (corridor ? active : wetActive) || m1 || m2 || m3;
     },
     dispose() {},
   };

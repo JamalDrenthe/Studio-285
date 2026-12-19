@@ -3,6 +3,7 @@ import { Power, RotateCcw } from 'lucide-react';
 import { dawAudioEngine } from '../../audio/DawAudioEngine';
 import { useDawStore } from '../../store/useDawStore';
 import { Visual3DHost } from '../visual3d/Visual3DHost';
+import { DelayViewSelector, delayViews, useDelayVisualStyle } from '../visual3d/DelayViewSelector';
 import type {
   Delay3DProps,
   DelayTap3D,
@@ -237,11 +238,13 @@ export const MixerInspector: React.FC = () => {
     return list;
   }, [delayMsVal, channel?.delayWet]);
 
+  const [delayStyle,setDelayStyle] = useDelayVisualStyle('production');
   const delaySceneProps = useMemo<Delay3DProps>(() => {
     const mixPct = Math.round((channel?.delayWet ?? 0) * 100);
     const active = delayEnabled && mixPct > 0 && telemetry.delayWetPeak > SIGNAL_FLOOR;
     return {
       kind: 'delay',
+      style: delayStyle,
       bypassed: !delayEnabled || mixPct === 0,
       hasSignal: active,
       mode: 0,
@@ -257,7 +260,7 @@ export const MixerInspector: React.FC = () => {
       wetPeakR: active ? telemetry.delayWetPeak : 0,
       taps: delayTaps,
     };
-  }, [channel?.delayWet, delayEnabled, telemetry.delayWetPeak, telemetry.level, delayMsVal, delayTaps]);
+  }, [delayStyle, channel?.delayWet, delayEnabled, telemetry.delayWetPeak, telemetry.level, delayMsVal, delayTaps]);
 
   if (!channel) return null;
 
@@ -590,9 +593,10 @@ export const MixerInspector: React.FC = () => {
               {/* Inline Editor 7: Fruity Delay 50 — Shared 3D Spatial Echo Corridor */}
               {slot.slotIndex === 7 && isExpanded && (
                 <div className="p-2 bg-[#0b101b] border-t border-white/5 flex flex-col gap-1.5 text-[9px] font-mono-tabular">
+                  <DelayViewSelector value={delayStyle} onChange={setDelayStyle} />
                   <Visual3DHost
                     sceneProps={delaySceneProps}
-                    ariaLabel={`3D Delay gedeelde return, send ${channel.name}`}
+                    ariaLabel={`3D Delay ${delayViews[delayStyle]}, gedeelde return, send ${channel.name}`}
                     height={112}
                     allow3D={fx3DSlot === 7}
                     signalBadge={{
