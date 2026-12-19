@@ -17,3 +17,43 @@ export function panGain(pan: number, right: boolean): number {
 export function advancePhase(phase: number, hz: number, sampleRate: number): number {
   return (phase + 2 * Math.PI * hz / sampleRate) % (2 * Math.PI);
 }
+
+export type BasicEffectId = 'jd-clipper' | 'jd-stereo' | 'jd-tremolo' | 'jd-autopan';
+// Called by the shared Processor, not an independent audio engine.
+export class BasicEffect {
+  l = 0;
+  r = 0;
+  private phase = 0;
+  constructor(readonly id: BasicEffectId, readonly rate: number) {}
+  run(l: number, r: number, p: Record<string, number>, enabled = true) {
+    const mix = enabled ? Math.max(0, Math.min(1, p.mix / 100)) : 0;
+    let a = l, b = r;
+    switch (this.id) {
+      case 'jd-clipper': {
+        const drive = amplitude(p.drive), ceiling = amplitude(p.ceiling);
+        a = clipSample(l, drive, ceiling, p.mode === 1);
+        b = clipSample(r, drive, ceiling, p.mode === 1);
+        break;
+      }
+      case 'jd-stereo': {
+        const m = stereoMid(l,r), s = stereoSide(l,r) * p.width / 100;
+        a = m+s; b = m-s;
+        break;
+      }
+      case 'jd-tremolo': {
+        const g = tremoloGain(this.phase, p.depth / 100);
+        a *= g; b *= g;
+        this.phase = advancePhase(this.phase,p.rate,this.rate);
+        break;
+      }
+      case 'jd-autopan': {
+        const pan = Math.sin(this.phase) * p.depth / 100;
+        a *= panGain(pan,false); b *= panGain(pan,true);
+        this.phase = advancePhase(this.phase,p.rate,this.rate);
+        break;
+      }
+    }
+    this.l = l + (a-l)*mix;
+    this.r = r + (b-r)*mix;
+  }
+}
