@@ -16,7 +16,14 @@ async function startServer() {
   app.use(express.json({ limit: '4mb' }));
 
   const server = http.createServer(app);
-  const wss = new WebSocketServer({ server, path: '/ws/telemetry' });
+  const wss = new WebSocketServer({ noServer: true });
+  server.on('upgrade', (request, socket, head) => {
+    const pathname = new URL(request.url || '/', 'http://localhost').pathname;
+    if (pathname !== '/ws/telemetry') return;
+    wss.handleUpgrade(request, socket, head, (ws) => {
+      wss.emit('connection', ws, request);
+    });
+  });
 
   const broadcast = (event: Record<string, unknown>) => {
     const payload = JSON.stringify(event);
@@ -148,8 +155,14 @@ async function startServer() {
 
   if (!IS_PROD) {
     const { createServer: createViteServer } = await import('vite');
+    const hmrEnabled = process.env.DISABLE_HMR !== 'true';
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        allowedHosts: true,
+        hmr: hmrEnabled,
+        ws: { server },
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);

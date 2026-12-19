@@ -17,6 +17,7 @@ const dbFromLin = (x: number) => (x > 1e-6 ? 20 * Math.log10(x) : -Infinity);
 
 export const MixerInspector: React.FC = () => {
   const selectedId = useDawStore((s) => s.selectedMixerChannelId);
+  const activeModal = useDawStore((s) => s.activeModal);
   const bpm = useDawStore((s) => s.bpm);
   const channel = useDawStore((s) => s.mixerChannels.find((c) => c.id === s.selectedMixerChannelId));
   const setChannelSpatial = useDawStore((s) => s.setChannelSpatial);
@@ -165,7 +166,8 @@ export const MixerInspector: React.FC = () => {
     };
   }, []);
 
-  // Enforce max 1 active WebGL context inside MixerInspector at all times
+  // Enforce max 1 active WebGL context inside MixerInspector at all times (yield when Spatial 3D modal owns 3D)
+  const modalOwns3D = activeModal === 'spatial3d';
   const fx3DSlot = expandedSlot === 2 || expandedSlot === 5 || expandedSlot === 7 ? expandedSlot : 0;
 
   const spatialEnabled = channel?.fxSlots[3]?.enabled ?? true;
@@ -368,8 +370,8 @@ export const MixerInspector: React.FC = () => {
             sceneProps={spatialSceneProps}
             ariaLabel={`3D Spatial Panner ${channel.name}`}
             height={126}
-            allow3D={fx3DSlot === 0}
-            showToggle={fx3DSlot === 0}
+            allow3D={!modalOwns3D && fx3DSlot === 0}
+            showToggle={!modalOwns3D && fx3DSlot === 0}
             fallback2D={
               <svg viewBox="0 0 220 128" className="w-full h-full block" role="img" aria-label="2D Spatial Panner">
                 <circle cx={sp2dCx} cy={sp2dCy} r={sp2dR} fill="none" stroke="rgba(24,216,240,0.55)" strokeWidth="1.3" />
@@ -485,7 +487,7 @@ export const MixerInspector: React.FC = () => {
                     sceneProps={limiterSceneProps}
                     ariaLabel={`3D Gain Reduction meter ${channel.name}`}
                     height={112}
-                    allow3D={fx3DSlot === 2}
+                    allow3D={!modalOwns3D && fx3DSlot === 2}
                     signalBadge={{
                       text:
                         telemetry.level > SIGNAL_FLOOR || telemetry.grDb > 0.05
@@ -549,7 +551,7 @@ export const MixerInspector: React.FC = () => {
                     sceneProps={reverbSceneProps}
                     ariaLabel={`3D Reverb gedeelde return, send ${channel.name}`}
                     height={112}
-                    allow3D={fx3DSlot === 5}
+                    allow3D={!modalOwns3D && fx3DSlot === 5}
                     signalBadge={{
                       text:
                         !reverbEnabled || channel.reverbWet === 0
@@ -598,7 +600,7 @@ export const MixerInspector: React.FC = () => {
                     sceneProps={delaySceneProps}
                     ariaLabel={`3D Delay ${delayViews[delayStyle]}, gedeelde return, send ${channel.name}`}
                     height={112}
-                    allow3D={fx3DSlot === 7}
+                    allow3D={!modalOwns3D && fx3DSlot === 7}
                     signalBadge={{
                       text:
                         !delayEnabled || channel.delayWet === 0

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   AudioWaveform,
@@ -16,6 +16,8 @@ import {
 import { dawAudioEngine } from '../../audio/DawAudioEngine';
 import { useDawStore } from '../../store/useDawStore';
 import type { AiAsset } from '../../types/daw';
+import { Visual3DHost } from '../visual3d/Visual3DHost';
+import type { Spatial3DProps } from '../visual3d/types';
 
 export const AiCommandModal: React.FC = () => {
   const activeModal = useDawStore((s) => s.activeModal);
@@ -44,6 +46,8 @@ export const AiCommandModal: React.FC = () => {
   const [selectedSunoTool, setSelectedSunoTool] = useState('');
   const [sunoArgsJson, setSunoArgsJson] = useState('{}');
   const [reconnecting, setReconnecting] = useState(false);
+  const [spatialLevel, setSpatialLevel] = useState(0);
+  const draggingSpatialRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (activeModal === 'mcpInspector') setTab('diagnostics');
@@ -55,6 +59,45 @@ export const AiCommandModal: React.FC = () => {
       setSelectedSunoTool(sampleTools[0].name);
     }
   }, [sunoStatus.tools, selectedSunoTool]);
+
+  useEffect(() => {
+    if (activeModal !== 'spatial3d') return;
+    let raf = 0;
+    let last = 0;
+    const tick = (now: number) => {
+      if (document.hidden) {
+        raf = 0;
+        return;
+      }
+      if (now - last >= 50) {
+        last = now;
+        dawAudioEngine.sampleMeters();
+        const cid = useDawStore.getState().selectedMixerChannelId;
+        const lvl =
+          cid === 0
+            ? Math.max(dawAudioEngine.masterLevelL, dawAudioEngine.masterLevelR)
+            : dawAudioEngine.channelLevels[cid] || 0;
+        setSpatialLevel(lvl);
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => {
+      if (raf) cancelAnimationFrame(raf);
+    };
+  }, [activeModal]);
+
+  const modalSpatialProps = useMemo<Spatial3DProps>(
+    () => ({
+      kind: 'spatial',
+      x: selectedChannel?.spatial.x ?? 0,
+      y: selectedChannel?.spatial.y ?? 0.2,
+      z: selectedChannel?.spatial.z ?? -0.35,
+      level: spatialLevel,
+      enabled: selectedChannel?.fxSlots[3]?.enabled ?? true,
+    }),
+    [selectedChannel?.spatial.x, selectedChannel?.spatial.y, selectedChannel?.spatial.z, selectedChannel?.fxSlots, spatialLevel],
+  );
 
   if (!activeModal || ['copilot','neuralSynth','morph'].includes(activeModal)) return null;
 
@@ -145,7 +188,9 @@ export const AiCommandModal: React.FC = () => {
       role="dialog"
       aria-modal="true"
       aria-label="FL STUDIO 50 AI Command and DSP Panel"
-      className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-center justify-center p-4"
+      className={`fixed inset-0 z-50 flex items-center justify-center p-4 ${
+        activeModal === 'spatial3d' ? 'bg-black/75' : 'bg-black/65 backdrop-blur-xs'
+      }`}
       onClick={() => setActiveModal(null)}
     >
       <div
@@ -217,15 +262,118 @@ export const AiCommandModal: React.FC = () => {
           </div>
         )}
 
-        {/* Specialized compact modal for Spatial 3D Quick Presets */}
+        {/* Specialized interactive modal for Spatial 3D Soundfield */}
         {activeModal === 'spatial3d' && selectedChannel && (
           <div className="p-5 flex flex-col gap-4">
-            <div className="text-xs text-slate-300">
-              Active Insert:{' '}
-              <span className="font-bold text-violet-300">
-                Insert {selectedChannel.id} • {selectedChannel.name}
+            <div className="flex items-center justify-between text-xs text-slate-300">
+              <span>
+                Active Insert:{' '}
+                <span className="font-bold text-violet-300">
+                  Insert {selectedChannel.id} • {selectedChannel.name}
+                </span>
+              </span>
+              <span className="font-mono-tabular text-[11px] text-cyan-300">
+                X {selectedChannel.spatial.x.toFixed(2)} · Y {selectedChannel.spatial.y.toFixed(2)} · Z{' '}
+                {selectedChannel.spatial.z.toFixed(2)}
               </span>
             </div>
+
+            <div
+              role="slider"
+              tabIndex={0}
+              aria-label={`Interactieve 3D Spatial Soundfield ${selectedChannel.name}`}
+              aria-valuetext={`X ${selectedChannel.spatial.x.toFixed(2)}, Y ${selectedChannel.spatial.y.toFixed(2)}, Z ${selectedChannel.spatial.z.toFixed(2)}`}
+              onPointerDown={(e) => {
+                if (e.button !== 0 || !e.isPrimary || (e.target instanceof Element && e.target.closest('button'))) return;
+                draggingSpatialRef.current = e.pointerId;
+                e.currentTarget.setPointerCapture(e.pointerId);
+                const rect = e.currentTarget.getBoundingClientRect();
+                const nx = Math.max(-0.92, Math.min(0.92, ((e.clientX - rect.left) / rect.width) * 2 - 1));
+                const ny = Math.max(-0.92, Math.min(0.92, -(((e.clientY - rect.top) / rect.height) * 2 - 1)));
+                setChannelSpatial(selectedChannel.id, {
+                  x: Number(nx.toFixed(2)),
+                  y: Number(ny.toFixed(2)),
+                  z: selectedChannel.spatial.z,
+                });
+                dawAudioEngine.syncMixerState();
+              }}
+              onPointerMove={(e) => {
+                if (draggingSpatialRef.current !== e.pointerId) return;
+                const rect = e.currentTarget.getBoundingClientRect();
+                const nx = Math.max(-0.92, Math.min(0.92, ((e.clientX - rect.left) / rect.width) * 2 - 1));
+                const ny = Math.max(-0.92, Math.min(0.92, -(((e.clientY - rect.top) / rect.height) * 2 - 1)));
+                setChannelSpatial(selectedChannel.id, {
+                  x: Number(nx.toFixed(2)),
+                  y: Number(ny.toFixed(2)),
+                  z: selectedChannel.spatial.z,
+                });
+                dawAudioEngine.syncMixerState();
+              }}
+              onPointerUp={(e) => {
+                if (draggingSpatialRef.current === e.pointerId) draggingSpatialRef.current = null;
+              }}
+              onLostPointerCapture={(e) => {
+                if (draggingSpatialRef.current === e.pointerId) draggingSpatialRef.current = null;
+              }}
+              className="w-full cursor-crosshair select-none rounded-lg"
+            >
+              <Visual3DHost
+                sceneProps={modalSpatialProps}
+                ariaLabel={`3D Spatial Soundfield ${selectedChannel.name}`}
+                height={240}
+                signalBadge={{
+                  text:
+                    spatialLevel > 0.0005
+                      ? `LIVE HRTF · X ${selectedChannel.spatial.x.toFixed(2)} Y ${selectedChannel.spatial.y.toFixed(2)} Z ${selectedChannel.spatial.z.toFixed(2)}`
+                      : 'Sleep voor X/Y plaatsing · gebruik diepteschuif voor Z',
+                  tone: spatialLevel > 0.0005 ? 'live' : 'idle',
+                }}
+                fallback2D={
+                  <svg viewBox="0 0 320 180" className="w-full h-full block" role="img" aria-label="2D Spatial Soundfield">
+                    <circle cx="160" cy="90" r="68" fill="none" stroke="rgba(56,189,248,0.45)" strokeWidth="1.4" />
+                    <ellipse cx="160" cy="90" rx="68" ry="24" fill="none" stroke="rgba(167,139,250,0.4)" />
+                    <line
+                      x1="160"
+                      y1="90"
+                      x2={160 + selectedChannel.spatial.x * 54}
+                      y2={90 - selectedChannel.spatial.y * 54}
+                      stroke="#f472b6"
+                      strokeWidth="1.6"
+                    />
+                    <circle cx="160" cy="90" r="4.5" fill="#5eead4" />
+                    <circle
+                      cx={160 + selectedChannel.spatial.x * 54}
+                      cy={90 - selectedChannel.spatial.y * 54}
+                      r="7"
+                      fill="#f8fafc"
+                    />
+                  </svg>
+                }
+              />
+            </div>
+
+            <label className="flex items-center gap-3 text-xs text-slate-300">
+              <span className="shrink-0 w-24 font-mono-tabular text-[11px] text-slate-400">
+                Depth Z ({selectedChannel.spatial.z.toFixed(2)})
+              </span>
+              <input
+                type="range"
+                min={-100}
+                max={100}
+                value={Math.round(selectedChannel.spatial.z * 100)}
+                onChange={(e) => {
+                  setChannelSpatial(selectedChannel.id, {
+                    x: selectedChannel.spatial.x,
+                    y: selectedChannel.spatial.y,
+                    z: Number((Number(e.target.value) / 100).toFixed(2)),
+                  });
+                  dawAudioEngine.syncMixerState();
+                }}
+                aria-label="Spatial depth Z"
+                className="flex-1 accent-cyan-400 cursor-pointer"
+              />
+            </label>
+
             <div className="grid grid-cols-3 gap-2">
               {[
                 { label: 'Center Front', coords: { x: 0, y: 0.1, z: -0.4 } },
@@ -247,10 +395,6 @@ export const AiCommandModal: React.FC = () => {
                   {preset.label}
                 </button>
               ))}
-            </div>
-            <div className="text-[11px] font-mono-tabular text-slate-400">
-              HRTF PannerNode XYZ: ({selectedChannel.spatial.x.toFixed(2)}, {selectedChannel.spatial.y.toFixed(2)},{' '}
-              {selectedChannel.spatial.z.toFixed(2)})
             </div>
           </div>
         )}
