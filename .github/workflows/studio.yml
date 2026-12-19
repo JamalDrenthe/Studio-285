@@ -37,10 +37,10 @@ jobs:
         run: npm test
       - name: Firefox
         if: ${{ !cancelled() && steps.browser_setup.outcome == 'success' }}
-        run: BROWSER=firefox node --test --test-concurrency=1 scripts/verify-vocal-browser.test.mjs scripts/verify-vocal-eq-response.test.mjs
+        run: BROWSER=firefox node --test --test-concurrency=1 scripts/verify-vocal-browser.test.mjs scripts/verify-vocal-eq-response.test.mjs scripts/verify-adaptive-studio.test.mjs
       - name: WebKit
         if: ${{ !cancelled() && steps.browser_setup.outcome == 'success' }}
-        run: BROWSER=webkit node --test --test-concurrency=1 scripts/verify-vocal-browser.test.mjs scripts/verify-vocal-eq-response.test.mjs
+        run: BROWSER=webkit node --test --test-concurrency=1 scripts/verify-vocal-browser.test.mjs scripts/verify-vocal-eq-response.test.mjs scripts/verify-adaptive-studio.test.mjs
       - name: Private presets and synthetic audio backup
         if: ${{ !cancelled() && steps.browser_setup.outcome == 'success' }}
         run: npx --yes firebase-tools emulators:exec --project demo-studio285 --only firestore "node scripts/verify-cloud-presets-rules.mjs && node scripts/verify-workspace-rules.mjs && node scripts/verify-vocal-cloud.mjs"

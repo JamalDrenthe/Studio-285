@@ -25,9 +25,9 @@
 }
 .studio-chat-launcher {border-radius: 999px; gap: 8px; padding: 0 14px; box-shadow: 0 7px 22px #0008; font: 600 13px/1 system-ui;}
 .studio-chat-surface {
-  width: min(390px, calc(100vw - 28px));
-  height: min(555px, calc(var(--chat-viewport, 100dvh) - max(86px, env(safe-area-inset-bottom))));
-  min-height: min(240px, calc(var(--chat-viewport, 100dvh) - 86px));
+  inline-size: min(390px, max(0px, calc(100vw - max(14px, var(--studio-safe-left)) - max(14px, var(--studio-safe-right)))));
+  block-size: min(555px, max(0px, calc(var(--chat-viewport, 100vh) - var(--studio-safe-top) - max(14px, var(--studio-safe-bottom)) - 52px)));
+  block-size: min(555px, max(0px, calc(var(--chat-viewport, 100dvh) - var(--studio-safe-top) - max(14px, var(--studio-safe-bottom)) - 52px)));
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -59,9 +59,17 @@
 .studio-chat-compose button {border-radius: 10px;}
 .studio-chat-compose button:disabled {opacity: .45; cursor: default;}
 .studio-chat-error {padding: 5px 13px; margin: 0; color: #ffbccc; font-size: 12px;}
-@media (max-width: 420px) {
-  .studio-chat-dock {inset-inline-end: max(8px, env(safe-area-inset-right));}
-  .studio-chat-surface {width: calc(100vw - 16px);}
+@media (max-width: 42rem) {
+  .studio-chat-dock { inset-inline-end: max(8px, var(--studio-safe-right)); }
+  .studio-chat-launcher { inline-size: 44px; padding: 0; }
+  .studio-chat-launcher span { display: none; } /* The button keeps its explicit accessible name. */
+  .studio-chat-surface {
+    inline-size: min(390px, max(0px, calc(100vw - max(8px, var(--studio-safe-left)) - max(8px, var(--studio-safe-right)))));
+  }
+}
+@media (max-height: 30rem) {
+  .studio-chat-compose textarea { max-block-size: 44px; }
+  .studio-chat-header, .studio-chat-compose { padding-block: 4px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .studio-chat-dock,
