@@ -1542,13 +1542,14 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
                       style={{left:timelineTempo.ticksToSeconds((o.startMs??0)*midiScale/1000)*zoom,
                         width:Math.max(48,(timelineTempo.ticksToSeconds(Math.max(midiOverlayEnd(o), (o.startMs??0)/1000 + seconds*2)*midiScale)
                           -timelineTempo.ticksToSeconds((o.startMs??0)*midiScale/1000))*zoom)}}
-                      onClick={()=>openVocalOverlayInstrument(i)} title="Open JD Instrument (speel, neem MIDI op of bewerk)">
+                      onClick={()=>o.instrument?openVocalOverlayInstrument(i):void run(switchMode)}
+                      title={o.instrument?'Open JD Instrument (speel, neem MIDI op of bewerk)':'Edit the notes in Production'}>
                       <Music2 size={12}/><b>{o.instrument ? `${o.instrument.name} · ` : ''}{o.notes.length} noten</b>
                     </button>
-                    <button type="button" className="v-clip" style={{left:Math.max(54,(timelineTempo.ticksToSeconds(Math.max(midiOverlayEnd(o),(o.startMs??0)/1000+seconds*2)*midiScale))*zoom)+8,width:84,opacity:.78}}
+                    {o.instrument&&<button type="button" className="v-clip v-midi-clip" style={{left:Math.max(timelineTempo.ticksToSeconds((o.startMs??0)*midiScale/1000)*zoom+48,(timelineTempo.ticksToSeconds(Math.max(midiOverlayEnd(o),(o.startMs??0)/1000+seconds*2)*midiScale))*zoom)+8,width:84,opacity:.78}}
                       disabled={running||locked} onClick={()=>void run(switchMode)} title="Bewerk noten in Production Piano Roll">
                       <b>Piano Roll →</b>
-                    </button>
+                    </button>}
                   </div>
                 </div>
               ))}
