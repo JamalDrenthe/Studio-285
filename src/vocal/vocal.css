@@ -5,7 +5,9 @@
   --mint: #63f1d0;
   display: flex;
   flex-direction: column;
-  height: 100dvh;
+  block-size: 100vh;
+  block-size: 100dvh;
+  padding: var(--studio-safe-top) var(--studio-safe-right) var(--studio-safe-bottom) var(--studio-safe-left);
   color: #e0e6f4;
   background: #0d1016;
   font:
@@ -694,8 +696,8 @@
     display: flex;
     flex-direction: column;
   }
-  .v-body main {
-    height: 690px;
+  .v-body > main {
+    block-size: clamp(17rem, 76dvh, 43rem);
   }
   .v-inspector {
     overflow: visible;
@@ -1447,3 +1449,27 @@
 
 /* The active dropdown stays clickable above the nonmodal Co-Pilot dock. */
 .v-studio .v-head:has(.v-menu-toggle[aria-expanded='true']) { z-index: 48; }
+
+/* Wrap the playlist tools against the pane, not against the monitor. */
+.v-body > main { container-type: inline-size; }
+.v-tools { flex-wrap: wrap; }
+@container (max-width: 42rem) {
+  .v-tools > i { display: none; }
+}
+@container (max-width: 30rem) {
+  .v-tools h3 { flex-basis: 100%; }
+}
+.v-studio > footer {
+  min-block-size: 3.75rem;
+  padding-inline-end: var(--studio-dock-clearance);
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+.v-studio > footer > span:first-child { white-space: normal; overflow-wrap: anywhere; }
+.v-studio button:focus-visible { outline: 2px solid #a6e8f4; outline-offset: -2px; }
+@media (max-height: 500px) and (min-width: 480px) {
+  .v-studio .v-head { display: flex; padding-block: 4px; }
+  .v-studio .v-head .v-project { flex: 1 1 4.5rem; }
+  .v-studio .v-transport { display: flex; row-gap: 4px; padding-block: 4px; }
+  .v-studio .v-transport-views { margin-inline-start: auto; }
+}

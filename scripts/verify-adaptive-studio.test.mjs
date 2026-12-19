@@ -1,0 +1,124 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { mkdir } from 'node:fs/promises';
+import { preview } from 'vite';
+
+const engines = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE || 'playwright-core');
+const engine = process.env.BROWSER || 'chromium';
+const widths = [320, 359, 360, 375, 390, 414, 480, 599, 600, 601, 639, 640, 641, 672, 673,
+  767, 768, 820, 869, 870, 871, 959, 960, 961, 1023, 1024, 1025, 1280, 1440, 1920, 2560, 3840];
+const windows = [...widths.map(width => ({width, height: 900})),
+  {width: 320, height: 568}, {width: 568, height: 320}, {width: 844, height: 390}, {width: 768, height: 1024}];
+
+async function horizontalFit(locator, label) {
+  const box = await locator.evaluate(el => {
+    const { left, right, width } = el.getBoundingClientRect();
+    return { left, right, width, viewport: document.documentElement.clientWidth };
+  });
+  assert.ok(box.width > 0 && box.left >= -1 && box.right <= box.viewport + 1, label + ': ' + JSON.stringify(box));
+}
+
+test('Studio layout, controls and state survive viewport changes · ' + engine, {timeout: 120000}, async () => {
+  const server = await preview({preview: {host: '127.0.0.1', port: 0}});
+  const origin = 'http://127.0.0.1:' + server.httpServer.address().port;
+  let browser;
+  try {
+    browser = await engines[engine].launch(engine === 'chromium' ? {
+      executablePath: process.env.CHROMIUM_PATH,
+      args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--mute-audio'],
+    } : {});
+    for (const [mode, route] of [['vocal', '/'], ['production', '/?production']]) {
+      const page = await browser.newPage({viewport: {width: 390, height: 844}, hasTouch: true, reducedMotion: 'reduce'});
+      await page.route('**/*', req => req.request().url().startsWith(origin) ? req.continue() : req.abort());
+      await page.goto(origin + route);
+      const vocal = mode === 'vocal';
+      const shell = page.locator(vocal ? '.v-studio' : '[data-studio-production]');
+      const menu = shell.getByRole('button', {name: 'Studio menu', exact: true});
+      const primary = shell.getByRole('button', {name: vocal ? 'Record' : 'Play arrangement', exact: true});
+      const workspace = vocal ? page.locator('.v-lanes') : shell.locator('main');
+      await primary.waitFor();
+      if (vocal) {
+        const volume = shell.getByRole('slider', {name: 'Track volume: Lead Vocal', exact: true});
+        await volume.press('ArrowLeft');
+        const level = await volume.inputValue();
+        const bpm = shell.getByRole('spinbutton', {name: 'BPM'});
+        await shell.getByRole('button', {name: 'Increase BPM', exact: true}).tap();
+        const tempo = await bpm.inputValue();
+        await page.setViewportSize({width: 844,height: 390});
+        assert.equal(await volume.inputValue(), level);
+        assert.equal(await bpm.inputValue(), tempo);
+      } else {
+        const tabs = shell.getByRole('tablist', {name: 'DAW Workspaces'});
+        const rack = tabs.getByRole('tab', {name: 'Channel Rack'});
+        await tabs.getByRole('tab', {name: 'Playlist'}).press('ArrowRight');
+        await page.setViewportSize({width: 844,height: 390});
+        assert.equal(await rack.getAttribute('aria-selected'), 'true');
+        await rack.press('Home');
+        await page.setViewportSize({width:320,height:660});
+        const slide = page.getByRole('button', {name:'Slide clip content', exact:true});
+        await slide.tap();
+        assert.equal(await slide.getAttribute('aria-pressed'),'true');
+        await page.setViewportSize({width:768,height:900});
+        assert.equal(await slide.getAttribute('aria-pressed'),'true');
+      }
+
+      for (const size of windows) {
+        await page.setViewportSize(size);
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        const label = mode + ' ' + size.width + '×' + size.height;
+        for (const control of [menu, primary, workspace]) await horizontalFit(control, label);
+        assert.equal(await shell.evaluate(el => el.scrollWidth <= el.clientWidth + 1), true, label);
+        if (!vocal) {
+          for (const name of ['Slice clip','Slide clip content','Stretch all audio clips','Zoom in timeline'])
+            await horizontalFit(shell.getByRole('group',{name:'Playlist tools'}).getByRole('button',{name,exact:true}), label + ' ' + name);
+          const foot = shell.getByRole('contentinfo', {name: 'Production status and utilities'});
+          for (const name of ['Splice library','Sample pitch','Cloud presets','Suno and Lyria services'])
+            await horizontalFit(foot.getByRole('button', {name, exact: true}), label + ' ' + name);
+        }
+        if (process.env.ADAPTIVE_SCREENSHOTS && [320,568,768,1440].includes(size.width)) {
+          await mkdir(process.env.ADAPTIVE_SCREENSHOTS, {recursive: true});
+          await page.screenshot({path: process.env.ADAPTIVE_SCREENSHOTS + '/' + engine + '-' + mode + '-' + size.width + '-' + size.height + '.png'});
+        }
+      }
+
+      await page.setViewportSize({width: 320, height: 660});
+      await menu.press('Space');
+      const account = shell.getByRole('button', {name: 'Accountcentrum', exact: true});
+      await account.waitFor();
+      await horizontalFit(account, mode + ' menu');
+      await account.press('Escape');
+      assert.ok(await menu.evaluate(el => document.activeElement === el));
+      if (!vocal) {
+        const status = shell.locator('.production-status summary');
+        await status.press('Space');
+        await shell.getByText(/^Latency:/).waitFor();
+        await status.press('Space');
+        await shell.getByRole('button', {name:'Sample pitch',exact:true}).tap();
+        await page.getByRole('dialog').getByRole('button', {name:'Close',exact:true}).tap();
+      }
+
+      const launcher = page.getByRole('button', {name: 'Open Co-Pilot chat'});
+      await launcher.tap();
+      const draft = page.getByRole('textbox', {name: 'Vraag de Studio Co-Pilot'});
+      // Wait until the offline Firebase account check has had a chance to settle.
+      await page.getByRole('region', {name: 'Studio Co-Pilot chat'}).waitFor();
+      await draft.fill('Mijn ongestuurde mixvraag');
+      for (const size of [{width:568,height:320}, {width:320,height:500}, {width:1440,height:900}]) {
+        await page.setViewportSize(size);
+        await horizontalFit(draft, mode + ' chat');
+        assert.equal(await draft.inputValue(), 'Mijn ongestuurde mixvraag');
+        const send = page.getByRole('button', {name:'Versturen', exact:true});
+        const bounds = await send.boundingBox();
+        assert.ok(bounds && bounds.y >= 0 && bounds.y + bounds.height <= size.height);
+      }
+      await draft.press('Escape');
+      await launcher.waitFor();
+      assert.ok(await launcher.evaluate(el => document.activeElement === el));
+      await page.close();
+    }
+  } finally {
+    await browser?.close();
+    await new Promise(resolve => server.httpServer.close(resolve));
+  }
+});

@@ -345,7 +345,7 @@
 }
 
 /* Desktop & curved/ultrawide: crisp compact DAW bar instead of vw-inflated mobile blocks */
-@media (min-width: 1024px) {
+@media (min-width: 1024px), (min-width: 760px) and (max-height: 500px) {
   .production-toolbar {
     --p-gap: 8px;
     --p-pad: 8px 12px;
@@ -566,3 +566,22 @@
   }
 }
 
+
+/* Avoid consuming the whole stage on short landscape viewports. */
+@media (min-width: 480px) and (max-width: 759px) and (max-height: 500px) {
+  .production-toolbar { --p-pad: 5px; --p-gap: 4px; padding-block: 4px; }
+  .production-toolbar .production-identity img { max-block-size: 24px; }
+  .production-toolbar-shell { grid-template-columns: minmax(0, 1fr) max-content; }
+  .production-identity, .production-transport { grid-column: 1 / -1; }
+  .production-workspaces { grid-column: 1; margin-block-start: 0; }
+  .production-workspaces::before { display: none; }
+  .production-tools { grid-column: 2; display: flex; gap: 4px; }
+  .production-tools button { inline-size: 30px; }
+  .production-tools button svg { inline-size: 15px; }
+  .production-pads > button, .production-workspaces button, .production-tools button { min-block-size: 30px; }
+}
+
+@media (pointer: coarse) and (min-height: 501px) {
+  .production-toolbar .production-account > button { min-inline-size: 44px; min-block-size: 44px; }
+  .production-pads > button { min-block-size: 44px; }
+}

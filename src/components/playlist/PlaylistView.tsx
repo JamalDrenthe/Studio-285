@@ -464,10 +464,10 @@ export const PlaylistView: React.FC<{editPitch?:(id:string)=>void}> = ({editPitc
     <div ref={pane} data-studio-shortcuts="playlist" tabIndex={0} aria-label="Playlist workspace" className="flex-1 flex flex-col min-h-0 bg-[#0d121d] px-2 pb-1.5 pt-1">
       <div className="flex-1 flex flex-col min-h-0 daw-panel rounded-lg overflow-hidden">
         {/* Window Header */}
-        <div className="h-7 px-3 bg-[#151d2e] border-b border-white/10 flex items-center justify-between shrink-0">
+        <div className="min-h-7 gap-2 px-3 py-1 bg-[#151d2e] border-b border-white/10 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2 text-[11px] font-semibold text-slate-200">
             <Layers className="w-3.5 h-3.5 text-cyan-400" />
-            <span>{lowLightSource ? 'Playlist • Low Light 92' : 'Playlist • Arrangement 1 • Quantum Multiverse Arrangement'}</span>
+            <span className="min-w-0 break-words">{lowLightSource ? 'Playlist • Low Light 92' : 'Playlist • Arrangement 1 • Quantum Multiverse Arrangement'}</span>
           </div>
           <div className="flex items-center gap-1.5 text-[10px] font-mono-tabular text-slate-400">
             <button type="button" onClick={handleExport} disabled={exporting}
@@ -591,8 +591,8 @@ export const PlaylistView: React.FC<{editPitch?:(id:string)=>void}> = ({editPitc
           {/* Right Arrangement Workspace */}
           <div className="flex-1 flex flex-col min-w-0 min-h-0">
             {/* Playlist Sub Toolbar */}
-            <div className="h-8 px-2 bg-[#131a29] border-b border-white/10 flex items-center justify-between gap-2 shrink-0">
-              <div className="flex items-center gap-1">
+            <div className="production-playlist-tools min-h-8 px-2 py-1 bg-[#131a29] border-b border-white/10 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 shrink-0" role="group" aria-label="Playlist tools">
+              <div className="min-w-0 flex flex-wrap items-center gap-1">
                 {(
                   [
                     { id: 'draw', label: 'Draw clip', icon: Pencil },
@@ -645,7 +645,7 @@ export const PlaylistView: React.FC<{editPitch?:(id:string)=>void}> = ({editPitc
                   <ZoomIn className="w-3.5 h-3.5" />
                 </button>
               </div>
-              <div className="text-[10px] text-slate-400 flex items-center gap-2">
+              <div className="hidden text-[10px] text-slate-400 sm:flex items-center gap-2">
                 <Box className="w-3 h-3 text-cyan-400" />
                 <span className="hidden sm:inline">Drag clips to move • Drag automation dots to shape live DSP</span>
               </div>

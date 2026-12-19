@@ -143,6 +143,14 @@ test('Vocal session · ' + target, { timeout: 90000 }, async () => {
     assert.equal(await page.getByLabel('Mix preset').inputValue(), 'JD Legacy Vocal');
     await page.locator('.v-play').click();
     await page.locator('footer').getByText('Playback', { exact: true }).waitFor();
+    if (target === 'chromium') {
+      // The short-layout breakpoint must not reset the transport or remount the timeline.
+      await page.evaluate(() => { window.liveVocalLane = document.querySelector('.v-lanes'); });
+      await page.setViewportSize({ width: 568, height: 320 });
+      await page.locator('footer').getByText('Playback', { exact: true }).waitFor();
+      assert.equal(await page.evaluate(() => window.liveVocalLane === document.querySelector('.v-lanes')), true);
+      await page.setViewportSize({ width: 1280, height: 720 });
+    }
     await btn('Stop').click();
     const wet = await exportWav();
     await btn('B · Mix').click();
@@ -217,6 +225,10 @@ test('Vocal session · ' + target, { timeout: 90000 }, async () => {
       await page.getByLabel('Mix preset').selectOption('Wide Doubles');
       assert.equal(await page.evaluate(() => window.liveStarts), starts);
       assert.ok(await btn('Stop take').isVisible());
+      await page.setViewportSize({ width: 390, height: 844 });
+      assert.ok(await btn('Stop take').isVisible());
+      assert.equal(await page.evaluate(() => window.liveStarts), starts);
+      await page.setViewportSize({ width: 1280, height: 720 });
       await page.waitForFunction(() => document.querySelector('.v-time').innerText.startsWith('00:01'));
       await btn('Stop take').click();
       await clips.nth(1).waitFor();

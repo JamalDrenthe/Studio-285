@@ -19,7 +19,7 @@ export default function Production({ vocal }: { vocal: (command?:VocalEntryComma
       data-active-view={activeView}
       data-studio-production
       tabIndex={-1}
-      className="h-screen w-screen flex flex-col bg-[#0b0f17] text-slate-100 overflow-hidden"
+      className="studio-production flex flex-col bg-[#0b0f17] text-slate-100 overflow-hidden"
     >
       <TopTransportBar vocal={vocal} />
       <ProductionShortcuts vocal={vocal}/>
@@ -28,7 +28,7 @@ export default function Production({ vocal }: { vocal: (command?:VocalEntryComma
           {samplePlaybackWarning}
         </p>
       )}
-      <main className="flex-1 flex flex-col min-h-0 overflow-hidden">
+      <main className="flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden">
         {activeView === 'playlist' && <PlaylistView editPitch={id=>vocal(undefined,id)} />}
         {activeView === 'channelRack' && <ChannelRackView />}
         {activeView === 'pianoRoll' && <PianoRollView />}
