@@ -22,3 +22,18 @@ test('modulation bounds and unity', () => {
   assert.ok(Math.abs(advancePhase(0,1,48000)-2*Math.PI/48000)<1e-12);
   assert.equal(amplitude(0),1);
 });
+
+import { BasicEffect } from '../src/suite/basicDSP';
+test('effect adapter dry mix and bypass', () => {
+  const fx = new BasicEffect('jd-clipper',48000);
+  fx.run(0.8,-0.8,{mix:100,drive:12,ceiling:-6,mode:0},false);
+  assert.equal(fx.l,0.8); assert.equal(fx.r,-0.8);
+  fx.run(0.8,-0.8,{mix:100,drive:12,ceiling:-6,mode:0});
+  assert.ok(Math.abs(fx.l)<=amplitude(-6)+1e-12);
+});
+test('stereo width zero collapses to mono', () => {
+  const fx = new BasicEffect('jd-stereo',48000);
+  fx.run(0.8,-0.2,{mix:100,width:0});
+  assert.ok(Math.abs(fx.l-0.3)<1e-12);
+  assert.ok(Math.abs(fx.r-0.3)<1e-12);
+});
