@@ -6,6 +6,8 @@ import { clampBpm, tapTempo } from '../tempo/tempoMap';
 import { decodeVocalFile, type VocalAudio } from '../vocal/audio';
 import type { Session, Clip } from '../vocal/model';
 import type { Region } from '../vocal/regions';
+import { Visual3DHost } from '../components/visual3d/Visual3DHost';
+import type { KeyBpm3DProps } from '../components/visual3d/types';
 import { blank } from './spec';
 import { liveAnalysis, runAnalysis, samples } from './analyzer';
 import type { Findings } from './analysis';
@@ -364,6 +366,69 @@ export function KeyPanel({
           <input type="checkbox" checked={details} onChange={(e) => expand(e.target.checked)} /> Chords & sections
         </label>
       </div>
+      <Visual3DHost
+        sceneProps={
+          {
+            kind: 'keybpm',
+            active: beatPulse.active,
+            beat: beatPulse.beat,
+            beatsPerBar,
+            phase: beatPulse.phase,
+            bpm: bpmSource === 'project' && beatPulse.active ? beatPulse.liveBpm : bpm,
+            root: key.root,
+            mode: key.mode,
+            hasDetection: !!(found?.keys.length && key.source !== 'Manual'),
+          } satisfies KeyBpm3DProps
+        }
+        ariaLabel={`JD Key & BPM 3D fasetuner: ${bpmSource === 'project' && beatPulse.active ? beatPulse.liveBpm : bpm} BPM, toonsoort ${title(key)}, ${beatPulse.active ? `tel ${beatPulse.beat + 1} van ${beatsPerBar}` : 'transport gestopt'}`}
+        height={158}
+        signalBadge={{
+          text: beatPulse.active
+            ? `LIVE TRANSPORT · Tel ${beatPulse.beat + 1}/${beatsPerBar} · Fase ${Math.round(beatPulse.phase * 100)}% · ${title(key)}`
+            : `Transport gestopt · ${bpm} BPM · ${title(key)}`,
+          tone: beatPulse.active ? 'live' : 'idle',
+        }}
+        fallback2D={
+          <svg
+            className="js-vis-svg"
+            style={{ height: '100%' }}
+            viewBox="0 0 800 140"
+            preserveAspectRatio="xMidYMid meet"
+            role="img"
+            aria-label={`2D fasetuner: ${bpm} BPM, ${title(key)}`}
+          >
+            <circle cx="400" cy="70" r="52" fill="none" stroke="rgba(148,163,184,0.22)" strokeWidth="6" />
+            {names.map((note, idx) => {
+              const a = (idx / 12) * Math.PI * 2 - Math.PI / 2;
+              const nx = 400 + Math.cos(a) * 52;
+              const ny = 70 + Math.sin(a) * 52;
+              const isRoot = idx === key.root;
+              return (
+                <g key={note}>
+                  <circle cx={nx} cy={ny} r={isRoot ? 6 : 3.5} fill={isRoot ? '#5eead4' : '#475569'} />
+                </g>
+              );
+            })}
+            <circle cx="400" cy="70" r="28" fill="none" stroke="rgba(56,189,248,0.28)" strokeWidth="3" />
+            {(() => {
+              const bpb = Math.max(1, beatsPerBar);
+              const totalPhase = ((beatPulse.beat % bpb) + beatPulse.phase) / bpb;
+              const pa = totalPhase * Math.PI * 2 - Math.PI / 2;
+              return (
+                <circle
+                  cx={400 + Math.cos(pa) * 28}
+                  cy={70 + Math.sin(pa) * 28}
+                  r="5.5"
+                  fill={beatPulse.active ? (beatPulse.beat === 0 ? '#fbbf24' : '#5eead4') : '#64748b'}
+                />
+              );
+            })()}
+            <text x="400" y="75" textAnchor="middle" fill="#f8fafc" fontSize="14" fontWeight="700">
+              {title(key)}
+            </text>
+          </svg>
+        }
+      />
       <div className="js-keybpm-grid">
         <section className="js-keybpm-card" aria-label="Tempo (BPM)">
           <div className="js-keybpm-card-head">

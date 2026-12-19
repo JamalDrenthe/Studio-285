@@ -1,4 +1,5 @@
 import {vocalRouting,plan,suiteGraph,prepareSuite,trimLatency,suiteTail,type Meter} from '../suite/graph'
+import type { SuiteTelemetryMap } from '../suite/telemetry'
 import { clipSource } from './pitch/client';
 import { createClipTimeStretch, prepareClipTimeStretch, type ClipTimeStretch } from '../audio/clipTimeStretch';
 import { GRID_BAR_TICKS } from '../tempo/projectTempo';
@@ -68,8 +69,8 @@ export function audioSlice(b: AudioBuffer, c: Clip) {
 }
 const worklet = (ctx: BaseAudioContext, name: string, inputs = 1) =>
   new AudioWorkletNode(ctx, name, { numberOfInputs: inputs, outputChannelCount: [2] });
-function mixGraph(ctx: BaseAudioContext, p: Session, at: number, from: number, preMaster=false) {
-  const suite=suiteGraph(ctx,vocalRouting(p),at,from)
+function mixGraph(ctx: BaseAudioContext, p: Session, at: number, from: number, preMaster=false, previewTelemetry=false) {
+  const suite=suiteGraph(ctx,vocalRouting(p),at,from,previewTelemetry)
   const masterPlugin = createMasterPlugin(ctx,suite);
   const master = preMaster ? ctx.createGain() : masterPlugin.input;
   if(preMaster)master.connect(ctx.destination);
@@ -254,6 +255,7 @@ function mixGraph(ctx: BaseAudioContext, p: Session, at: number, from: number, p
 }
 export class VocalAudio {
   meters:Meter={}
+  telemetry:SuiteTelemetryMap={}
   assets: Library = new Map();
   ctx?: AudioContext;
   ready?: Promise<void>;
@@ -479,8 +481,8 @@ export class VocalAudio {
     }
     return buffers;
   }
-  schedule(ctx: BaseAudioContext, p: Session, buffers: Library, at: number, from: number, preMaster=false) {
-    const graph = mixGraph(ctx, p, at, from,preMaster);
+  schedule(ctx: BaseAudioContext, p: Session, buffers: Library, at: number, from: number, preMaster=false, previewTelemetry=false) {
+    const graph = mixGraph(ctx, p, at, from,preMaster,previewTelemetry);
     const sources: AudioBufferSourceNode[] = [];
     const score=timingOf(p).map;
     for (const c of p.clips) {
@@ -534,7 +536,7 @@ export class VocalAudio {
       return set&&set.mode!=='none'?score.ticksToSeconds(score.secondsToTicks(c.start)+set.lengthBars*GRID_BAR_TICKS):c.start+b.get(c.id)!.duration;
     }))+tail;
   }
-  async renderMix(p: Session, tail?: number, preMaster=false) {
+  async renderMix(p: Session, tail?: number, preMaster=false, previewTelemetry=false) {
     const buffers = await this.prepare(p, 0);
     if (!buffers.size && !p.midiOverlays?.some(o=>!(o.muted ?? false))) throw Error('No active clips');
     const duration = this.duration(p, buffers) + (tail===undefined ? 0 : tail-suiteTail(p));
@@ -545,12 +547,13 @@ export class VocalAudio {
     await ctx.audioWorklet.addModule(moduleURL);
     if(p.clips.some(c=>c.productionTiming?.mode==='stretch'||c.productionTiming?.mode==='slice')) await prepareClipTimeStretch(ctx);
     this.stretchFallback=false;
-    const {graph}=this.schedule(ctx, p, buffers, 0, 0,preMaster);
+    const {graph}=this.schedule(ctx, p, buffers, 0, 0,preMaster,previewTelemetry);
     if(this.stretchFallback)throw Error('This export cannot preserve pitch for a clip. Choose Resample in Production or split the source.');
     const midi=await fetchMidiWaves(p.midiOverlays??[],ctx,false);
     prepareMidiPlayback(ctx,p.midiOverlays??[],midi,graph.midiGains,0,0,false,timingOf(p));
     this.progress('Mixdown · 48 kHz');
     this.meters=graph.suite.meters
+    this.telemetry=graph.suite.telemetry
     try{return trimLatency(await ctx.startRendering(),delay)}
     finally{graph.close()}
   }
@@ -753,6 +756,7 @@ export class VocalAudio {
     this.sources = sources;
     this.graph = graph;
     this.meters=graph.suite.meters
+    this.telemetry=graph.suite.telemetry
     this.monitorDelay=cycle?0:graph.suite.config.total/ctx.sampleRate
     const timing=timingOf(p);
     if(!cycle)this.midiTransport=prepareMidiPlayback(ctx,p.midiOverlays??[],midi,graph.midiGains,this.at,from,true,timing);

@@ -24,7 +24,22 @@ import { chains, draft, changes, position, range, type Request, type Draft, type
 import { Performance } from './Performance';
 import { Curve, Grid } from './Curves';
 import { KeyPanel, Wave } from './KeyPanel';
-import { DenoiseVisualizer, EchoVisualizer, LimiterVisualizer, SpaceVisualizer } from './PluginVisuals';
+import {
+  DenoiseVisualizer,
+  EchoVisualizer,
+  LimiterVisualizer,
+  SpaceVisualizer,
+  TimeGridVisualizer,
+} from './PluginVisuals';
+import {
+  guardMeterAtTime,
+  telemetryAtTime,
+  type CleanTelemetryFrame,
+  type EchoTelemetryFrame,
+  type GridTelemetryFrame,
+  type SpaceTelemetryFrame,
+  type SuiteTelemetryFrame,
+} from './telemetry';
 import { StudioKnob } from '../components/shared/StudioKnob';
 import { mix, noiseOnly } from './preview';
 import './suite.css';
@@ -95,6 +110,7 @@ export function Editor(props: Props) {
     [lane, automation] = useState(''),
     [data, measure] = useState<number[][]>([]),
     [liveGuard, setLiveGuard] = useState<number[] | undefined>(undefined),
+    [liveTelemetry, setLiveTelemetry] = useState<SuiteTelemetryFrame | undefined>(undefined),
     [tail, tails] = useState(true),
     [play, head] = useState(0),
     [previewing, setPreviewing] = useState(false),
@@ -104,6 +120,8 @@ export function Editor(props: Props) {
     sliding = useRef(false),
     stopper = useRef<AbortController>(undefined),
     rafRef = useRef<number>(0),
+    previewFramesRef = useRef<SuiteTelemetryFrame[]>([]),
+    previewGuardRef = useRef<number[][]>([]),
     source = useRef<AudioBufferSourceNode>(undefined);
   const { d, target, send } = state,
     { id, params: q } = d,
@@ -123,7 +141,11 @@ export function Editor(props: Props) {
     source.current?.stop();
     source.current?.disconnect();
     source.current = undefined;
+    previewFramesRef.current = [];
+    previewGuardRef.current = [];
     setPreviewing(false);
+    setLiveTelemetry(undefined);
+    setLiveGuard(undefined);
     wait(false);
     head(0);
   };
@@ -136,10 +158,7 @@ export function Editor(props: Props) {
     };
   }, []);
   useEffect(() => {
-    if (id !== 'jd-guard') {
-      setLiveGuard(undefined);
-      return;
-    }
+    if (id === 'jd-key' || previewing) return;
     let frame = 0;
     let lastTick = 0;
     const poll = (now: number) => {
@@ -149,9 +168,16 @@ export function Editor(props: Props) {
       }
       if (now - lastTick >= 50) {
         lastTick = now;
-        const frames = audio.graph?.suite.meters[d.uid];
-        if (frames && frames.length) setLiveGuard(frames[frames.length - 1]);
-        else setLiveGuard(undefined);
+        const running = !!audio.graph && audio.ctx?.state === 'running';
+        if (id === 'jd-guard') {
+          const frames = running ? audio.graph?.suite.meters[d.uid] : undefined;
+          setLiveGuard(frames && frames.length ? frames[frames.length - 1] : undefined);
+          setLiveTelemetry(undefined);
+        } else {
+          const frames = running ? audio.graph?.suite.telemetry[d.uid] : undefined;
+          setLiveTelemetry(frames && frames.length ? frames[frames.length - 1] : undefined);
+          setLiveGuard(undefined);
+        }
       }
       frame = requestAnimationFrame(poll);
     };
@@ -171,7 +197,7 @@ export function Editor(props: Props) {
       document.removeEventListener('visibilitychange', onVis);
       if (frame) cancelAnimationFrame(frame);
     };
-  }, [audio, d.uid, id]);
+  }, [audio, d.uid, id, previewing]);
   const edit = (s: Draft, group = false) => {
     stop();
     measure([]);
@@ -268,10 +294,14 @@ export function Editor(props: Props) {
       const selection = c && span ? { start: c.start + span.start, end: c.start + span.end } : undefined;
       const out =
         action === 'noise' && b
-          ? { b: await noiseOnly(effect, b), meters: {} }
-          : await mix(project, audio, selection, tail);
+          ? { b: await noiseOnly(effect, b), meters: {} as Record<string, number[][]>, telemetry: {} as Record<string, SuiteTelemetryFrame[]> }
+          : await mix(project, audio, selection, tail, action === 'A' || action === 'B');
       if (token.signal.aborted) return;
-      measure(out.meters[d.uid] ?? []);
+      const meterFrames = out.meters[d.uid] ?? [];
+      const telemetryFrames = out.telemetry?.[d.uid] ?? [];
+      measure(meterFrames);
+      previewGuardRef.current = meterFrames;
+      previewFramesRef.current = telemetryFrames;
       if (action === 'export') {
         const a = document.createElement('a');
         a.href = URL.createObjectURL(encodeStereoWav(out.b));
@@ -288,6 +318,7 @@ export function Editor(props: Props) {
         from = action === 'noise' && c ? c.offset * (c.vocalFx?.tempo ?? 1) : 0;
       node.start(at, from, action === 'noise' ? c!.length * (c!.vocalFx?.tempo ?? 1) : out.b.duration);
       setPreviewing(true);
+      let lastTelemetryPush = 0;
       const playing = () => {
         if (token.signal.aborted || node !== source.current) {
           rafRef.current = 0;
@@ -301,6 +332,16 @@ export function Editor(props: Props) {
               10000) %
               1,
           );
+          const now = performance.now();
+          if (now - lastTelemetryPush >= 33) {
+            lastTelemetryPush = now;
+            if (previewGuardRef.current.length) {
+              setLiveGuard(guardMeterAtTime(previewGuardRef.current, seconds));
+            }
+            if (previewFramesRef.current.length) {
+              setLiveTelemetry(telemetryAtTime(previewFramesRef.current, seconds));
+            }
+          }
         }
         rafRef.current = requestAnimationFrame(playing);
       };
@@ -312,7 +353,11 @@ export function Editor(props: Props) {
         node.disconnect();
         if (source.current === node) {
           source.current = undefined;
+          previewFramesRef.current = [];
+          previewGuardRef.current = [];
           setPreviewing(false);
+          setLiveTelemetry(undefined);
+          setLiveGuard(undefined);
           head(0);
         }
       };
@@ -484,7 +529,14 @@ export function Editor(props: Props) {
                 />
               </>
             )}
-            {echo && <EchoVisualizer d={d} bpm={p.bpm} activeAudio={previewing} />}
+            {echo && (
+              <EchoVisualizer
+                d={d}
+                bpm={p.bpm}
+                activeAudio={previewing}
+                telemetry={liveTelemetry?.kind === 'jd-echo' ? (liveTelemetry as EchoTelemetryFrame) : undefined}
+              />
+            )}
             {space && q.mode === 5 && (
               <label>
                 Custom IR · local browser only{' '}
@@ -506,7 +558,13 @@ export function Editor(props: Props) {
                 {d.ir ? 'Linked · ' + d.ir.slice(0, 8) : 'Choose an IR'}
               </label>
             )}
-            {space && <SpaceVisualizer d={d} activeAudio={previewing} />}
+            {space && (
+              <SpaceVisualizer
+                d={d}
+                activeAudio={previewing}
+                telemetry={liveTelemetry?.kind === 'jd-space' ? (liveTelemetry as SpaceTelemetryFrame) : undefined}
+              />
+            )}
             {target === 'returns' && (
               <div className="js-row">
                 100% wet · changes affect every connected track{' '}
@@ -560,6 +618,7 @@ export function Editor(props: Props) {
                   processingDelayMs={
                     d.profile ? (latency(d, d.profile.rate) * 1000) / d.profile.rate : undefined
                   }
+                  telemetry={liveTelemetry?.kind === 'jd-clean' ? (liveTelemetry as CleanTelemetryFrame) : undefined}
                 />
               </>
             )}
@@ -608,6 +667,13 @@ export function Editor(props: Props) {
             )}
             {grid && (
               <>
+                <TimeGridVisualizer
+                  d={d}
+                  wave={wave?.x}
+                  play={play}
+                  activeAudio={previewing}
+                  telemetry={liveTelemetry?.kind === 'jd-grid' ? (liveTelemetry as GridTelemetryFrame) : undefined}
+                />
                 <Performance
                   d={d}
                   project={() => changes(p, t, state, chain)}

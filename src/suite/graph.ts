@@ -172,8 +172,9 @@ export async function prepareSuite(ctx: BaseAudioContext, r: Routing) {
   for (const k of cache.keys())
     if (!devices.some((d) => d.id === 'jd-space' && signature(d) === k)) cache.delete(k);
 }
+import type { SuiteTelemetryFrame, SuiteTelemetryMap } from './telemetry';
 export type Meter = Record<string, number[][]>;
-export function suiteGraph(ctx: BaseAudioContext, r: Routing, at: number, from: number) {
+export function suiteGraph(ctx: BaseAudioContext, r: Routing, at: number, from: number, previewTelemetry = false) {
   const rate = ctx.sampleRate,
     config = plan(r, rate),
     sig = r.tempo.timeSignature ?? { numerator: 4, denominator: 4 },
@@ -181,7 +182,10 @@ export function suiteGraph(ctx: BaseAudioContext, r: Routing, at: number, from: 
   const controls = new Map<string, AudioWorkletNode>();
   const connections: { from: AudioNode; to: AudioNode }[] = [];
   const nodes: AudioNode[] = [],
-    meters: Meter = Object.create(null);
+    meters: Meter = Object.create(null),
+    telemetry: SuiteTelemetryMap = Object.create(null);
+  const isRealtime = typeof AudioContext !== 'undefined' && ctx instanceof AudioContext;
+  const wantsTelemetry = isRealtime || previewTelemetry;
   function chain(input: AudioNode, list: Device[], offset = 0, send = false) {
     let edge = input;
     for (const d of list) {
@@ -204,6 +208,7 @@ export function suiteGraph(ctx: BaseAudioContext, r: Routing, at: number, from: 
           beat: metronomeBeatTicks(sig),
           beats: sig.numerator,
           origin: from - at - offset / rate,
+          telemetry: wantsTelemetry,
         },
       });
       nodes.push(node);
@@ -211,7 +216,15 @@ export function suiteGraph(ctx: BaseAudioContext, r: Routing, at: number, from: 
       if (d.id === 'jd-guard') {
         const data = (meters[d.uid] = [] as number[][]);
         node.port.onmessage = (e) => {
+          if (isRealtime && data.length >= 240) data.shift();
           if (data.length < 40000) data.push(e.data);
+        };
+      } else if (wantsTelemetry && (d.id === 'jd-space' || d.id === 'jd-echo' || d.id === 'jd-clean' || d.id === 'jd-grid')) {
+        const frames = (telemetry[d.uid] = [] as SuiteTelemetryFrame[]);
+        node.port.onmessage = (e) => {
+          if (!e.data || typeof e.data !== 'object') return;
+          if (isRealtime && frames.length >= 180) frames.shift();
+          if (frames.length < 40000) frames.push(e.data as SuiteTelemetryFrame);
         };
       }
       edge.connect(node);
@@ -249,6 +262,7 @@ export function suiteGraph(ctx: BaseAudioContext, r: Routing, at: number, from: 
   return {
     config,
     meters,
+    telemetry,
     align,
     chain,
     controls,

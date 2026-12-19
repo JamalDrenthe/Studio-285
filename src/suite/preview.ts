@@ -30,7 +30,7 @@ export async function noiseOnly(d: Device, src: AudioBuffer) {
     graph.close();
   }
 }
-export async function mix(p: Session, audio: VocalAudio, span?: Region, tails = true) {
+export async function mix(p: Session, audio: VocalAudio, span?: Region, tails = true, previewTelemetry = false) {
   const player = new VocalAudio();
   player.assets = audio.assets;
   const session =
@@ -46,7 +46,7 @@ export async function mix(p: Session, audio: VocalAudio, span?: Region, tails = 
             ),
         }
       : p;
-  const src = await player.renderMix(session, tails ? undefined : 0);
+  const src = await player.renderMix(session, tails ? undefined : 0, false, previewTelemetry);
   const sr = src.sampleRate,
     start = Math.round((span?.start ?? 0) * sr);
   let end = span && !tails ? Math.min(src.length, Math.round(span.end * sr)) : src.length;
@@ -64,5 +64,5 @@ export async function mix(p: Session, audio: VocalAudio, span?: Region, tails = 
     x.set(src.getChannelData(i).subarray(start, end));
     if (!tails) for (let j = 0; j < Math.min(240, b.length); j++) x[x.length - j - 1] *= j / 240;
   }
-  return { b, meters: player.meters };
+  return { b, meters: player.meters, telemetry: player.telemetry };
 }
