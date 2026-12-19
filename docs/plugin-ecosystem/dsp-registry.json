@@ -1,5 +1,5 @@
 {
-  "status": "preliminary; no external license verification",
+  "status": "Four implemented devices with reference notes. Remaining 58 entries are preliminary.",
   "count": 62,
   "devices": [
     {
@@ -61,18 +61,40 @@
     {
       "group": "Mixing",
       "name": "Clipper",
-      "algorithm": "basicDSP.ts",
+      "algorithm": "Hard clamp or smooth tanh saturation",
       "validation": "drive,ceiling; symmetry",
-      "status": "candidate; source/license unverified",
-      "runtime": "shared suite DSP or existing processor"
+      "status": "integrated on feature branch; hardware acceptance pending",
+      "runtime": "jd-suite-v1 via Processor and BasicEffect",
+      "source": "https://csound.com/manual/opcodes/clip/",
+      "author": "Csound manual contributors",
+      "formula": "C = 10^(ceiling/20), z = x * 10^(drive/20) / C. Wet = C * clamp(z,-1,1) or C * tanh(z).",
+      "parameters": [
+        "drive",
+        "ceiling",
+        "mode",
+        "mix"
+      ],
+      "cost": "Two clamps or two tanh calls per stereo frame. Gain coefficients refresh every 32 frames.",
+      "limitations": "No oversampling. Aliasing possible. Only the wet sample is bounded. The Csound normalized piecewise tanh variant differs from our smooth curve.",
+      "license": "Independent implementation. No third party source imported. No redistribution rights inferred for reference material."
     },
     {
       "group": "Mixing",
       "name": "Stereo",
-      "algorithm": "basicDSP.ts mid side",
-      "validation": "width,balance; mono reconstruction",
-      "status": "candidate; source/license unverified",
-      "runtime": "shared suite DSP or existing processor"
+      "algorithm": "Mid and side scaling",
+      "validation": "width, mono reconstruction, automation",
+      "status": "integrated on feature branch; hardware acceptance pending",
+      "runtime": "jd-suite-v1 via Processor and BasicEffect",
+      "source": "https://hackaudio.com/tutorial-courses/learn-audio-programming-table-of-contents/digital-signal-processing/stereo-audio/mid-side-processing/ms-decoding/",
+      "author": "Hack Audio",
+      "formula": "M=(L+R)/2, S=(L-R)/2. Wet=(M+w*S,M-w*S), w=width/100.",
+      "parameters": [
+        "width",
+        "mix"
+      ],
+      "cost": "Sums, differences and scalar multiplies.",
+      "limitations": "Width above 100% can raise peaks. Mono summing discards the side channel. No independent balance control.",
+      "license": "Independent implementation. No third party source imported. No redistribution rights inferred for reference material."
     },
     {
       "group": "Mixing",
@@ -189,10 +211,21 @@
     {
       "group": "Creative",
       "name": "Tremolo",
-      "algorithm": "basicDSP.ts",
+      "algorithm": "Unipolar amplitude modulation",
       "validation": "rate,depth; unity",
-      "status": "candidate; source/license unverified",
-      "runtime": "shared suite DSP or existing processor"
+      "status": "integrated on feature branch; hardware acceptance pending",
+      "runtime": "jd-suite-v1 via Processor and BasicEffect",
+      "source": "https://musicweb.ucsd.edu/~trsmyth/am171/Amplitude_Modulation.html",
+      "author": "Tamara Smyth, UC San Diego",
+      "formula": "Wet=x*(1-depth/100*(1+sin(phase))/2). Both channels share one gain.",
+      "parameters": [
+        "rate",
+        "depth",
+        "mix"
+      ],
+      "cost": "One sine per stereo frame.",
+      "limitations": "Free running from processor start. No tempo sync. Full depth can mute the signal periodically.",
+      "license": "Independent implementation. No third party source imported. No redistribution rights inferred for reference material."
     },
     {
       "group": "Creative",
@@ -277,10 +310,21 @@
     {
       "group": "Creative",
       "name": "AutoPan",
-      "algorithm": "basicDSP.ts",
+      "algorithm": "Sinusoidal equal power balance with unity center",
       "validation": "rate,depth; stereo headroom",
-      "status": "candidate; source/license unverified",
-      "runtime": "shared suite DSP or existing processor"
+      "status": "integrated on feature branch; hardware acceptance pending",
+      "runtime": "jd-suite-v1 via Processor and BasicEffect",
+      "source": "https://www.w3.org/TR/2026/WD-webaudio-1.1-20260922/#panning-algorithm",
+      "author": "W3C Audio Working Group",
+      "formula": "p=sin(phase)*depth/100, a=(p+1)*pi/4. Wet=sqrt(2)*(L*cos(a),R*sin(a)).",
+      "parameters": [
+        "rate",
+        "depth",
+        "mix"
+      ],
+      "cost": "One oscillator and two trigonometric gain evaluations per frame.",
+      "limitations": "Uses the mono equal power law scaled to unity at center on separate channels. No crossfeed. Extreme gain can reach +3.01 dB. This differs from native stereo panning.",
+      "license": "Independent implementation. No third party source imported. No redistribution rights inferred for reference material."
     },
     {
       "group": "Mastering",

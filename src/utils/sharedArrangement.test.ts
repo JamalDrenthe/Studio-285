@@ -1,3 +1,4 @@
+import { blank, device } from '../suite/spec';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { session, track } from '../vocal/model';
@@ -61,4 +62,24 @@ test('Production audio added on a new track does not duplicate on the next switc
   assert.equal(next.playlistClips.filter(c=>c.id==='spliced').length,1);
   assert.equal(next.playlistClips.find(c=>c.id==='spliced')?.audioAssetId,'playlist:local-id');
   assert.throws(()=>toVocalAsset('missing-remote'));
+});
+
+test('linked Production keeps four suite inserts in order with automation, bypass and master', () => {
+  const p = example();
+  const inserts = [device('jd-clipper'), device('jd-stereo'), device('jd-tremolo'), device('jd-autopan')];
+  inserts[1].automation = { width: { shape: 'linear', points: [[0, 100], [960, 125]] } };
+  inserts[2].range = [240, 960];
+  inserts[3].enabled = false;
+  p.tracks[0].plugins = inserts;
+  p.suite = { ...blank(), master: [device('jd-clipper', 'Soft Drive')] };
+  const snap = JSON.parse(JSON.stringify(vocalToProduction(p))) as ReturnType<typeof vocalToProduction>;
+  const strip = snap.mixerChannels.find(ch => ch.id === snap.playlistTracks[0].mixerInsert);
+  assert.deepEqual(strip?.jdRack, inserts);
+  assert.deepEqual(snap.mixerChannels[0].jdSuite, p.suite);
+  const original = structuredClone(p);
+  original.tracks[0].plugins = [];
+  original.suite = blank();
+  const restored = productionToVocal(snap, original);
+  assert.deepEqual(restored.tracks[0].plugins, inserts);
+  assert.deepEqual(restored.suite, p.suite);
 });
