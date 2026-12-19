@@ -2,7 +2,7 @@ import { encodeStereoWav } from '../audio/wavExport';
 import { Processor } from '../suite/dsp';
 import { TempoMap } from '../tempo/tempoMap';
 import type { Device } from '../suite/spec';
-import { blank, device } from '../suite/spec';
+import { blank, device, rackDelay } from '../suite/spec';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { session, track } from '../vocal/model';
@@ -94,6 +94,7 @@ test('linked insert presets retain stereo PCM through the editor WAV encoder', a
     device('jd-clipper', 'Soft Drive'), device('jd-stereo', 'Wide'),
     device('jd-tremolo', 'Deep Pulse'), device('jd-autopan', 'Full Sweep'),
     device('jd-eq', 'Vocal Clarity'), device('jd-compressor', 'Smooth Lead'),
+    device('jd-gate', 'Vocal Pause'), device('jd-saturator', 'Warm Touch'),
   ];
   inserts[1].automation = { width: { shape: 'linear', points: [[0, 100], [480, 145]] } };
   inserts[2].range = [50, 180];
@@ -107,18 +108,22 @@ test('linked insert presets retain stereo PCM through the editor WAV encoder', a
       // Automation updates runtime parameters. Keep both project snapshots untouched.
       const processors = structuredClone(rack).map(d => new Processor(d, sampleRate, new TempoMap(p.bpm)));
       const channels = [new Float32Array(length), new Float32Array(length)];
-      for (let i = 0; i < length; i++) {
+      const delay = rackDelay(rack, sampleRate);
+      for (let i = 0; i < length + delay; i++) {
         const t = i / sampleRate;
         let l = 0.28 * Math.sin(2 * Math.PI * 440 * t);
         let r = 0.19 * Math.cos(2 * Math.PI * 330 * t);
+        if (i >= length) l = r = 0;
         for (const fx of processors) {
           fx.run(l, r, t);
           l = fx.l;
           r = fx.r;
         }
         assert.ok(Number.isFinite(l) && Number.isFinite(r));
-        channels[0][i] = l;
-        channels[1][i] = r;
+        if (i >= delay) {
+          channels[0][i - delay] = l;
+          channels[1][i - delay] = r;
+        }
       }
       const wav = encodeStereoWav({ length, sampleRate, getChannelData: ch => channels[ch] });
       return new Uint8Array(await wav.arrayBuffer());

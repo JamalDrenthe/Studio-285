@@ -1,5 +1,5 @@
 {
-  "status": "Six implemented devices with reference notes. Remaining 56 entries are preliminary.",
+  "status": "Eight implemented devices with reference notes. Remaining 54 entries are preliminary.",
   "count": 62,
   "devices": [
     {
@@ -71,10 +71,25 @@
     {
       "group": "Mixing",
       "name": "Gate",
-      "algorithm": "existing jd-clean gate",
+      "algorithm": "Linked peak gate shared with Denoise",
       "validation": "threshold,hold,hysteresis; silence",
-      "status": "candidate; source/license unverified",
-      "runtime": "shared suite DSP or existing processor"
+      "status": "integrated on feature branch; hardware acceptance pending",
+      "runtime": "jd-suite-v1 via Processor",
+      "license": "Existing project DSP and independent formulas. No external implementation imported or reference redistribution rights assumed.",
+      "source": "https://support.apple.com/en-lb/guide/logicpro/lgcef1bec259/mac",
+      "author": "Apple, Logic Pro gate control reference",
+      "formula": "Open above 10^(threshold/20). Count down hold below 10^((threshold-hysteresis)/20). Smooth gain toward unity or 10^(-minimum/20) with coefficient 1-exp(-1000/(Fs*timeMs)).",
+      "parameters": [
+        "threshold",
+        "hysteresis",
+        "minimum",
+        "attack",
+        "hold",
+        "release",
+        "mix"
+      ],
+      "cost": "Linked stereo peak, threshold comparisons, one envelope per frame.",
+      "limitations": "No external key or lookahead. Hold counts frames below the closing threshold, pausing in the hysteresis band. Only threshold and mix support automation."
     },
     {
       "group": "Mixing",
@@ -87,10 +102,22 @@
     {
       "group": "Mixing",
       "name": "Saturator",
-      "algorithm": "tanh waveshaper",
+      "algorithm": "Normalized tanh residual with 2x oversampling",
       "validation": "drive,mix; aliasing",
-      "status": "candidate; source/license unverified",
-      "runtime": "shared suite DSP or existing processor"
+      "status": "integrated on feature branch; hardware acceptance pending",
+      "runtime": "jd-suite-v1 via Processor",
+      "license": "Existing project DSP and independent formulas. No external implementation imported or reference redistribution rights assumed.",
+      "source": "https://www.elementary.audio/docs/tutorials/distortion-saturation-wave-shaping",
+      "author": "Elementary Audio, waveshaping reference",
+      "filterReference": "https://www.dsprelated.com/blogimages/NeilRobertson/Cascaded_Multiplierless_Halfband_Decimators.pdf",
+      "formula": "k=10^(drive/20)-1. Shape f(x)=tanh(k*x)/tanh(k) with identity at k=0. Filter the residual f(x)-x at double rate, add aligned dry signal and apply wet output gain before mixing.",
+      "parameters": [
+        "drive",
+        "out",
+        "mix"
+      ],
+      "cost": "Two symmetric 31 tap halfband FIR stages and four tanh calls per stereo frame at nonzero drive.",
+      "limitations": "15 samples of reported latency. Aliasing reduced, still possible. No peak limiter. Drive, output and mix support automation."
     },
     {
       "group": "Mixing",

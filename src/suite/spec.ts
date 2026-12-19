@@ -5,6 +5,8 @@ export const names = {
   'jd-echo': 'JD Echo',
   'jd-grid': 'JD TimeGrid',
   'jd-guard': 'JD PeakGuard',
+  'jd-gate': 'JD Gate',
+  'jd-saturator': 'JD Saturator',
   'jd-eq': 'JD Parametric EQ',
   'jd-compressor': 'JD Compressor',
   'jd-clipper': 'JD Clipper',
@@ -16,6 +18,7 @@ export type DeviceId = keyof typeof names;
 export const deviceIds = Object.keys(names) as DeviceId[];
 export const groupById: Record<DeviceId, string> = {
   'jd-key': 'Analyze', 'jd-clean': 'Repair', 'jd-space': 'Space', 'jd-echo': 'Space',
+  'jd-gate': 'Dynamics', 'jd-saturator': 'Color',
   'jd-eq': 'EQ', 'jd-compressor': 'Dynamics',
   'jd-grid': 'Creative', 'jd-guard': 'Dynamics', 'jd-clipper': 'Dynamics',
   'jd-stereo': 'Stereo', 'jd-tremolo': 'Modulation', 'jd-autopan': 'Modulation',
@@ -87,6 +90,18 @@ const modulation = {
 };
 export const fields: Record<DeviceId, Record<string, Range>> = {
   'jd-key': {},
+  'jd-gate': {
+    threshold: ['Threshold dB', -42, -90, 0, 0.1],
+    hysteresis: ['Hysteresis dB', 5, 0, 24, 0.1],
+    minimum: ['Maximum reduction dB', 30, 0, 90],
+    attack: ['Attack ms', 2, 0.1, 250, 0.1],
+    hold: ['Hold ms', 90, 0, 1000],
+    release, mix: wet,
+  },
+  'jd-saturator': {
+    drive: ['Drive dB', 6, 0, 30, 0.1],
+    out, mix: wet,
+  },
   'jd-eq': {
     lowHz: ['Low Hz', 150, 20, 20000], lowQ: ['Low Q', 1, 0.1, 12, 0.1], lowGain: ['Low gain dB', 0, -18, 18, 0.1],
     midHz: ['Mid Hz', 1000, 20, 20000], midQ: ['Mid Q', 1, 0.1, 12, 0.1], midGain: ['Mid gain dB', 0, -18, 18, 0.1],
@@ -174,6 +189,16 @@ export const fields: Record<DeviceId, Record<string, Range>> = {
 };
 export const presets: Record<DeviceId, Record<string, Record<string, number>>> = {
   'jd-key': { Analyze: {} },
+  'jd-gate': {
+    'Vocal Pause': {},
+    'Tight Drums': { threshold: -30, hysteresis: 3, attack: 0.2, hold: 25, release: 50, minimum: 60 },
+    'Soft Room': { threshold: -50, hysteresis: 8, hold: 160, release: 350, minimum: 12 },
+  },
+  'jd-saturator': {
+    'Warm Touch': { drive: 6, out: -1, mix: 65 },
+    'Dense Vocal': { drive: 10, out: -3, mix: 50 },
+    'Drum Crunch': { drive: 15, out: -6, mix: 80 },
+  },
   'jd-eq': {
     Flat: {},
     'Vocal Clarity': { lowHz: 280, lowGain: -2.5, midHz: 3200, midGain: 2, highHz: 10500, highGain: 1.5 },
@@ -321,7 +346,7 @@ export const automatable = (id: DeviceId, k: string) =>
   Object.hasOwn(fields[id], k) &&
   ((id === 'jd-eq' && ['lowGain', 'midGain', 'highGain'].includes(k)) ||
    (id === 'jd-compressor' && k === 'ratio') ||
-   (id === 'jd-clipper' && k === 'drive') ||
+   ((id === 'jd-clipper' || id === 'jd-saturator') && k === 'drive') ||
    (id === 'jd-stereo' && k === 'width') ||
    k === 'rate' || [
     'mix',
@@ -383,6 +408,7 @@ export const delayMs = (p: Record<string, number>, bpm: number) =>
   p.division ? (60000 / bpm) * beatFraction(p) : p.ms;
 export const active = (d: Device) => d.enabled && d.id !== 'jd-key';
 export function latency(d: Device, rate: number) {
+  if (d.id === 'jd-saturator') return active(d) ? 15 : 0;
   return !active(d)
     ? 0
     : d.id === 'jd-clean' && d.params.mode < 2

@@ -1,4 +1,4 @@
-import { ParametricEQ, StereoCompressor } from './mixingDSP';
+import { ParametricEQ, StereoCompressor, Saturator } from './mixingDSP';
 import { BasicEffect } from './basicDSP';
 import { delayMs, valueAt, latency, type Device } from './spec';
 import { Spectral } from './spectral';
@@ -106,7 +106,7 @@ export class Processor {
   gridDelayMs = 0;
   gridVol = 1;
   cleanGateOpen = true;
-  private insert?: BasicEffect | ParametricEQ | StereoCompressor;
+  private insert?: BasicEffect | ParametricEQ | StereoCompressor | Saturator;
   private ring: Ring;
   private left: Peak;
   private right: Peak;
@@ -116,6 +116,8 @@ export class Processor {
   private filtR = new Filter();
   private hum: Notch[] = [];
   private hold = 0;
+  private gateFloor = 0;
+  private closeThreshold = 0;
   private open = false;
   private envelope = 0;
   private head = 0;
@@ -151,6 +153,7 @@ export class Processor {
     const p = d.params;
     if (d.id === 'jd-clipper' || d.id === 'jd-stereo' || d.id === 'jd-tremolo' || d.id === 'jd-autopan')
       this.insert = new BasicEffect(d.id, rate);
+    else if (d.id === 'jd-saturator') this.insert = new Saturator();
     else if (d.id === 'jd-eq') this.insert = new ParametricEQ(rate);
     else if (d.id === 'jd-compressor') this.insert = new StereoCompressor(rate);
     this.automation = Object.keys(d.automation ?? {});
@@ -176,6 +179,7 @@ export class Processor {
       if (p.hum)
         this.hum = Array.from({ length: 6 }, (_, i) => new Notch((1 + (i >> 1)) * (p.hum === 1 ? 50 : 60), rate));
     }
+    if (d.id === 'jd-gate') this.envelope = db(-p.minimum);
     this.attack = follow(p.attack, rate);
     this.release = follow(p.release, rate);
     this.high = 1 - Math.exp((-2 * Math.PI * p.high) / rate);
@@ -204,6 +208,10 @@ export class Processor {
     this.out = db(p.out ?? 0);
     this.inGain = db(p.input ?? 0);
     this.threshold = db(p.threshold ?? 0);
+    if (d.id === 'jd-gate' || (d.id === 'jd-clean' && p.mode === 2)) {
+      this.gateFloor = db(-p.minimum);
+      this.closeThreshold = this.threshold * db(-p.hysteresis);
+    }
     this.ceiling = p.detector ? Infinity : db(p.ceiling ?? 0) - 1.2 / 32767;
     this.duck = db(-p.depth);
     if (d.id === 'jd-echo') {
@@ -321,27 +329,28 @@ export class Processor {
       return;
     }
     const peak = Math.max(Math.abs(l), Math.abs(r));
-    if (d.id === 'jd-clean') {
-      b.put(l, r);
+    if (d.id === 'jd-clean' || d.id === 'jd-gate') {
+      if (d.id === 'jd-clean') b.put(l, r);
       for (let i = 0; i < this.hum.length; i += 2) {
         l = this.hum[i].run(l);
         r = this.hum[i + 1].run(r);
       }
-      if (p.mode === 2) {
+      const gating = d.id === 'jd-gate' || p.mode === 2;
+      if (gating) {
         if (peak > this.threshold) {
           this.open = true;
           this.hold = (rate * p.hold) / 1000;
-        } else if (peak < this.threshold * db(-p.hysteresis) && --this.hold <= 0) this.open = false;
+        } else if (peak < this.closeThreshold && --this.hold <= 0) this.open = false;
         this.envelope +=
-          ((this.open ? 1 : db(-p.minimum)) - this.envelope) * (this.open ? this.attack : this.release);
+          ((this.open ? 1 : this.gateFloor) - this.envelope) * (this.open ? this.attack : this.release);
         l *= this.envelope;
         r *= this.envelope;
       } else {
         l = this.sl!.process(l);
         r = this.sr!.process(r);
       }
-      const a = b.read(b.l, this.wait),
-        z = b.read(b.r, this.wait),
+      const a = d.id === 'jd-gate' ? this.l : b.read(b.l, this.wait),
+        z = d.id === 'jd-gate' ? this.r : b.read(b.r, this.wait),
         time = seconds - this.wait / rate;
       const wet = d.range
         ? mix *
@@ -356,7 +365,7 @@ export class Processor {
         : mix;
       this.l = a + wet * (l - a);
       this.r = z + wet * (r - z);
-      this.cleanGateOpen = p.mode === 2 ? this.open : true;
+      this.cleanGateOpen = gating ? this.open : true;
       return;
     }
     this.envelope +=

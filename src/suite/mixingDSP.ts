@@ -100,3 +100,70 @@ export class StereoCompressor {
     this.r = r * gain;
   }
 }
+
+// Even taps of a 31 tap Blackman halfband FIR, scaled for interpolation.
+// The other phase is a single delay. Two filters give 15 input frames of delay.
+const taps = new Float64Array(16);
+let sum = 0;
+for (let i = 0; i < 16; i++) {
+  const x = Math.PI * (i - 7.5);
+  const a = 2 * Math.PI * i / 15;
+  taps[i] = Math.sin(x) / x * (0.42 - 0.5 * Math.cos(a) + 0.08 * Math.cos(2 * a));
+  sum += taps[i];
+}
+for (let i = 0; i < 16; i++) taps[i] /= sum;
+
+function convolve(buf: Float64Array, pos: number) {
+  let value = 0;
+  for (let i = 0; i < 8; i++)
+    value += taps[i] * (buf[(pos - i) & 15] + buf[(pos - 15 + i) & 15]);
+  return value;
+}
+
+// Filter just the nonlinear residual so zero drive remains sample exact.
+function residual(x: number, k: number, scale: number) {
+  return k ? Math.tanh(x * k) * scale - x : 0;
+}
+
+class SaturationChannel {
+  private input = new Float64Array(16);
+  private delta = new Float64Array(16);
+  process(x: number, pos: number, shapes: Float64Array, scales: Float64Array, mix: number, gain: number) {
+    this.input[pos] = x;
+    const mid = (pos - 7) & 15, end = (pos - 15) & 15;
+    const dry = this.input[end];
+    this.delta[pos] = residual(convolve(this.input, pos), shapes[mid], scales[mid]);
+    const wet = dry + 0.5 * (convolve(this.delta, pos) + residual(dry, shapes[end], scales[end]));
+    return dry + mix * (gain * wet - dry);
+  }
+}
+
+export class Saturator {
+  private left = new SaturationChannel();
+  private right = new SaturationChannel();
+  private shapes = new Float64Array(16);
+  private scales = new Float64Array(16);
+  private levels = new Float64Array(16);
+  private mixes = new Float64Array(16);
+  private pos = 0;
+  private shape = 0;
+  private scale = 1;
+  private output = 1;
+  l = 0;
+  r = 0;
+  configure(p: Record<string, number>) {
+    this.shape = Math.expm1(p.drive * Math.LN10 / 20);
+    this.scale = this.shape ? 1 / Math.tanh(this.shape) : 1;
+    this.output = amplitude(p.out);
+  }
+  process(l: number, r: number, p: Record<string, number>, inside: boolean) {
+    const pos = this.pos, end = (pos - 15) & 15;
+    this.shapes[pos] = this.shape;
+    this.scales[pos] = this.scale;
+    this.levels[pos] = this.output;
+    this.mixes[pos] = inside ? p.mix / 100 : 0;
+    this.l = this.left.process(l, pos, this.shapes, this.scales, this.mixes[end], this.levels[end]);
+    this.r = this.right.process(r, pos, this.shapes, this.scales, this.mixes[end], this.levels[end]);
+    this.pos = (pos + 1) & 15;
+  }
+}

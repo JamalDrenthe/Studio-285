@@ -1,8 +1,8 @@
 # DSP source registry
 
-Reviewed 19 December 2026. Six of 62 proposed devices have implementation notes. The other 56 entries in dsp-registry.json remain candidates. References document related mathematics. No source code, assets or dependencies were imported from them. The review does not grant permission to redistribute their content or certify commercial rights for the entire project. Check licenses separately before importing any implementation.
+Reviewed 19 December 2026. Eight of 62 proposed devices have implementation notes. The other 54 entries in dsp-registry.json remain candidates. References document related mathematics. No source code, assets or dependencies were imported from them. The review does not grant permission to redistribute their content or certify commercial rights for the entire project. Check licenses separately before importing any implementation.
 
-The local sources are src/suite/basicDSP.ts and src/suite/mixingDSP.ts. Shared processing uses Processor.run in src/suite/dsp.ts. See fields and presets in src/suite/spec.ts for allowed ranges. All six use linear wet interpolation y=x+(wet-x)*mix/100. Modulation advances by 2*pi*rate/sampleRate radians per frame, wrapping at 2*pi. The oscillator continues outside a selected range. A disabled device passes the input through. No additional buffer latency or effect tail is requested. Costs below describe operations, not benchmarks.
+The local sources are src/suite/basicDSP.ts and src/suite/mixingDSP.ts. Shared processing uses Processor.run in src/suite/dsp.ts. See fields and presets in src/suite/spec.ts for allowed ranges. All eight use linear wet interpolation y=x+(wet-x)*mix/100. Modulation advances by 2*pi*rate/sampleRate radians per frame, wrapping at 2*pi. The oscillator continues outside a selected range. A disabled device passes the input through. Only the Saturator reports added delay, 15 samples. No extra effect tail is requested. Costs below describe operations, not benchmarks.
 
 ## JD Clipper
 
@@ -47,6 +47,20 @@ Controls include lowHz, lowQ, lowGain, midHz, midQ, midGain, highHz, highQ, high
 [Dimitrios Giannoulis, Michael Massberg and Joshua D. Reiss](https://www.eecs.qmul.ac.uk/~josh/documents/2012/GiannoulisMassbergReiss-dynamicrangecompression-JAES2012.pdf) provides the mathematical reference. Peak follows max(abs(L),abs(R)) with exp(-1000/(Fs*timeMs)). For excess x in dB and knee K, D=max(x,0) outside the knee, D=(x+K/2)^2/(2*K) within it. Gain in dB=(1/ratio-1)*D+out.
 
 Controls include threshold, ratio, knee, attack, release, out, mix. One linked envelope and gain computation per stereo frame. Log and exponential above knee onset. No lookahead, no sidechain input or true peak ceiling. Ratio, threshold, output and mix support automation.
+
+## JD Gate
+
+[Apple, Logic Pro gate control reference](https://support.apple.com/en-lb/guide/logicpro/lgcef1bec259/mac) covers the underlying concept. Open above 10^(threshold/20). Count down hold below 10^((threshold-hysteresis)/20). Smooth gain toward unity or 10^(-minimum/20) with coefficient 1-exp(-1000/(Fs*timeMs)).
+
+Controls include threshold, hysteresis, minimum, attack, hold, release, mix. Linked stereo peak, threshold comparisons, one envelope per frame. No external key or lookahead. Hold counts frames below the closing threshold, pausing in the hysteresis band. Only threshold and mix support automation.
+
+## JD Saturator
+
+[Elementary Audio, waveshaping reference](https://www.elementary.audio/docs/tutorials/distortion-saturation-wave-shaping) covers the underlying concept. k=10^(drive/20)-1. Shape f(x)=tanh(k*x)/tanh(k) with identity at k=0. Filter the residual f(x)-x at double rate, add aligned dry signal and apply wet output gain before mixing.
+
+Controls include drive, out, mix. Two symmetric 31 tap halfband FIR stages and four tanh calls per stereo frame at nonzero drive. 15 samples of reported latency. Aliasing reduced, still possible. No peak limiter. Drive, output and mix support automation.
+
+The Saturator uses a Blackman windowed sinc with a direct center phase and a symmetric interpolation phase. See [Neil Robertson on halfband decimation](https://www.dsprelated.com/blogimages/NeilRobertson/Cascaded_Multiplierless_Halfband_Decimators.pdf) for design context. At 48 kHz, a one second 10 kHz sine with peak 0.5 through Drum Crunch produced an 18 kHz component at minus 15.95 dBc before filtering and minus 51.58 dBc after. This test measures one alias frequency only.
 
 ## Reproduction
 

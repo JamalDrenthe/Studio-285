@@ -8,7 +8,7 @@ import { device } from '../src/suite/spec.ts';
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 
-test('built shared worklet renders six stereo inserts in Chromium', { timeout: 45000 }, async () => {
+test('built shared worklet renders eight stereo inserts in Chromium', { timeout: 45000 }, async () => {
   const assets = new URL('../dist/assets/', import.meta.url);
   let bundle;
   for (const file of await readdir(assets)) {
@@ -32,7 +32,10 @@ test('built shared worklet renders six stereo inserts in Chromium', { timeout: 4
     const eq = device('jd-eq'), comp = device('jd-compressor');
     eq.params.midGain = 6;
     Object.assign(comp.params, { attack: 1, threshold: -20, ratio: 4, knee: 0 });
-    devices.push(eq, comp);
+    const gate = device('jd-gate'), sat = device('jd-saturator');
+    Object.assign(gate.params, { threshold: -6, minimum: 20 });
+    Object.assign(sat.params, { drive: 20 * Math.log10(3), out: 0, mix: 100 });
+    devices.push(eq, comp, gate, sat);
     const samples = await page.evaluate(async ({ bundle, devices }) => {
       const result = [];
       for (const d of devices) {
@@ -46,6 +49,10 @@ test('built shared worklet renders six stereo inserts in Chromium', { timeout: 4
         src.buffer = ctx.createBuffer(2, ctx.length, ctx.sampleRate);
         src.buffer.getChannelData(0).fill(1);
         src.buffer.getChannelData(1).fill(-0.5);
+        if (d.id === 'jd-gate') {
+          src.buffer.getChannelData(0).fill(0.25);
+          src.buffer.getChannelData(1).fill(-0.125);
+        }
         if (d.id === 'jd-eq') {
           const left = src.buffer.getChannelData(0), right = src.buffer.getChannelData(1);
           for (let i = 0; i < left.length; i++) {
@@ -66,6 +73,7 @@ test('built shared worklet renders six stereo inserts in Chromium', { timeout: 4
     const expected = [[10 ** (-1 / 20), -0.5], [0.25, 0.25], [0.5, -0.25], [0, -Math.SQRT1_2]];
     const boost = 0.25 * 10 ** (6 / 20), compressed = 10 ** (-15 / 20);
     expected.push([boost, -boost], [compressed, -0.5 * compressed]);
+    expected.push([0.025, -0.0125], [1, -Math.tanh(1) / Math.tanh(2)]);
     samples.forEach((pair, i) => pair.forEach((v, ch) =>
       assert.ok(Math.abs(v - expected[i][ch]) < 1e-5, devices[i].id + ' channel ' + ch + ': ' + v)));
   } finally {
