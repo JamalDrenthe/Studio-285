@@ -15,3 +15,6 @@ Install locked dependencies; run npm run lint, npm test, npm run build. Compile 
 
 ## Acceptance
 Record commit, commands, actual results and blockers. Never mark a device working solely because its interface or source exists.
+
+## Registry milestone (837af4c)
+All 62 proposed devices now have candidate algorithms, runtime categories and validation requirements in dsp-registry.json. This is not a verified source/license registry. Next: verify primary sources, formulas and licensing, then integrate the first four kernels. No new runtime integration or tests executed.
