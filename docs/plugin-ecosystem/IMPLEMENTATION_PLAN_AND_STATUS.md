@@ -39,3 +39,6 @@ JDot commands: npm run lint; npm test; npm run build. Record actual outputs, com
 
 ## Current blockers and verification
 Full development environment unavailable during initial work. GitHub read/write verified. No new plugin integrated, no tests/builds executed, no license verification completed, no live deployment. JDot has not been dispatched. Update this report and JDOT_HANDOVER.md after each implementation batch; distinguish written, integrated, tested and accepted.
+
+## Registry milestone (837af4c)
+All 62 proposed devices now have candidate algorithms, runtime categories and validation requirements in dsp-registry.json. This is not a verified source/license registry. Next: verify primary sources, formulas and licensing, then integrate the first four kernels. No new runtime integration or tests executed.
