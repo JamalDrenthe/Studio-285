@@ -38,7 +38,7 @@ export const MixerInspector: React.FC = () => {
   const grHistoryRef = useRef<number[]>([]);
   const dualSpecCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const specBufRef = useRef<Uint8Array<ArrayBuffer>>(new Uint8Array(64));
-  const draggingSphereRef = useRef(false);
+  const draggingSphereRef = useRef<number | null>(null);
 
   // Sync live mixer DSP when channel updates
   useEffect(() => {
@@ -277,6 +277,7 @@ export const MixerInspector: React.FC = () => {
   };
 
   const handleSphereKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.target !== e.currentTarget) return;
     const step = 0.08;
     let { x, y } = channel.spatial;
     if (e.key === 'ArrowLeft') x = Math.max(-0.92, x - step);
@@ -347,15 +348,16 @@ export const MixerInspector: React.FC = () => {
           aria-valuetext={`X ${channel.spatial.x.toFixed(2)}, Y ${channel.spatial.y.toFixed(2)}, Z ${channel.spatial.z.toFixed(2)}`}
           onKeyDown={handleSphereKeyDown}
           onPointerDown={(e) => {
-            draggingSphereRef.current = true;
+            if (e.button !== 0 || !e.isPrimary || (e.target instanceof Element && e.target.closest('button'))) return;
+            draggingSphereRef.current = e.pointerId;
             e.currentTarget.setPointerCapture(e.pointerId);
             handleSpherePointer(e);
           }}
           onPointerMove={(e) => {
-            if (draggingSphereRef.current) handleSpherePointer(e);
+            if (draggingSphereRef.current === e.pointerId) handleSpherePointer(e);
           }}
-          onPointerUp={() => {
-            draggingSphereRef.current = false;
+          onLostPointerCapture={(e) => {
+            if (draggingSphereRef.current === e.pointerId) draggingSphereRef.current = null;
           }}
           className="w-full cursor-crosshair select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded"
         >
