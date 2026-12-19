@@ -1,0 +1,12 @@
+# JD Studio 285 • Vocal Studio & Browser DAW
+
+> Record, arrange, and mix vocals and beats in your browser with live effects, JD Legacy presets, and stereo WAV export.
+
+## Overview
+JD Studio 285 is a browser-based Digital Audio Workstation (DAW) and Vocal Studio built by Jamal Drenthe. It runs directly in modern web browsers with low-latency audio processing, vocal chains, beat production tools, and cloud/local project workflows.
+
+## Key Links
+- Browser DAW: https://studio.jamaldrenthe.com/
+- Product Site & Pricing: https://studio285.jamaldrenthe.com/
+- Vocal Studio Info: https://studio285.jamaldrenthe.com/vocal-studio.html
+- Production Info: https://studio285.jamaldrenthe.com/productie.html
