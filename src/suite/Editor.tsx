@@ -46,6 +46,7 @@ import './suite.css';
 const icons: Record<DeviceId, typeof Activity> = {
   'jd-key': Activity, 'jd-clean': SlidersHorizontal, 'jd-space': RadioTower,
   'jd-echo': Disc3, 'jd-grid': Hourglass, 'jd-guard': Shield,
+  'jd-multiband': SlidersHorizontal, 'jd-channel-strip': SlidersHorizontal,
   'jd-transient': Activity, 'jd-dynamic-eq': SlidersHorizontal,
   'jd-gate': Shield, 'jd-saturator': RadioTower,
   'jd-eq': SlidersHorizontal, 'jd-compressor': Activity,

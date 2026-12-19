@@ -1,18 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Processor } from '../src/suite/dsp';
-import { device, validDevice, presets, latency, automatable } from '../src/suite/spec';
+import { device, validDevice, presets, latency, tailTime, automatable } from '../src/suite/spec';
 import { TempoMap } from '../src/tempo/tempoMap';
 
 const rates = [44100, 48000, 96000];
 const map = new TempoMap(120);
-const ids = ['jd-transient', 'jd-dynamic-eq', 'jd-eq', 'jd-compressor', 'jd-gate', 'jd-saturator'] as const;
+const ids = ['jd-multiband', 'jd-channel-strip', 'jd-transient', 'jd-dynamic-eq', 'jd-eq', 'jd-compressor', 'jd-gate', 'jd-saturator'] as const;
 
 test('mixing inserts validate presets, automation and dry signals', () => {
   for (const id of ids) for (const name of Object.keys(presets[id])) {
     const d = device(id, name);
     assert.ok(validDevice(JSON.parse(JSON.stringify(d))));
-    assert.equal(latency(d, 48000), id === 'jd-saturator' ? 15 : 0);
+    assert.equal(latency(d, 48000), id === 'jd-multiband' ? 2 * (Math.round(0.319 * 48000 / d.params.splitLow) - 1) : id === 'jd-saturator' ? 15 : 0);
     d.range = [480, 960];
     const fx = new Processor(d, 48000, map);
     for (let i = 0; i <= latency(d, 48000); i++) fx.run(0.7, -0.3, i / 48000);
@@ -25,7 +25,7 @@ test('mixing inserts validate presets, automation and dry signals', () => {
     d.enabled = false;
     fx.run(0.7, -0.3, 0.3);
     assert.equal(fx.r, -0.3);
-    const invalid = { 'jd-transient': 'windowMs', 'jd-dynamic-eq': 'q', 'jd-eq': 'midQ', 'jd-compressor': 'ratio', 'jd-gate': 'hold', 'jd-saturator': 'drive' };
+    const invalid = { 'jd-multiband': 'splitLow', 'jd-channel-strip': 'ratio', 'jd-transient': 'windowMs', 'jd-dynamic-eq': 'q', 'jd-eq': 'midQ', 'jd-compressor': 'ratio', 'jd-gate': 'hold', 'jd-saturator': 'drive' };
     d.params[invalid[id]] = -1;
     assert.ok(!validDevice(d));
   }
@@ -248,5 +248,93 @@ test('dynamic EQ survives extreme Q, low sample rates and signed range automatio
       assert.ok(Number.isFinite(fx.l) && Math.abs(fx.l) < 8 && fx.r === 0);
     }
     assert.ok(Math.abs(fx.l) < 1e-7);
+  }
+});
+
+test('three bands reconstruct stereo exactly after latency compensation', () => {
+  for (const rate of rates) for (const splitLow of [100, 250, 800]) {
+    const d = device('jd-multiband');
+    Object.assign(d.params, { splitLow, lowRatio: 1, midRatio: 1, highRatio: 1 });
+    const fx = new Processor(d, rate, map), delay = latency(d, rate);
+    const signal = (i: number) => i < 0 || i >= 4096 ? 0 : Math.sin(i * 0.107) + Math.cos(i * 0.87);
+    for (let i = 0; i < 4096 + delay; i++) {
+      fx.run(signal(i), signal(i - 19), i / rate);
+      assert.ok(Math.abs(fx.l - signal(i - delay)) < 1e-12);
+      assert.ok(Math.abs(fx.r - signal(i - delay - 19)) < 1e-12);
+    }
+  }
+});
+
+test('each band reacts to its own tone and keeps stereo linked', () => {
+  for (const [k, hz] of [['low', 40], ['mid', 1000], ['high', 11000]] as const) {
+    for (const band of ['low','mid','high']) {
+      const d = device('jd-multiband');
+      Object.assign(d.params, { lowRatio: 1, midRatio: 1, highRatio: 1, attack: 1 });
+      d.params[band + 'Ratio'] = 6;
+      d.params[band + 'Threshold'] = -18;
+      const fx = new Processor(d, 48000, map);
+      let energy = 0;
+      for (let i = 0; i < 14400; i++) {
+        const x = Math.sin(2 * Math.PI * hz * i / 48000);
+        fx.run(x, -x * 0.25, i / 48000);
+        assert.ok(Math.abs(fx.l + 4 * fx.r) < 1e-12);
+        if (i >= 9600) energy += fx.l ** 2;
+      }
+      const rms = Math.sqrt(energy / 4800);
+      assert.ok(k === band ? rms < 0.3 : rms > 0.65, k + ' vs ' + band + ' ' + rms);
+    }
+  }
+});
+
+test('multiband selection follows the delayed signal and automates individual trim', () => {
+  const d = device('jd-multiband');
+  Object.assign(d.params, { lowRatio: 1, midRatio: 1, highRatio: 1 });
+  d.range = [192, 384];
+  d.automation = { lowGain: { shape: 'step', points: [[0, -6]] } };
+  assert.ok(validDevice(d));
+  assert.ok(!automatable(d.id, 'splitLow'));
+  const fx = new Processor(d, 48000, map);
+  for (let i = 0; i <= 10000; i++) {
+    fx.run(0.5, 0, i / 48000);
+    const j = i - latency(d, 48000);
+    const expected = j < 0 ? 0 : j >= 4800 && j < 9600 ? 0.5 * 10 ** (-6 / 20) : 0.5;
+    assert.ok(Math.abs(fx.l - expected) < 1e-8);
+  }
+});
+
+test('channel strip matches a single EQ into a single compressor with one outer mix', () => {
+  for (const rate of rates) {
+    const strip = device('jd-channel-strip', 'Vocal Focus'), p = strip.params;
+    Object.assign(p, { input: 3, mix: 65 });
+    const eq = device('jd-eq'), comp = device('jd-compressor');
+    for (const k of ['lowGain','midGain','highGain','midHz','midQ']) eq.params[k] = p[k];
+    for (const k of ['attack','release','ratio','threshold','knee']) comp.params[k] = p[k];
+    const a = new Processor(strip, rate, map), b = new Processor(eq, rate, map), c = new Processor(comp, rate, map);
+    for (let i = 0; i < 5000; i++) {
+      const x = Math.sin(i * 0.34), y = Math.cos(i * 0.09), t = i / rate;
+      a.run(x, y, t);
+      b.run(x * 10 ** (3 / 20), y * 10 ** (3 / 20), t);
+      c.run(b.l, b.r, t);
+      assert.ok(Math.abs(a.l - (0.35 * x + 0.65 * c.l * 10 ** (p.out / 20))) < 1e-10);
+      assert.ok(Math.abs(a.r - (0.35 * y + 0.65 * c.r * 10 ** (p.out / 20))) < 1e-10);
+    }
+  }
+});
+
+test('multiband tail covers the remaining impulse after trimming latency', () => {
+  for (const rate of rates) {
+    const d = device('jd-multiband');
+    Object.assign(d.params, { lowGain: 6, lowRatio: 1, midRatio: 1, highRatio: 1 });
+    const fx = new Processor(d, rate, map);
+    const delay = latency(d, rate), end = delay + Math.ceil(rate * tailTime([d], 120));
+    let last = 0;
+    for (let i = 0; i < end + 128; i++) {
+      fx.run(i === 0 ? 1 : 0, 0, i / rate);
+      if (Math.abs(fx.l) > 1e-10) last = i;
+    }
+    assert.ok(last > delay && last <= end);
+    d.enabled = false;
+    assert.equal(tailTime([d], 120), 0);
+    assert.equal(latency(d, rate), 0);
   }
 });

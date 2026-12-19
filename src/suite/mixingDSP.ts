@@ -1,3 +1,4 @@
+import { splitSize } from './spec';
 import { amplitude } from './basicDSP';
 
 // RBJ peaking section, transposed direct form II with independent stereo state.
@@ -249,5 +250,157 @@ export class DynamicEQ {
     const mix = inside ? p.mix / 100 : 0;
     this.l = l + mix * ((l + delta * left) * this.output - l);
     this.r = r + mix * ((r + delta * right) * this.output - r);
+  }
+}
+
+// Four moving averages per split. Refresh each running sum once per lap
+// from the incoming samples so rounding errors cannot build up indefinitely.
+class Box {
+  private buf: Float64Array;
+  private sum = 0;
+  private fresh = 0;
+  private pos = 0;
+  constructor(private size: number) { this.buf = new Float64Array(size); }
+  next(x: number) {
+    this.sum += x - this.buf[this.pos];
+    this.fresh += x;
+    this.buf[this.pos++] = x;
+    if (this.pos === this.size) {
+      this.sum = this.fresh;
+      this.fresh = this.pos = 0;
+    }
+    return this.sum / this.size;
+  }
+}
+
+class SplitChannel {
+  private lower: Box[];
+  private upper: Box[];
+  private original: Float64Array;
+  private align: Float64Array;
+  private pos = 0;
+  private index = 0;
+  dry = 0;
+  low = 0;
+  mid = 0;
+  high = 0;
+  constructor(a: number, b: number) {
+    this.lower = Array.from({ length: 4 }, () => new Box(a));
+    this.upper = Array.from({ length: 4 }, () => new Box(b));
+    this.original = new Float64Array(2 * (a - 1));
+    this.align = new Float64Array(2 * (a - b));
+  }
+  process(x: number) {
+    let lo = x, hi = x;
+    for (let i = 0; i < 4; i++) {
+      lo = this.lower[i].next(lo);
+      hi = this.upper[i].next(hi);
+    }
+    this.dry = this.original[this.pos];
+    this.original[this.pos++] = x;
+    if (this.pos === this.original.length) this.pos = 0;
+    if (this.align.length) {
+      const delayed = this.align[this.index];
+      this.align[this.index++] = hi;
+      if (this.index === this.align.length) this.index = 0;
+      hi = delayed;
+    }
+    this.low = lo;
+    this.mid = hi - lo;
+    this.high = this.dry - hi;
+  }
+}
+
+class BandDynamics {
+  private comp: StereoCompressor;
+  private params = { threshold: 0, ratio: 1, out: 0, attack: 0, release: 0, knee: 0, mix: 100 };
+  constructor(rate: number) { this.comp = new StereoCompressor(rate); }
+  configure(threshold: number, ratio: number, gain: number, p: Record<string, number>) {
+    const v = this.params;
+    v.threshold = threshold;
+    v.ratio = ratio;
+    v.out = gain;
+    v.attack = p.attack;
+    v.release = p.release;
+    this.comp.configure(v);
+  }
+  process(l: number, r: number) {
+    this.comp.process(l, r, this.params, true);
+    return this.comp;
+  }
+}
+
+export class Multiband {
+  private left: SplitChannel;
+  private right: SplitChannel;
+  private bass: BandDynamics;
+  private body: BandDynamics;
+  private top: BandDynamics;
+  private output = 1;
+  l = 0;
+  r = 0;
+  constructor(rate: number, p: Record<string, number>) {
+    const a = splitSize(rate, p.splitLow), b = splitSize(rate, p.splitHigh);
+    this.left = new SplitChannel(a, b);
+    this.right = new SplitChannel(a, b);
+    this.bass = new BandDynamics(rate);
+    this.body = new BandDynamics(rate);
+    this.top = new BandDynamics(rate);
+  }
+  configure(p: Record<string, number>) {
+    this.bass.configure(p.lowThreshold, p.lowRatio, p.lowGain, p);
+    this.body.configure(p.midThreshold, p.midRatio, p.midGain, p);
+    this.top.configure(p.highThreshold, p.highRatio, p.highGain, p);
+    this.output = amplitude(p.out);
+  }
+  process(l: number, r: number, p: Record<string, number>, inside: boolean) {
+    const a = this.left, b = this.right;
+    a.process(l);
+    b.process(r);
+    const low = this.bass.process(a.low, b.low);
+    const mid = this.body.process(a.mid, b.mid);
+    const high = this.top.process(a.high, b.high);
+    const mix = inside ? p.mix / 100 : 0;
+    this.l = a.dry + mix * ((low.l + mid.l + high.l) * this.output - a.dry);
+    this.r = b.dry + mix * ((low.r + mid.r + high.r) * this.output - b.dry);
+  }
+}
+
+export class ChannelStrip {
+  private eq: ParametricEQ;
+  private comp: StereoCompressor;
+  private stages = { lowHz: 150, lowQ: 1, highHz: 8000, highQ: 1, lowGain: 0, midGain: 0,
+    highGain: 0, midHz: 1600, midQ: 1, threshold: 0, ratio: 1, knee: 0, attack: 0, release: 0, mix: 100, out: 0 };
+  private input = 1;
+  private output = 1;
+  l = 0;
+  r = 0;
+  constructor(rate: number) {
+    this.eq = new ParametricEQ(rate);
+    this.comp = new StereoCompressor(rate);
+  }
+  configure(p: Record<string, number>) {
+    const v = this.stages;
+    v.lowGain = p.lowGain;
+    v.midGain = p.midGain;
+    v.highGain = p.highGain;
+    v.midHz = p.midHz;
+    v.midQ = p.midQ;
+    v.threshold = p.threshold;
+    v.ratio = p.ratio;
+    v.knee = p.knee;
+    v.attack = p.attack;
+    v.release = p.release;
+    this.eq.configure(v);
+    this.comp.configure(v);
+    this.input = amplitude(p.input);
+    this.output = amplitude(p.out);
+  }
+  process(l: number, r: number, p: Record<string, number>, inside: boolean) {
+    this.eq.process(l * this.input, r * this.input, this.stages, true);
+    this.comp.process(this.eq.l, this.eq.r, this.stages, true);
+    const mix = inside ? p.mix / 100 : 0;
+    this.l = l + mix * (this.comp.l * this.output - l);
+    this.r = r + mix * (this.comp.r * this.output - r);
   }
 }

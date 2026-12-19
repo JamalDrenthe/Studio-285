@@ -8,7 +8,7 @@ import { device } from '../src/suite/spec.ts';
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 
-test('built shared worklet renders ten stereo inserts in Chromium', { timeout: 45000 }, async () => {
+test('built shared worklet renders twelve stereo inserts in Chromium', { timeout: 45000 }, async () => {
   const assets = new URL('../dist/assets/', import.meta.url);
   let bundle;
   for (const file of await readdir(assets)) {
@@ -38,7 +38,10 @@ test('built shared worklet renders ten stereo inserts in Chromium', { timeout: 4
     const transient = device('jd-transient'), dynamic = device('jd-dynamic-eq');
     Object.assign(transient.params, { windowMs: 5, sustain: -6 });
     Object.assign(dynamic.params, { frequency: 1000, attack: 1, threshold: -40, rangeDb: -6 });
-    devices.push(eq, comp, gate, sat, transient, dynamic);
+    const multi = device('jd-multiband'), strip = device('jd-channel-strip');
+    Object.assign(multi.params, { lowThreshold: -20, lowRatio: 2, attack: 1 });
+    Object.assign(strip.params, { ratio: 1, input: -3, out: -3 });
+    devices.push(eq, comp, gate, sat, transient, dynamic, multi, strip);
     const samples = await page.evaluate(async ({ bundle, devices }) => {
       const result = [];
       for (const d of devices) {
@@ -79,6 +82,8 @@ test('built shared worklet renders ten stereo inserts in Chromium', { timeout: 4
     expected.push([0.025, -0.0125], [1, -Math.tanh(1) / Math.tanh(2)]);
     const cut = 10 ** (-6 / 20);
     expected.push([cut, -0.5 * cut], [0.25 * cut, -0.25 * cut]);
+    const bass = 10 ** (-10 / 20);
+    expected.push([bass, -0.5 * bass], [cut, -0.5 * cut]);
     samples.forEach((pair, i) => pair.forEach((v, ch) =>
       assert.ok(Math.abs(v - expected[i][ch]) < 1e-5, devices[i].id + ' channel ' + ch + ': ' + v)));
   } finally {

@@ -20,7 +20,7 @@ Inspect suite graph, edit, storage validation, preview and production integratio
 
 ## Follow up by ChatGPT
 
-The initial six device registry now has ten additional entries. The Vocal catalog uses keyed metadata. Linked Production playback receives jdRack and jdSuite through sharedArrangement.ts. Browser rendering and serialized rack restoration passed in run 206. Verify full mixer exports and direct Production editing separately. ChatGPT owns installation, build, tests and remaining audit work.
+The initial six device registry now has twelve additional entries. The Vocal catalog uses keyed metadata. Linked Production playback receives jdRack and jdSuite through sharedArrangement.ts. Browser rendering and serialized rack restoration passed in run 206. Verify full mixer exports and direct Production editing separately. ChatGPT owns installation, build, tests and remaining audit work.
 
 ## EQ and compressor reuse review
 
@@ -33,3 +33,7 @@ JD Gate shares the Denoise detector and range fades. Its initial gain equals the
 ## Transient and Dynamic EQ review
 
 No dedicated equivalents were found in the inspected vocal worklet, vocal EQ, DawAudioEngine or suite processor. Both additions use the shared processor and catalog. Dynamic EQ uses a fixed parallel bandpass with a level dependent gain. It keeps filter coefficients independent of detector modulation. No extra graph, dependency or reported latency.
+
+## Multiband and Channel Strip review
+
+The inspected suite processor, vocal worklet, vocal audio and DAW engine had no dedicated three band crossover. Multiband uses aligned complementary splits and three instances of the existing stereo compressor. Channel Strip composes the existing parametric EQ and compressor without inserting additional graph nodes. No changes to classic mixer defaults.

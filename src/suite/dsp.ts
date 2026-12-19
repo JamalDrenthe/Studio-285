@@ -1,4 +1,4 @@
-import { ParametricEQ, StereoCompressor, Saturator, Transient, DynamicEQ } from './mixingDSP';
+import { ParametricEQ, StereoCompressor, Saturator, Transient, DynamicEQ, Multiband, ChannelStrip } from './mixingDSP';
 import { BasicEffect } from './basicDSP';
 import { delayMs, valueAt, latency, type Device } from './spec';
 import { Spectral } from './spectral';
@@ -106,7 +106,7 @@ export class Processor {
   gridDelayMs = 0;
   gridVol = 1;
   cleanGateOpen = true;
-  private insert?: BasicEffect | ParametricEQ | StereoCompressor | Saturator | Transient | DynamicEQ;
+  private insert?: BasicEffect | ParametricEQ | StereoCompressor | Saturator | Transient | DynamicEQ | Multiband | ChannelStrip;
   private ring: Ring;
   private left: Peak;
   private right: Peak;
@@ -153,6 +153,8 @@ export class Processor {
     const p = d.params;
     if (d.id === 'jd-clipper' || d.id === 'jd-stereo' || d.id === 'jd-tremolo' || d.id === 'jd-autopan')
       this.insert = new BasicEffect(d.id, rate);
+    else if (d.id === 'jd-multiband') this.insert = new Multiband(rate, p);
+    else if (d.id === 'jd-channel-strip') this.insert = new ChannelStrip(rate);
     else if (d.id === 'jd-transient') this.insert = new Transient(rate);
     else if (d.id === 'jd-dynamic-eq') this.insert = new DynamicEQ(rate);
     else if (d.id === 'jd-saturator') this.insert = new Saturator();
@@ -293,7 +295,8 @@ export class Processor {
     this.r = r;
     this.gr = 1;
     if (!d.enabled || d.id === 'jd-key' || seconds < -1e-8) return;
-    const t = this.map.secondsToTicks(Math.max(0, seconds)) + 1e-8;
+    const controlTime = d.id === 'jd-multiband' ? seconds - this.wait / rate : seconds;
+    const t = this.map.secondsToTicks(Math.max(0, controlTime)) + 1e-8;
     if ((this.inc++ & 31) === 0) this.update(t);
     if (d.id === 'jd-grid' && d.automation?.pattern && !d.automation.pattern.off)
       p.pattern = valueAt(d.automation.pattern, t, p.pattern);

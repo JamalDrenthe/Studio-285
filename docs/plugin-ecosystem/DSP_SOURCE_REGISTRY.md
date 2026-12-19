@@ -1,8 +1,8 @@
 # DSP source registry
 
-Updated 20 December 2026. Ten of 62 proposed devices have implementation notes. The other 52 entries in dsp-registry.json remain candidates. References document related mathematics. No source code, assets or dependencies were imported from them. The review does not grant permission to redistribute their content or certify commercial rights for the entire project. Check licenses separately before importing any implementation.
+Updated 20 December 2026. Twelve of 62 proposed devices have implementation notes. The other 50 entries in dsp-registry.json remain candidates. References document related mathematics. No source code, assets or dependencies were imported from them. The review does not grant permission to redistribute their content or certify commercial rights for the entire project. Check licenses separately before importing any implementation.
 
-The local sources are src/suite/basicDSP.ts and src/suite/mixingDSP.ts. Shared processing uses Processor.run in src/suite/dsp.ts. See fields and presets in src/suite/spec.ts for allowed ranges. All ten use linear wet interpolation y=x+(wet-x)*mix/100. Modulation advances by 2*pi*rate/sampleRate radians per frame, wrapping at 2*pi. The oscillator continues outside a selected range. A disabled device passes the input through. Only the Saturator reports added delay, 15 samples. No extra effect tail is requested. Costs below describe operations, not benchmarks.
+The local sources are src/suite/basicDSP.ts and src/suite/mixingDSP.ts. Shared processing uses Processor.run in src/suite/dsp.ts. See fields and presets in src/suite/spec.ts for allowed ranges. All twelve use linear wet interpolation y=x+(wet-x)*mix/100. Modulation advances by 2*pi*rate/sampleRate radians per frame, wrapping at 2*pi. The oscillator continues outside a selected range. A disabled device passes the input through. Saturator reports 15 samples of delay. Multiband reports a variable delay and filter tail as described below. Costs below describe operations, not benchmarks.
 
 ## JD Clipper
 
@@ -75,6 +75,20 @@ Controls include punch, sustain, windowMs, release, out, mix. Two one pole follo
 Controls include frequency, q, threshold, ratio, rangeDb, attack, release, out, mix. One stereo biquad and linked envelope. Logarithm and gain conversion above threshold. One band per insert. No external sidechain. Center and Q are static during playback. Positive range may increase peaks.
 
 The [FabFilter dynamic EQ guide](https://www.fabfilter.com/help/pro-q/using/dynamic-eq) describes dynamic band controls. This implementation uses a fixed bandpass filter with variable parallel gain. The transient detector uses one normalized envelope difference. Neither implementation aims to reproduce a commercial processor exactly.
+
+## JD Multiband
+
+[Steven W. Smith, The Scientist and Engineer’s Guide to Digital Signal Processing](https://www.dspguide.com/CH15.PDF) provides design context. For each split f, N=max(2,round(0.319*Fs/f)). Apply four length N moving averages. Align the upper and lower filters to D=2*(Nlow-1) frames. Bands are low, upper minus low, and delayed input minus upper. Sum the individually compressed and trimmed bands. Mix with the delayed input.
+
+Controls include splitLow, splitHigh, lowThreshold, lowRatio, lowGain, midThreshold, midRatio, midGain, highThreshold, highRatio, highGain, attack, release, out, mix. 16 running averages and three stereo compressors per frame. Delay and storage depend on the lower split. Broad transitions and approximate split frequencies due to integer windows. Shared attack and release. Split points fixed during playback. Unequal processing may cause pre ringing. Default delay at 48 kHz is 120 frames. Tail allowance after delay compensation is 0.638/splitLow seconds.
+
+## JD Channel Strip
+
+[Robert Bristow-Johnson, Audio EQ Cookbook](https://www.w3.org/TR/audio-eq-cookbook/) provides design context. Wet=outputGain*compressor(EQ(inputGain*x)). Internal stages use unity trim and full mix. Interpolate once with the original input.
+
+Controls include input, lowGain, midHz, midQ, midGain, highGain, threshold, ratio, knee, attack, release, out, mix. One ParametricEQ and one StereoCompressor per insert, state allocated on construction. Fixed 150 Hz and 8 kHz peaking sections with Q=1. Mid center and Q adjustable. No lookahead or limiting. Existing mixer settings remain independent.
+
+For Multiband see also [spectral inversion](https://dspguide.com/ch14/5.htm). This design supersedes the preliminary Linkwitz Riley candidate to preserve the original waveform at neutral settings after delay compensation. Channel Strip reuses the JD Compressor described above.
 
 ## Reproduction
 

@@ -1,5 +1,5 @@
 {
-  "status": "Ten implemented devices with reference notes. Remaining 52 entries are preliminary.",
+  "status": "Twelve implemented devices with reference notes. Remaining 50 entries are preliminary.",
   "count": 62,
   "devices": [
     {
@@ -81,10 +81,34 @@
     {
       "group": "Mixing",
       "name": "Multiband",
-      "algorithm": "Linkwitz Riley crossover + compressor",
-      "validation": "crossover,ratio; recombination",
-      "status": "candidate; source/license unverified",
-      "runtime": "shared suite DSP or existing processor"
+      "algorithm": "Two aligned linear phase FIR splits with three linked stereo compressors",
+      "validation": "three rate signal reconstruction, individual band response, delayed selection, automation and impulse tail",
+      "status": "integrated on feature branch; hardware acceptance pending",
+      "runtime": "jd-suite-v1 via Processor and mixingDSP.ts",
+      "license": "Independent implementation using existing project processors. No external code imported or redistribution rights assumed.",
+      "source": "https://www.dspguide.com/CH15.PDF",
+      "author": "Steven W. Smith, The Scientist and Engineer’s Guide to Digital Signal Processing",
+      "complementReference": "https://dspguide.com/ch14/5.htm",
+      "formula": "For each split f, N=max(2,round(0.319*Fs/f)). Apply four length N moving averages. Align the upper and lower filters to D=2*(Nlow-1) frames. Bands are low, upper minus low, and delayed input minus upper. Sum the individually compressed and trimmed bands. Mix with the delayed input.",
+      "parameters": [
+        "splitLow",
+        "splitHigh",
+        "lowThreshold",
+        "lowRatio",
+        "lowGain",
+        "midThreshold",
+        "midRatio",
+        "midGain",
+        "highThreshold",
+        "highRatio",
+        "highGain",
+        "attack",
+        "release",
+        "out",
+        "mix"
+      ],
+      "cost": "16 running averages and three stereo compressors per frame. Delay and storage depend on the lower split.",
+      "limitations": "Broad transitions and approximate split frequencies due to integer windows. Shared attack and release. Split points fixed during playback. Unequal processing may cause pre ringing. Default delay at 48 kHz is 120 frames. Tail allowance after delay compensation is 0.638/splitLow seconds."
     },
     {
       "group": "Mixing",
@@ -192,10 +216,31 @@
     {
       "group": "Mixing",
       "name": "Channel Strip",
-      "algorithm": "existing EQ and dynamics composition",
-      "validation": "routing; no duplicate processing",
-      "status": "candidate; source/license unverified",
-      "runtime": "shared suite DSP or existing processor"
+      "algorithm": "Shared serial parametric EQ and stereo compression",
+      "validation": "compare to individual processors at three sample rates with input and output trim and partial mix",
+      "status": "integrated on feature branch; hardware acceptance pending",
+      "runtime": "jd-suite-v1 via Processor and mixingDSP.ts",
+      "license": "Independent implementation using existing project processors. No external code imported or redistribution rights assumed.",
+      "source": "https://www.w3.org/TR/audio-eq-cookbook/",
+      "author": "Robert Bristow-Johnson, Audio EQ Cookbook",
+      "formula": "Wet=outputGain*compressor(EQ(inputGain*x)). Internal stages use unity trim and full mix. Interpolate once with the original input.",
+      "parameters": [
+        "input",
+        "lowGain",
+        "midHz",
+        "midQ",
+        "midGain",
+        "highGain",
+        "threshold",
+        "ratio",
+        "knee",
+        "attack",
+        "release",
+        "out",
+        "mix"
+      ],
+      "cost": "One ParametricEQ and one StereoCompressor per insert, state allocated on construction.",
+      "limitations": "Fixed 150 Hz and 8 kHz peaking sections with Q=1. Mid center and Q adjustable. No lookahead or limiting. Existing mixer settings remain independent."
     },
     {
       "group": "Vocal",

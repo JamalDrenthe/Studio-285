@@ -2,7 +2,7 @@ import { encodeStereoWav } from '../audio/wavExport';
 import { Processor } from '../suite/dsp';
 import { TempoMap } from '../tempo/tempoMap';
 import type { Device } from '../suite/spec';
-import { blank, device, rackDelay } from '../suite/spec';
+import { blank, device, rackDelay, latency } from '../suite/spec';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { session, track } from '../vocal/model';
@@ -95,6 +95,7 @@ test('linked insert presets retain stereo PCM through the editor WAV encoder', a
     device('jd-tremolo', 'Deep Pulse'), device('jd-autopan', 'Full Sweep'),
     device('jd-eq', 'Vocal Clarity'), device('jd-compressor', 'Smooth Lead'),
     device('jd-transient', 'Soft Pick'), device('jd-dynamic-eq', 'Low Mid Control'),
+    device('jd-channel-strip', 'Vocal Focus'), device('jd-multiband', 'Bass Control'),
     device('jd-gate', 'Vocal Pause'), device('jd-saturator', 'Warm Touch'),
   ];
   inserts[1].automation = { width: { shape: 'linear', points: [[0, 100], [480, 145]] } };
@@ -115,8 +116,10 @@ test('linked insert presets retain stereo PCM through the editor WAV encoder', a
         let l = 0.28 * Math.sin(2 * Math.PI * 440 * t);
         let r = 0.19 * Math.cos(2 * Math.PI * 330 * t);
         if (i >= length) l = r = 0;
+        let offset = 0;
         for (const fx of processors) {
-          fx.run(l, r, t);
+          fx.run(l, r, t - offset / sampleRate);
+          offset += latency(fx.d, sampleRate);
           l = fx.l;
           r = fx.r;
         }
