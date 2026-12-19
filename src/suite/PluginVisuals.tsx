@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { Visual3DHost } from '../components/visual3d/Visual3DHost';
+import { DelayViewSelector, delayViews, useDelayVisualStyle } from '../components/visual3d/DelayViewSelector';
 import type {
   Delay3DProps,
   DelayTap3D,
@@ -202,6 +203,7 @@ export function EchoVisualizer({
   const q = d.params;
   const bypassed = !d.enabled;
   const modeName = fields['jd-echo'].mode[5]?.[q.mode] ?? 'Echo';
+  const [style,setStyle] = useDelayVisualStyle('vocal');
   const paramLeftMs = delayMs(q, bpm);
   const paramRightMs = q.link ? paramLeftMs : q.right;
   const leftMs = telemetry && telemetry.leftMs > 0 ? telemetry.leftMs : paramLeftMs;
@@ -247,6 +249,7 @@ export function EchoVisualizer({
   const sceneProps = useMemo<Delay3DProps>(
     () => ({
       kind: 'delay',
+      style,
       bypassed,
       hasSignal: hasRealSignal,
       mode: q.mode,
@@ -262,7 +265,7 @@ export function EchoVisualizer({
       wetPeakR: telemetry?.wetPeakR ?? 0,
       taps: taps3D,
     }),
-    [bypassed, hasRealSignal, q.mode, leftMs, rightMs, q.feedback, q.cross, q.spread, q.mod, q.mix, dryPeak, telemetry, taps3D],
+    [style, bypassed, hasRealSignal, q.mode, leftMs, rightMs, q.feedback, q.cross, q.spread, q.mod, q.mix, dryPeak, telemetry, taps3D],
   );
 
   const statusLabel = bypassed
@@ -336,9 +339,10 @@ export function EchoVisualizer({
         </div>
       </div>
 
+      <DelayViewSelector value={style} onChange={setStyle} />
       <Visual3DHost
         sceneProps={sceneProps}
-        ariaLabel={`JD Echo 3D corridor: ${modeName}, ${leftMs.toFixed(1)} ms, ${taps.length} taps`}
+        ariaLabel={`JD Echo 3D ${delayViews[style]}: ${modeName}, ${leftMs.toFixed(1)} ms, ${taps.length} taps`}
         height={176}
         signalBadge={{
           text: bypassed
