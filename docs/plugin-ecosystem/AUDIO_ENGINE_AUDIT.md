@@ -1,6 +1,6 @@
 # JD Audio Plugin Ecosystem: initial audit
 
-Status: source inspection only; no build or runtime validation.
+Historical baseline before the four new inserts. See [the work log](IMPLEMENTATION_PLAN_AND_STATUS.md) for current validation.
 
 ## Evidence
 - package.json: React 19, Vite 8, TypeScript 7 declared; existing @audio/tune family, @audio/dynamics-limiter, signalsmith-stretch, @soundtouchjs/audio-worklet, @sapphi-red/web-noise-suppressor, libsonare, Tone and Three. Verify lockfile and licenses before adding dependencies.
@@ -18,5 +18,6 @@ Parametric EQ, Compressor, Gate, AutoPan and Legacy Vocal Rack: inspect existing
 ## Acceptance gates
 Inspect suite graph, edit, storage validation, preview and production integration before changing DeviceId. Add migration and regression tests. Verify live and offline parity, bypass, automation, routing, sample rates, finite output, latency and UI. AI devices require model/license/runtime validation. No cloud spend, main merge or deployment authorized in this phase.
 
-## JDot handover
-Install locked dependencies; run npm run lint, npm test and npm run build; validate browser audio and export on a preview. Record actual results, not assumed success. This audit is partial; remaining source files and runtime behavior are not yet verified.
+## Follow up by ChatGPT
+
+The initial six device registry now has four additional entries. The Vocal catalog uses keyed metadata. Linked Production playback receives jdRack and jdSuite through sharedArrangement.ts. Browser rendering and serialized rack restoration passed in run 206. Verify full mixer exports and direct Production editing separately. ChatGPT owns installation, build, tests and remaining audit work.

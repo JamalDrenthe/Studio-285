@@ -1,3 +1,7 @@
+import { encodeStereoWav } from '../audio/wavExport';
+import { Processor } from '../suite/dsp';
+import { TempoMap } from '../tempo/tempoMap';
+import type { Device } from '../suite/spec';
 import { blank, device } from '../suite/spec';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -82,4 +86,49 @@ test('linked Production keeps four suite inserts in order with automation, bypas
   const restored = productionToVocal(snap, original);
   assert.deepEqual(restored.tracks[0].plugins, inserts);
   assert.deepEqual(restored.suite, p.suite);
+});
+
+test('linked insert presets retain stereo PCM through the editor WAV encoder', async () => {
+  const p = example();
+  const inserts = [
+    device('jd-clipper', 'Soft Drive'), device('jd-stereo', 'Wide'),
+    device('jd-tremolo', 'Deep Pulse'), device('jd-autopan', 'Full Sweep'),
+  ];
+  inserts[1].automation = { width: { shape: 'linear', points: [[0, 100], [480, 145]] } };
+  inserts[2].range = [50, 180];
+  p.tracks[0].plugins = inserts;
+  const snapshot = JSON.parse(JSON.stringify(vocalToProduction(p))) as ReturnType<typeof vocalToProduction>;
+  const linked = snapshot.mixerChannels.find(ch => ch.id === snapshot.playlistTracks[0].mixerInsert)?.jdRack;
+  assert.ok(linked);
+  for (const sampleRate of [44100, 48000, 96000]) {
+    const length = Math.floor(sampleRate / 8);
+    const render = async (rack: Device[]) => {
+      // Automation updates runtime parameters. Keep both project snapshots untouched.
+      const processors = structuredClone(rack).map(d => new Processor(d, sampleRate, new TempoMap(p.bpm)));
+      const channels = [new Float32Array(length), new Float32Array(length)];
+      for (let i = 0; i < length; i++) {
+        const t = i / sampleRate;
+        let l = 0.28 * Math.sin(2 * Math.PI * 440 * t);
+        let r = 0.19 * Math.cos(2 * Math.PI * 330 * t);
+        for (const fx of processors) {
+          fx.run(l, r, t);
+          l = fx.l;
+          r = fx.r;
+        }
+        assert.ok(Number.isFinite(l) && Number.isFinite(r));
+        channels[0][i] = l;
+        channels[1][i] = r;
+      }
+      const wav = encodeStereoWav({ length, sampleRate, getChannelData: ch => channels[ch] });
+      return new Uint8Array(await wav.arrayBuffer());
+    };
+    const source = await render(inserts);
+    const saved = await render(linked);
+    const dry = await render([]);
+    assert.equal(new DataView(saved.buffer).getUint32(24, true), sampleRate);
+    assert.equal(saved.length, 44 + length * 4);
+    assert.ok(saved.subarray(44).some(byte => byte !== 0));
+    assert.ok(saved.some((byte, i) => byte !== dry[i]));
+    assert.deepEqual(saved, source);
+  }
 });
