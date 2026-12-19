@@ -1,0 +1,502 @@
+{
+  "status": "preliminary; no external license verification",
+  "count": 62,
+  "devices": [
+    {
+      "group": "Mixing",
+      "name": "Parametric EQ",
+      "algorithm": "RBJ biquad cascade",
+      "validation": "frequency,Q,gain; impulse and response",
+      "status": "candidate; source/license unverified",
+      "runtime": "shared suite DSP or existing processor"
+    },
+    {
+      "group": "Mixing",
+      "name": "Dynamic EQ",
+      "algorithm": "RBJ biquad + envelope",
+      "validation": "threshold,ratio,attack,release; stability",
+      "status": "candidate; source/license unverified",
+      "runtime": "shared suite DSP or existing processor"
+    },
+    {
+      "group": "Mixing",
+      "name": "Compressor",
+      "algorithm": "log gain curve + envelope",
+      "validation": "threshold,ratio,knee,attack,release; step response",
+      "status": "candidate; source/license unverified",
+      "runtime": "shared suite DSP or existing processor"
+    },
+    {
+      "group": "Mixing",
+      "name": "Multiband",
+      "algorithm": "Linkwitz Riley crossover + compressor",
+      "validation": "crossover,ratio; recombination",
+      "status": "candidate; source/license unverified",
+      "runtime": "shared suite DSP or existing processor"
+    },
+    {
+      "group": "Mixing",
+      "name": "Gate",
+      "algorithm": "existing jd-clean gate",
+      "validation": "threshold,hold,hysteresis; silence",
+      "status": "candidate; source/license unverified",
+      "runtime": "shared suite DSP or existing processor"
+    },
+    {
+      "group": "Mixing",
+      "name": "Transient",
+      "algorithm": "fast minus slow envelope",
+      "validation": "attack,sustain; impulse",
+      "status": "candidate; source/license unverified",
+      "runtime": "shared suite DSP or existing processor"
+    },
+    {
+      "group": "Mixing",
+      "name": "Saturator",
+      "algorithm": "tanh waveshaper",
+      "validation": "drive,mix; aliasing",
+      "status": "candidate; source/license unverified",
+      "runtime": "shared suite DSP or existing processor"
+    },
+    {
+      "group": "Mixing",
+      "name": "Clipper",
+      "algorithm": "basicDSP.ts",
+      "validation": "drive,ceiling; symmetry",
+      "status": "candidate; source/license unverified",
+      "runtime": "shared suite DSP or existing processor"
+    },
+    {
+      "group": "Mixing",
+      "name": "Stereo",
+      "algorithm": "basicDSP.ts mid side",
+      "validation": "width,balance; mono reconstruction",
+      "status": "candidate; source/license unverified",
+      "runtime": "shared suite DSP or existing processor"
+    },
+    {
+      "group": "Mixing",
+      "name": "Channel Strip",
+      "algorithm": "existing EQ and dynamics composition",
+      "validation": "routing; no duplicate processing",
+      "status": "candidate; source/license unverified",
+      "runtime": "shared suite DSP or existing processor"
+    },
+    {
+      "group": "Vocal",
+      "name": "Vocal Rider",
+      "algorithm": "RMS envelope gain",
+      "validation": "target,range; level steps",
+      "status": "candidate; source/license unverified",
+      "runtime": "shared suite DSP or existing processor"
+    },
+    {
+      "group": "Vocal",
+      "name": "Doubler",
+      "algorithm": "modulated delay",
+      "validation": "delay,depth; correlation",
+      "status": "candidate; source/license unverified",
+      "runtime": "shared suite DSP or existing processor"
+    },
+    {
+      "group": "Vocal",
+      "name": "Formant",
+      "algorithm": "spectral envelope warping",
+      "validation": "shift; vowel preservation",
+      "status": "candidate; source/license unverified",
+      "runtime": "shared suite DSP or existing processor"
+    },
+    {
+      "group": "Vocal",
+      "name": "Vocal Transformer",
+      "algorithm": "pitch plus formant",
+      "validation": "pitch,formant; intelligibility",
+      "status": "candidate; source/license unverified",
+      "runtime": "shared suite DSP or existing processor"
+    },
+    {
+      "group": "Vocal",
+      "name": "Breath Control",
+      "algorithm": "spectral classifier + gain",
+      "validation": "sensitivity; false positives",
+      "status": "candidate; source/license unverified",
+      "runtime": "shared suite DSP or existing processor"
+    },
+    {
+      "group": "Vocal",
+      "name": "DeClick",
+      "algorithm": "impulse detection interpolation",
+      "validation": "threshold; transient preservation",
+      "status": "candidate; source/license unverified",
+      "runtime": "shared suite DSP or existing processor"
+    },
+    {
+      "group": "Vocal",
+      "name": "DePlosive",
+      "algorithm": "low band transient attenuation",
+      "validation": "frequency,threshold; speech",
+      "status": "candidate; source/license unverified",
+      "runtime": "shared suite DSP or existing processor"
+    },
+    {
+      "group": "Vocal",
+      "name": "Vocoder",
+      "algorithm": "filter bank envelope transfer",
+      "validation": "bands,carrier; intelligibility",
+      "status": "candidate; source/license unverified",
+      "runtime": "shared suite DSP or existing processor"
+    },
+    {
+      "group": "Vocal",
+      "name": "Vocal Align",
+      "algorithm": "cross correlation or DTW",
+      "validation": "reference,range; alignment error",
+      "status": "candidate; source/license unverified",
+      "runtime": "shared suite DSP or existing processor"
+    },
+    {
+      "group": "Vocal",
+      "name": "Vocal Exciter",
+      "algorithm": "band limited saturation",
+      "validation": "frequency,drive; aliasing",
+      "status": "candidate; source/license unverified",
+      "runtime": "shared suite DSP or existing processor"
+    },
+    {
+      "group": "Creative",
+      "name": "Chorus",
+      "algorithm": "fractional modulated delay",
+      "validation": "rate,depth; delay bounds",
+      "status": "candidate; source/license unverified",
+      "runtime": "shared suite DSP or existing processor"
+    },
+    {
+      "group": "Creative",
+      "name": "Flanger",
+      "algorithm": "short delay feedback",
+      "validation": "rate,depth,feedback; stability",
+      "status": "candidate; source/license unverified",
+      "runtime": "shared suite DSP or existing processor"
+    },
+    {
+      "group": "Creative",
+      "name": "Phaser",
+      "algorithm": "allpass cascade",
+      "validation": "rate,stages; response",
+      "status": "candidate; source/license unverified",
+      "runtime": "shared suite DSP or existing processor"
+    },
+    {
+      "group": "Creative",
+      "name": "Tremolo",
+      "algorithm": "basicDSP.ts",
+      "validation": "rate,depth; unity",
+      "status": "candidate; source/license unverified",
+      "runtime": "shared suite DSP or existing processor"
+    },
+    {
+      "group": "Creative",
+      "name": "Vibrato",
+      "algorithm": "fractional delay",
+      "validation": "rate,depth; pitch modulation",
+      "status": "candidate; source/license unverified",
+      "runtime": "shared suite DSP or existing processor"
+    },
+    {
+      "group": "Creative",
+      "name": "Distortion",
+      "algorithm": "waveshaping",
+      "validation": "drive,tone; aliasing",
+      "status": "candidate; source/license unverified",
+      "runtime": "shared suite DSP or existing processor"
+    },
+    {
+      "group": "Creative",
+      "name": "Bitcrusher",
+      "algorithm": "quantization + sample hold",
+      "validation": "bits,rate; quantization",
+      "status": "candidate; source/license unverified",
+      "runtime": "shared suite DSP or existing processor"
+    },
+    {
+      "group": "Creative",
+      "name": "Filter",
+      "algorithm": "RBJ biquad",
+      "validation": "type,frequency,Q; response",
+      "status": "candidate; source/license unverified",
+      "runtime": "shared suite DSP or existing processor"
+    },
+    {
+      "group": "Creative",
+      "name": "Ring Mod",
+      "algorithm": "carrier multiplication",
+      "validation": "frequency,mix; sidebands",
+      "status": "candidate; source/license unverified",
+      "runtime": "shared suite DSP or existing processor"
+    },
+    {
+      "group": "Creative",
+      "name": "Frequency Shifter",
+      "algorithm": "Hilbert quadrature modulation",
+      "validation": "shift; image rejection",
+      "status": "candidate; source/license unverified",
+      "runtime": "shared suite DSP or existing processor"
+    },
+    {
+      "group": "Creative",
+      "name": "Granular",
+      "algorithm": "windowed overlap add",
+      "validation": "grain size,density; continuity",
+      "status": "candidate; source/license unverified",
+      "runtime": "shared suite DSP or existing processor"
+    },
+    {
+      "group": "Creative",
+      "name": "Shimmer",
+      "algorithm": "pitch shift in reverb feedback",
+      "validation": "shift,feedback; stability",
+      "status": "candidate; source/license unverified",
+      "runtime": "shared suite DSP or existing processor"
+    },
+    {
+      "group": "Creative",
+      "name": "Resonator",
+      "algorithm": "damped resonant filter bank",
+      "validation": "frequency,decay; impulse",
+      "status": "candidate; source/license unverified",
+      "runtime": "shared suite DSP or existing processor"
+    },
+    {
+      "group": "Creative",
+      "name": "LoFi",
+      "algorithm": "filter + quantization + noise",
+      "validation": "bits,cutoff; bounds",
+      "status": "candidate; source/license unverified",
+      "runtime": "shared suite DSP or existing processor"
+    },
+    {
+      "group": "Creative",
+      "name": "AutoPan",
+      "algorithm": "basicDSP.ts",
+      "validation": "rate,depth; stereo headroom",
+      "status": "candidate; source/license unverified",
+      "runtime": "shared suite DSP or existing processor"
+    },
+    {
+      "group": "Mastering",
+      "name": "Master EQ",
+      "algorithm": "RBJ cascade",
+      "validation": "frequency,Q,gain; response",
+      "status": "candidate; source/license unverified",
+      "runtime": "shared suite DSP or existing processor"
+    },
+    {
+      "group": "Mastering",
+      "name": "Linear Phase EQ",
+      "algorithm": "symmetric FIR",
+      "validation": "frequency,gain; latency",
+      "status": "candidate; source/license unverified",
+      "runtime": "shared suite DSP or existing processor"
+    },
+    {
+      "group": "Mastering",
+      "name": "Master Compressor",
+      "algorithm": "linked envelope",
+      "validation": "threshold,ratio; stereo link",
+      "status": "candidate; source/license unverified",
+      "runtime": "shared suite DSP or existing processor"
+    },
+    {
+      "group": "Mastering",
+      "name": "Maximizer",
+      "algorithm": "existing PeakGuard",
+      "validation": "ceiling,release; true peak",
+      "status": "candidate; source/license unverified",
+      "runtime": "shared suite DSP or existing processor"
+    },
+    {
+      "group": "Mastering",
+      "name": "Multiband Stereo",
+      "algorithm": "crossover + mid side",
+      "validation": "width,crossover; recombination",
+      "status": "candidate; source/license unverified",
+      "runtime": "shared suite DSP or existing processor"
+    },
+    {
+      "group": "Mastering",
+      "name": "Harmonic Exciter",
+      "algorithm": "band limited waveshaping",
+      "validation": "drive,frequency; aliasing",
+      "status": "candidate; source/license unverified",
+      "runtime": "shared suite DSP or existing processor"
+    },
+    {
+      "group": "Mastering",
+      "name": "Dither",
+      "algorithm": "TPDF noise",
+      "validation": "bit depth; distribution",
+      "status": "candidate; source/license unverified",
+      "runtime": "shared suite DSP or existing processor"
+    },
+    {
+      "group": "Mastering",
+      "name": "Master AI",
+      "algorithm": "model or rules not selected",
+      "validation": "target; blind comparison",
+      "status": "candidate; source/license unverified",
+      "runtime": "shared suite DSP or existing processor"
+    },
+    {
+      "group": "Analysis",
+      "name": "Spectrum",
+      "algorithm": "FFT",
+      "validation": "window,size; tone bins",
+      "status": "candidate; source/license unverified",
+      "runtime": "worker or telemetry"
+    },
+    {
+      "group": "Analysis",
+      "name": "Loudness",
+      "algorithm": "ITU BS.1770 candidate",
+      "validation": "integration; reference vectors",
+      "status": "candidate; source/license unverified",
+      "runtime": "worker or telemetry"
+    },
+    {
+      "group": "Analysis",
+      "name": "Oscilloscope",
+      "algorithm": "sample capture",
+      "validation": "timebase; trigger",
+      "status": "candidate; source/license unverified",
+      "runtime": "worker or telemetry"
+    },
+    {
+      "group": "Analysis",
+      "name": "Vectorscope",
+      "algorithm": "stereo XY",
+      "validation": "scale; channel mapping",
+      "status": "candidate; source/license unverified",
+      "runtime": "worker or telemetry"
+    },
+    {
+      "group": "Analysis",
+      "name": "Phase Meter",
+      "algorithm": "normalized cross correlation",
+      "validation": "window; correlated signals",
+      "status": "candidate; source/license unverified",
+      "runtime": "worker or telemetry"
+    },
+    {
+      "group": "Analysis",
+      "name": "Reference",
+      "algorithm": "level matched comparison",
+      "validation": "gain; alignment",
+      "status": "candidate; source/license unverified",
+      "runtime": "worker or telemetry"
+    },
+    {
+      "group": "Analysis",
+      "name": "Tuner",
+      "algorithm": "existing pitch analysis",
+      "validation": "reference Hz; cents error",
+      "status": "candidate; source/license unverified",
+      "runtime": "worker or telemetry"
+    },
+    {
+      "group": "Analysis",
+      "name": "Spectrogram",
+      "algorithm": "STFT",
+      "validation": "window,hop; time frequency",
+      "status": "candidate; source/license unverified",
+      "runtime": "worker or telemetry"
+    },
+    {
+      "group": "AI",
+      "name": "AI Mix",
+      "algorithm": "model not selected",
+      "validation": "stems; blind comparison",
+      "status": "candidate; source/license unverified",
+      "runtime": "worker/model evaluation"
+    },
+    {
+      "group": "AI",
+      "name": "Stem Separator",
+      "algorithm": "model not selected",
+      "validation": "stems; leakage",
+      "status": "candidate; source/license unverified",
+      "runtime": "worker/model evaluation"
+    },
+    {
+      "group": "AI",
+      "name": "Audio Restore",
+      "algorithm": "model not selected",
+      "validation": "strength; artifacts",
+      "status": "candidate; source/license unverified",
+      "runtime": "worker/model evaluation"
+    },
+    {
+      "group": "AI",
+      "name": "DeReverb",
+      "algorithm": "model not selected",
+      "validation": "strength; speech quality",
+      "status": "candidate; source/license unverified",
+      "runtime": "worker/model evaluation"
+    },
+    {
+      "group": "AI",
+      "name": "DeClip",
+      "algorithm": "model or constrained reconstruction",
+      "validation": "threshold; reconstruction",
+      "status": "candidate; source/license unverified",
+      "runtime": "worker/model evaluation"
+    },
+    {
+      "group": "AI",
+      "name": "AI EQ",
+      "algorithm": "model or spectral target",
+      "validation": "target; response",
+      "status": "candidate; source/license unverified",
+      "runtime": "worker/model evaluation"
+    },
+    {
+      "group": "AI",
+      "name": "Voice Isolate",
+      "algorithm": "model not selected",
+      "validation": "strength; leakage",
+      "status": "candidate; source/license unverified",
+      "runtime": "worker/model evaluation"
+    },
+    {
+      "group": "AI",
+      "name": "Smart Dynamics",
+      "algorithm": "adaptive envelope or model",
+      "validation": "target; stability",
+      "status": "candidate; source/license unverified",
+      "runtime": "worker/model evaluation"
+    },
+    {
+      "group": "AI",
+      "name": "Mix Assistant",
+      "algorithm": "rules or model",
+      "validation": "recommendations; reproducibility",
+      "status": "candidate; source/license unverified",
+      "runtime": "worker/model evaluation"
+    },
+    {
+      "group": "AI",
+      "name": "Sample Match",
+      "algorithm": "embedding or spectral features",
+      "validation": "query; retrieval precision",
+      "status": "candidate; source/license unverified",
+      "runtime": "worker/model evaluation"
+    },
+    {
+      "group": "Legacy",
+      "name": "Legacy Vocal Rack",
+      "algorithm": "existing vocal/model.ts stages",
+      "validation": "presets; parity; approximation labeling",
+      "status": "candidate; source/license unverified",
+      "runtime": "shared suite DSP or existing processor"
+    }
+  ]
+}
