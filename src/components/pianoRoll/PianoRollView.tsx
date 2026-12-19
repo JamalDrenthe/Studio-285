@@ -23,6 +23,9 @@ import { acceptsPaneKey, editSelectedNotes, paneCode, pianoCommand } from '../..
 import { buildMidiRows, matchMidiOverlays, readMidiOverlays } from '../../utils/midiRows';
 import { PrivateSamplePacks } from '../shared/PrivateSamplePacks';
 import { RotaryKnob } from '../shared/RotaryKnob';
+import { createInstrumentInstance, defaultGroovePatterns, INSTRUMENT_CATALOG } from '../../instruments/catalog';
+import { InstrumentWindow, type RecordedInstrumentNote } from '../../instruments/InstrumentWindow';
+import type { JDInstrumentInstance } from '../../instruments/types';
 
 const COLOR_PALETTE = [
   '#18d8f0', '#22d3ee', '#52ff5a', '#f5b027',
@@ -98,6 +101,99 @@ export const PianoRollView: React.FC = () => {
       return {...c,midi:{...c.midi,sampleId:sampleId??c.midi.sampleId,sampleName:sampleName??c.midi.sampleName,root:root??c.midi.root}};
     })}));
   }
+  const [instOpen, setInstOpen] = useState(false);
+  const bpm = useDawStore((s) => s.bpm);
+  const playlistTracks = useDawStore((s) => s.playlistTracks);
+  const stepRows = useDawStore((s) => s.stepRows);
+
+  function openClipInstrument() {
+    if (!activeMidi) return;
+    if (!activeMidi.midi?.jdInstrument) {
+      const def = createInstrumentInstance('jd-electrik-piano');
+      useDawStore.setState((s) => ({
+        playlistClips: s.playlistClips.map((c) =>
+          c.id === activeMidi.id && c.midi ? { ...c, midi: { ...c.midi, jdInstrument: def } } : c,
+        ),
+      }));
+    }
+    setInstOpen(true);
+  }
+
+  function updateActiveInstrument(nextInst: JDInstrumentInstance) {
+    if (!activeMidi) return;
+    useDawStore.setState((s) => ({
+      playlistClips: s.playlistClips.map((c) =>
+        c.id === activeMidi.id && c.midi ? { ...c, name: nextInst.name, midi: { ...c.midi, jdInstrument: nextInst } } : c,
+      ),
+    }));
+  }
+
+  function recordInstrumentNotes(captured: RecordedInstrumentNote[], inst: JDInstrumentInstance) {
+    if (!activeMidi) return;
+    const s = useDawStore.getState();
+    const stepsPerSec = s.bpm / 15;
+    const newNotes = captured.map((n) => ({
+      id: crypto.randomUUID(),
+      pitch: n.pitch,
+      startStep: Number(Math.max(0, n.startSec * stepsPerSec).toFixed(3)),
+      durationSteps: Number(Math.max(0.25, n.durationSec * stepsPerSec).toFixed(3)),
+      velocity: n.velocity,
+      pan: 0,
+      release: 0.5,
+      pitchFine: 0,
+      cutoff: 0.5,
+      resonance: 0,
+      color: INSTRUMENT_CATALOG[inst.id].color,
+      midiClipId: activeMidi.id,
+      midiChannel: 0,
+    }));
+    const maxEndStep = newNotes.reduce((m, n) => Math.max(m, n.startStep + n.durationSteps), activeMidi.lengthBars * 16);
+    const nextLengthBars = Math.min(64, Math.max(activeMidi.lengthBars, Math.ceil(maxEndStep / 16)));
+    useDawStore.setState({
+      playlistClips: s.playlistClips.map((c) => (c.id === activeMidi.id ? { ...c, lengthBars: nextLengthBars } : c)),
+      pianoRollNotes: [...s.pianoRollNotes, ...newNotes],
+    });
+    setStatus(`${newNotes.length} MIDI-noten opgenomen in ${activeMidi.name}.`);
+  }
+
+  function commitGrooveToActiveClip(inst: JDInstrumentInstance) {
+    if (!activeMidi) return;
+    const slots = inst.groovePatterns ?? defaultGroovePatterns();
+    const slot = slots[Math.max(0, Math.min(slots.length - 1, inst.grooveSlot ?? 0))] ?? slots[0];
+    const out: typeof allNotes = [];
+    const color = INSTRUMENT_CATALOG[inst.id].color;
+    for (let bar = 0; bar < 2; bar++) {
+      for (let step = 0; step < 16; step++) {
+        for (const part of ['lead', 'chord', 'bass', 'perc'] as const) {
+          const val = slot.steps[part]?.[step] ?? 0;
+          if (val <= 0) continue;
+          const pitch = part === 'perc' ? (val === 1 ? 36 : val === 2 ? 42 : 38) : Math.max(0, Math.min(127, val));
+          for (const interval of part === 'chord' ? [0, 3, 7] : [0]) out.push({
+            id: crypto.randomUUID(),
+            pitch: Math.min(127, pitch + interval),
+            startStep: bar * 16 + step,
+            durationSteps: part === 'chord' ? 2 : part === 'perc' ? 0.5 : 1,
+            velocity: 0.85,
+            pan: 0,
+            release: 0.5,
+            pitchFine: 0,
+            cutoff: 0.5,
+            resonance: 0,
+            color,
+            midiClipId: activeMidi.id,
+            midiChannel: part === 'perc' ? 9 : 0,
+          });
+        }
+      }
+    }
+    if (!out.length) return;
+    useDawStore.setState((s) => ({
+      pianoRollNotes: [...s.pianoRollNotes, ...out],
+      playlistClips: s.playlistClips.map((c)=>c.id===activeMidi.id?{...c,lengthBars:Math.max(c.lengthBars,2)}:c),
+    }));
+    setStatus(`ChipGroove Pattern ${slot.name} (${out.length} noten) toegevoegd aan Piano Roll.`);
+  }
+
   const isLowLight = useDawStore(s => s.playlistClips.some(clip => clip.pianoRoll));
   const tool = useDawStore((s) => s.pianoRollTool);
   const activeColor = useDawStore((s) => s.pianoRollColor);
@@ -243,6 +339,13 @@ export const PianoRollView: React.FC = () => {
               {midiClips.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
             </select>}
             {activeMidi&&<>
+              <button
+                type="button"
+                onClick={openClipInstrument}
+                className="rounded border border-cyan-400/35 bg-cyan-500/15 hover:bg-cyan-500/25 px-2 py-1 text-[10px] font-semibold text-cyan-200 cursor-pointer"
+              >
+                {activeMidi.midi?.jdInstrument ? `JD: ${activeMidi.midi.jdInstrument.name}` : '+ JD Instrument'}
+              </button>
               {!!percussion.length&&<select aria-label="Instrument note" className="bg-[#0c111b] text-slate-200" value={drumPitch} onChange={e=>setDrumPitch(e.target.value)}>
                 <option value="">Pitched notes</option>
                 {percussion.map(p=><option key={p} value={p}>Drum {p} {activeMidi.midi?.drums?.[p]?.name??''}</option>)}
@@ -732,6 +835,36 @@ export const PianoRollView: React.FC = () => {
           </aside>
         </div>
       </div>
+      {instOpen && activeMidi?.midi?.jdInstrument && (() => {
+        const track = playlistTracks.find((t) => t.id === activeMidi.trackId);
+        const mixerInsert = track?.mixerInsert ?? 9;
+        const availableSamples = stepRows
+          .filter((r) => !!r.audioAssetId)
+          .map((r) => ({ id: r.audioAssetId!, name: r.name }));
+        return (
+          <InstrumentWindow
+            initial={activeMidi.midi.jdInstrument}
+            bpm={bpm}
+            titleContext={`Piano Roll · ${activeMidi.name} · Insert ${mixerInsert}`}
+            getAudioHost={() => dawAudioEngine.getInstrumentHost(
+              mixerInsert,
+              activeMidi.midi!.jdInstrument!.pads?.flatMap((pad) => pad.sampleAssetId ? [pad.sampleAssetId] : []) ?? [],
+              activeMidi.midi!.jdInstrument!.id === 'jd-pad-sampler' ? availableSamples.map((sample) => sample.id) : [],
+            )}
+            sampleResolver={(assetId) => dawAudioEngine.getSampleBuffer(assetId)}
+            availableSamples={availableSamples}
+            onImportSampleFile={async (file) => {
+              const id = await dawAudioEngine.importRackSample(file);
+              await dawAudioEngine.prepareRackSample(id);
+              return { id, name: file.name.replace(/\.[^.]+$/, '') };
+            }}
+            onChange={updateActiveInstrument}
+            onRecordNotes={recordInstrumentNotes}
+            onCommitGrooveToMidi={commitGrooveToActiveClip}
+            onClose={() => setInstOpen(false)}
+          />
+        );
+      })()}
     </div>
   );
 };

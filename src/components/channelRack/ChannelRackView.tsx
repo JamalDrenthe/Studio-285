@@ -19,6 +19,10 @@ import { dawAudioEngine } from '../../audio/DawAudioEngine';
 import { useDawStore } from '../../store/useDawStore';
 import { acceptsPaneKey,paneCode } from '../../utils/paneShortcuts';
 import { copyStepRows } from '../../utils/stepPatterns';
+import { createInstrumentInstance, defaultGroovePatterns, INSTRUMENT_CATALOG } from '../../instruments/catalog';
+import { InstrumentWindow, type RecordedInstrumentNote } from '../../instruments/InstrumentWindow';
+import { StudioToolsModal } from '../../instruments/StudioToolsModal';
+import { JD_INSTRUMENT_IDS, type JDInstrumentId, type JDInstrumentInstance } from '../../instruments/types';
 import { RotaryKnob } from '../shared/RotaryKnob';
 
 export const ChannelRackView: React.FC = () => {
@@ -63,8 +67,138 @@ export const ChannelRackView: React.FC = () => {
 
   const [activePads, setActivePads] = useState<string[]>([]);
   const [openPads, setOpenPads] = useState<string[]>([]);
-  useEffect(() => { setOpenPads([]); }, [activeProjectId]);
+  const [activeInstClipId, setActiveInstClipId] = useState<string | null>(null);
+  const [toolsTab, setToolsTab] = useState<'tuner' | 'fifths' | null>(null);
+  const bpm = useDawStore((s) => s.bpm);
+  useEffect(() => { setOpenPads([]); setActiveInstClipId(null); }, [activeProjectId]);
   const [meterLevels, setMeterLevels] = useState<number[]>(() => Array(21).fill(0));
+
+  const instantiateJDInstrument = (instId: JDInstrumentId) => {
+    const s = useDawStore.getState();
+    const inst = createInstrumentInstance(instId);
+    const baseName = inst.name;
+    for (let suffix = 2; s.playlistClips.some((c) => c.midi && c.name === inst.name); suffix++) inst.name = `${baseName} ${suffix}`;
+    const occupied = new Set([
+      ...s.stepRows.map((r) => r.mixerInsert),
+      ...s.playlistTracks.map((t) => t.mixerInsert),
+    ]);
+    const freeInsert = s.mixerChannels.find((ch) => ch.id > 0 && !occupied.has(ch.id))?.id ?? 9;
+    const nextTrackId = Math.max(0, ...s.playlistTracks.map((t) => t.id)) + 1;
+    const clipId = crypto.randomUUID();
+    const color = INSTRUMENT_CATALOG[instId].color;
+    const newTrack = {
+      id: nextTrackId,
+      numberLabel: nextTrackId,
+      name: inst.name,
+      color,
+      category: 'synth' as const,
+      mixerInsert: freeInsert,
+      muted: false,
+      solo: false,
+      icon: 'music',
+    };
+    const newClip = {
+      id: clipId,
+      trackId: nextTrackId,
+      name: inst.name,
+      startBar: 1,
+      lengthBars: 4,
+      color,
+      type: 'pattern' as const,
+      midi: { jdInstrument: inst },
+    };
+    useDawStore.setState({
+      playlistTracks: [...s.playlistTracks, newTrack],
+      playlistClips: [...s.playlistClips, newClip],
+      selectedMidiClipId: clipId,
+    });
+    setActiveInstClipId(clipId);
+    setPatternMessage(`${inst.name} geïnstantieerd op Insert ${freeInsert}.`);
+  };
+
+  const updateClipInstrument = (clipId: string, nextInst: JDInstrumentInstance) => {
+    useDawStore.setState((s) => ({
+      playlistClips: s.playlistClips.map((c) =>
+        c.id === clipId && c.midi ? { ...c, name: nextInst.name, midi: { ...c.midi, jdInstrument: nextInst } } : c,
+      ),
+    }));
+  };
+
+  const recordNotesToProductionClip = (clipId: string, captured: RecordedInstrumentNote[], inst: JDInstrumentInstance) => {
+    const s = useDawStore.getState();
+    const clip = s.playlistClips.find((c) => c.id === clipId);
+    if (!clip) return;
+    const stepsPerSec = s.bpm / 15;
+    const newNotes = captured.map((n) => ({
+      id: crypto.randomUUID(),
+      pitch: n.pitch,
+      startStep: Number(Math.max(0, n.startSec * stepsPerSec).toFixed(3)),
+      durationSteps: Number(Math.max(0.25, n.durationSec * stepsPerSec).toFixed(3)),
+      velocity: n.velocity,
+      pan: 0,
+      release: 0.5,
+      pitchFine: 0,
+      cutoff: 0.5,
+      resonance: 0,
+      color: INSTRUMENT_CATALOG[inst.id].color,
+      midiClipId: clipId,
+      midiChannel: 0,
+    }));
+    const maxStep = Math.max(clip.lengthBars * 16, ...newNotes.map((n) => n.startStep + n.durationSteps));
+    const neededBars = Math.min(90, Math.max(clip.lengthBars, Math.ceil(maxStep / 16)));
+    useDawStore.setState({
+      pianoRollNotes: [...s.pianoRollNotes, ...newNotes],
+      playlistClips: s.playlistClips.map((c) => (c.id === clipId ? { ...c, lengthBars: neededBars } : c)),
+      selectedMidiClipId: clipId,
+    });
+  };
+
+  const commitGrooveToProductionClip = (clipId: string, inst: JDInstrumentInstance) => {
+    const s = useDawStore.getState();
+    const slots = inst.groovePatterns?.length ? inst.groovePatterns : defaultGroovePatterns();
+    const slot = slots[inst.grooveSlot ?? 0] ?? slots[0];
+    const color = INSTRUMENT_CATALOG[inst.id].color;
+    const generated: typeof s.pianoRollNotes = [];
+    for (let bar = 0; bar < 2; bar++) {
+      for (let step = 0; step < 16; step++) {
+        const startStep = bar * 16 + step;
+        const add = (pitch: number, dur: number, vel: number, ch = 0) =>
+          generated.push({
+            id: crypto.randomUUID(),
+            pitch,
+            startStep,
+            durationSteps: dur,
+            velocity: vel,
+            pan: 0,
+            release: 0.5,
+            pitchFine: 0,
+            cutoff: 0.5,
+            resonance: 0,
+            color,
+            midiClipId: clipId,
+            midiChannel: ch,
+          });
+        if (slot.steps.lead[step] > 0) add(slot.steps.lead[step], 0.9, 0.78);
+        if (slot.steps.chord[step] > 0) {
+          for (const iv of [0, 3, 7]) add(slot.steps.chord[step] + iv, 2.5, 0.5);
+        }
+        if (slot.steps.bass[step] > 0) add(slot.steps.bass[step], 0.9, 0.85);
+        const perc = slot.steps.perc[step];
+        if (perc > 0) add(perc === 1 ? 36 : perc === 2 ? 42 : 38, .5, perc === 2 ? .45 : .68, 9);
+      }
+    }
+    useDawStore.setState({
+      pianoRollNotes: [...s.pianoRollNotes, ...generated],
+      playlistClips: s.playlistClips.map((c) => c.id === clipId ? { ...c, lengthBars: Math.max(c.lengthBars, 2) } : c),
+      selectedMidiClipId: clipId,
+    });
+  };
+
+  const activeInstClip = playlistClips.find((c) => c.id === activeInstClipId);
+  const activeInstTrack = activeInstClip ? playlistTracks.find((t) => t.id === activeInstClip.trackId) : undefined;
+  const availableSamples = stepRows
+    .filter((r) => r.audioAssetId)
+    .map((r) => ({ id: r.audioAssetId!, name: r.name }));
 
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -147,19 +281,49 @@ export const ChannelRackView: React.FC = () => {
         <div className="h-7 px-3 bg-[#151d2e] border-b border-white/10 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2 text-[11px] font-semibold text-slate-200">
             <Activity className="w-3.5 h-3.5 text-orange-400" />
-            <span>Channel Rack • Step Sequencer & Pads</span>
+            <span>Channel Rack • Step Sequencer &amp; JD Instruments</span>
           </div>
-          <div className="text-[10px] font-mono-tabular text-slate-400">
-            Step {currentStep + 1} / 32 • Swing {swing}%
+          <div className="flex items-center gap-2 text-[10px] font-mono-tabular text-slate-400">
+            <button
+              type="button"
+              onClick={() => setToolsTab('tuner')}
+              className="px-2 py-0.5 rounded bg-[#0c111b] border border-teal-400/35 text-teal-200 hover:bg-teal-500/20 cursor-pointer"
+            >
+              Tuner
+            </button>
+            <button
+              type="button"
+              onClick={() => setToolsTab('fifths')}
+              className="px-2 py-0.5 rounded bg-[#0c111b] border border-cyan-400/35 text-cyan-200 hover:bg-cyan-500/20 cursor-pointer"
+            >
+              Kwintencirkel
+            </button>
+            <span>Step {currentStep + 1} / 32 • Swing {swing}%</span>
           </div>
         </div>
 
+        {/* JD Playable Instruments Catalog Launcher */}
+        <section aria-label="JD Instrumenten toevoegen" className="shrink-0 border-b border-white/10 bg-[#101828] px-2.5 py-1.5 flex flex-wrap items-center gap-1.5 text-[10.5px]">
+          <span className="text-[10px] uppercase tracking-wider text-teal-300 font-semibold mr-1">+ JD Instrument:</span>
+          {JD_INSTRUMENT_IDS.map((cid) => (
+            <button
+              key={cid}
+              type="button"
+              onClick={() => instantiateJDInstrument(cid)}
+              className="px-2 py-0.5 rounded border border-white/15 bg-[#182336] text-slate-100 hover:border-teal-400 hover:text-teal-200 cursor-pointer"
+            >
+              + {INSTRUMENT_CATALOG[cid].name}
+            </button>
+          ))}
+        </section>
+
         {!!midiClips.length&&<section aria-label="MIDI instruments" className="shrink-0 max-h-40 overflow-auto border-b border-white/10 bg-[#0f1726] p-2 text-slate-200">
-          <h3 className="px-1 text-[10px] uppercase tracking-wider text-cyan-300">MIDI instruments</h3>
+          <h3 className="px-1 text-[10px] uppercase tracking-wider text-cyan-300">MIDI &amp; JD Instruments</h3>
           <div className="grid gap-1 sm:grid-cols-2 lg:grid-cols-3">
             {midiClips.map(c=>{
               const track=playlistTracks.find(t=>t.id===c.trackId);
-              const label=[c.midi?.sampleName,...Object.values(c.midi?.drums??{}).map(v=>v.name)].filter(Boolean);
+              const jdInst = c.midi?.jdInstrument;
+              const label=[jdInst?.name, c.midi?.sampleName,...Object.values(c.midi?.drums??{}).map(v=>v.name)].filter(Boolean);
               const samples=[...new Set(label)].join(', ');
               return <div key={c.id} className="flex items-center gap-1 rounded border border-white/10 px-1">
                 <button type="button" className="p-1 text-cyan-200" aria-label={(track?.muted?'Unmute ':'Mute ')+c.name+' MIDI'}
@@ -167,12 +331,68 @@ export const ChannelRackView: React.FC = () => {
                 <button type="button" className="min-w-0 flex-1 p-1 text-left" aria-label={'Piano Roll '+c.name}
                   onClick={()=>{useDawStore.setState({selectedMidiClipId:c.id});setActiveView('pianoRoll');}}>
                   <span className="block truncate text-[11px] font-medium">{c.name} • Piano Roll</span>
-                  <span className="block truncate text-[9px] text-slate-400" title={samples}>{samples||'No Spliced instrument assigned'}</span>
+                  <span className="block truncate text-[9px] text-slate-400" title={samples}>{samples||'No instrument assigned'}</span>
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Open instrument ${c.name}`}
+                  onClick={() => {
+                    if (!c.midi?.jdInstrument) {
+                      updateClipInstrument(c.id, createInstrumentInstance('jd-electrik-piano'));
+                    }
+                    setActiveInstClipId(c.id);
+                  }}
+                  className="px-1.5 py-0.5 rounded text-[9.5px] bg-teal-500/20 border border-teal-400/40 text-teal-200 hover:bg-teal-500/30 cursor-pointer"
+                >
+                  {jdInst ? 'Speel' : '+ JD'}
                 </button>
               </div>;
             })}
           </div>
         </section>}
+
+        {activeInstClip?.midi?.jdInstrument && (
+          <InstrumentWindow
+            initial={activeInstClip.midi.jdInstrument}
+            bpm={bpm}
+            titleContext={`Production · Insert ${activeInstTrack?.mixerInsert ?? 9} · ${activeInstClip.name}`}
+            getAudioHost={() => dawAudioEngine.getInstrumentHost(
+              activeInstTrack?.mixerInsert ?? 9,
+              activeInstClip.midi!.jdInstrument!.pads?.flatMap((pad) => pad.sampleAssetId ? [pad.sampleAssetId] : []) ?? [],
+              activeInstClip.midi!.jdInstrument!.id === 'jd-pad-sampler' ? availableSamples.map((sample) => sample.id) : [],
+            )}
+            sampleResolver={(id) => dawAudioEngine.getSampleBuffer(id)}
+            availableSamples={availableSamples}
+            onImportSampleFile={async (file) => {
+              const id = await dawAudioEngine.importRackSample(file);
+              await dawAudioEngine.prepareRackSample(id);
+              return { id, name: file.name.replace(/\.[^.]+$/, '') };
+            }}
+            onChange={(next) => updateClipInstrument(activeInstClip.id, next)}
+            onRecordNotes={(notes, inst) => recordNotesToProductionClip(activeInstClip.id, notes, inst)}
+            onCommitGrooveToMidi={(inst) => commitGrooveToProductionClip(activeInstClip.id, inst)}
+            onClose={() => setActiveInstClipId(null)}
+          />
+        )}
+
+        {toolsTab && (
+          <StudioToolsModal
+            initialTab={toolsTab}
+            getAudioHost={async () => dawAudioEngine.getChannelHost(9)}
+            onApplyProjectKey={(k) => {
+              const s = useDawStore.getState();
+              const cur = s.savedProjects.find((p) => p.id === s.activeProjectId);
+              if (cur) {
+                useDawStore.setState({
+                  savedProjects: s.savedProjects.map((p) =>
+                    p.id === s.activeProjectId ? { ...p, snapshot: { ...p.snapshot, pitchKey: k } } : p,
+                  ),
+                });
+              }
+            }}
+            onClose={() => setToolsTab(null)}
+          />
+        )}
 
         {/* Sub Toolbar */}
         <div className="h-9 px-2.5 bg-[#121928] border-b border-white/10 flex items-center justify-between gap-2 shrink-0 overflow-x-auto">

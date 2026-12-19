@@ -550,7 +550,7 @@ export class VocalAudio {
     const {graph}=this.schedule(ctx, p, buffers, 0, 0,preMaster,previewTelemetry);
     if(this.stretchFallback)throw Error('This export cannot preserve pitch for a clip. Choose Resample in Production or split the source.');
     const midi=await fetchMidiWaves(p.midiOverlays??[],ctx,false);
-    prepareMidiPlayback(ctx,p.midiOverlays??[],midi,graph.midiGains,0,0,false,timingOf(p));
+    prepareMidiPlayback(ctx,p.midiOverlays??[],midi,graph.midiGains,0,0,false,timingOf(p),(id)=>this.assets.get(id)??midi.get(id));
     this.progress('Mixdown · 48 kHz');
     this.meters=graph.suite.meters
     this.telemetry=graph.suite.telemetry
@@ -759,7 +759,7 @@ export class VocalAudio {
     this.telemetry=graph.suite.telemetry
     this.monitorDelay=cycle?0:graph.suite.config.total/ctx.sampleRate
     const timing=timingOf(p);
-    if(!cycle)this.midiTransport=prepareMidiPlayback(ctx,p.midiOverlays??[],midi,graph.midiGains,this.at,from,true,timing);
+    if(!cycle)this.midiTransport=prepareMidiPlayback(ctx,p.midiOverlays??[],midi,graph.midiGains,this.at,from,true,timing,(id)=>this.assets.get(id)??midi.get(id));
     this.tempoState={bpm:p.bpm,meta:p.productionTempo};
     this.minimumEnd=this.duration({...p,midiOverlays:undefined},buffers);
     if (record) {

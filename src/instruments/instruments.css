@@ -1,0 +1,383 @@
+.jdi-dialog {
+  margin: auto;
+  position: fixed;
+  inset: 0;
+  width: min(96vw, 980px);
+  max-height: 92dvh;
+  padding: 0;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  border-radius: 16px;
+  background: linear-gradient(165deg, rgba(16, 23, 35, 0.98), rgba(8, 12, 20, 0.99));
+  color: #eff4fa;
+  box-shadow: 0 28px 90px rgba(0, 0, 0, 0.8), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  font-size: 13px;
+  color-scheme: dark;
+  overflow: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.jdi-dialog::backdrop {
+  background: rgba(4, 8, 16, 0.72);
+  backdrop-filter: blur(5px);
+}
+
+.jdi-header,
+.jdi-footer {
+  position: sticky;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 10px 18px;
+  background: rgba(20, 29, 43, 0.97);
+}
+
+.jdi-header {
+  top: 0;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+.jdi-footer {
+  bottom: 0;
+  border-top: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+.jdi-grow {
+  flex: 1;
+}
+
+.jdi-body {
+  padding: 14px 18px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.jdi-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.jdi-catalog {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.jdi-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 9px;
+  border-radius: 9px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(20, 30, 46, 0.85);
+  color: #e2e8f0;
+  text-align: left;
+  cursor: pointer;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.jdi-choice small {
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #94a3b8;
+}
+
+.jdi-choice[aria-pressed='true'],
+.jdi-choice:hover {
+  border-color: #5eead4;
+  background: rgba(20, 62, 64, 0.65);
+  color: #f8fafc;
+}
+
+.jdi-btn,
+.jdi-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 5px 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: #1d2838;
+  color: #e2e8f0;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.jdi-btn:hover {
+  border-color: #5eead4;
+  color: #ffffff;
+}
+
+.jdi-btn[aria-pressed='true'],
+.jdi-btn.is-active {
+  background: rgba(20, 184, 166, 0.22);
+  border-color: #5eead4;
+  color: #5eead4;
+}
+
+.jdi-btn.is-rec {
+  background: rgba(239, 68, 68, 0.24);
+  border-color: #f87171;
+  color: #fecaca;
+}
+
+.jdi-btn.is-primary {
+  background: #5eead4;
+  border-color: #5eead4;
+  color: #09201d;
+  font-weight: 700;
+}
+
+.jdi-panel {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: linear-gradient(150deg, rgba(20, 31, 46, 0.9), rgba(10, 16, 26, 0.96));
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.jdi-knobs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(108px, 1fr));
+  gap: 8px;
+}
+
+.jdi-knob-cell {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 8px 6px;
+  border-radius: 10px;
+  background: rgba(15, 23, 36, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+/* Real-signal canvas (Chiptune Waveform Art & Retro Display) */
+.jdi-scope {
+  width: 100%;
+  height: 112px;
+  display: block;
+  border-radius: 9px;
+  background: #060b12;
+  border: 1px solid rgba(94, 234, 212, 0.22);
+}
+
+/* XY Morph / Aria Bloom Pad */
+.jdi-xy-wrap {
+  display: grid;
+  grid-template-columns: 220px 1fr;
+  gap: 12px;
+  align-items: stretch;
+}
+
+.jdi-xy-pad {
+  position: relative;
+  height: 168px;
+  border-radius: 11px;
+  background:
+    radial-gradient(circle at 20% 80%, rgba(251, 146, 60, 0.28), transparent 55%),
+    radial-gradient(circle at 82% 20%, rgba(56, 189, 248, 0.3), transparent 55%),
+    #08101c;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+
+.jdi-xy-pad:focus-visible {
+  outline: 2px solid #fbbf24;
+  outline-offset: 2px;
+}
+
+.jdi-xy-puck {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(circle, #ffffff 0%, #5eead4 55%, rgba(94, 234, 212, 0.15) 100%);
+  box-shadow: 0 0 16px rgba(94, 234, 212, 0.8);
+  pointer-events: none;
+}
+
+.jdi-xy-corner {
+  position: absolute;
+  font-size: 9.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #94a3b8;
+  pointer-events: none;
+}
+
+/* Pad Sampler Grid */
+.jdi-pads-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.jdi-pad {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 68px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(244, 114, 182, 0.35);
+  background: linear-gradient(155deg, rgba(30, 41, 59, 0.9), rgba(15, 23, 42, 0.95));
+  color: #f8fafc;
+  cursor: pointer;
+  text-align: left;
+  user-select: none;
+  touch-action: manipulation;
+}
+
+.jdi-pad.is-selected {
+  border-color: #5eead4;
+  box-shadow: inset 0 0 0 1px rgba(94, 234, 212, 0.45);
+}
+
+.jdi-pad.is-hit {
+  background: linear-gradient(155deg, rgba(244, 114, 182, 0.48), rgba(56, 189, 248, 0.32));
+  border-color: #f9a8d4;
+}
+
+.jdi-pad small {
+  font-size: 10px;
+  color: #94a3b8;
+  font-family: ui-monospace, monospace;
+}
+
+/* ChipGroove 4x16 Sequencer */
+.jdi-groove {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.jdi-groove-row {
+  display: grid;
+  grid-template-columns: 54px repeat(16, minmax(0, 1fr));
+  gap: 3px;
+  align-items: center;
+}
+
+.jdi-groove-step {
+  height: 24px;
+  border-radius: 4px;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  background: #0d1522;
+  cursor: pointer;
+  padding: 0;
+}
+
+.jdi-groove-step.is-on {
+  background: #5eead4;
+  border-color: #99f6e4;
+}
+
+.jdi-groove-step.is-playhead {
+  outline: 2px solid #fbbf24;
+  outline-offset: -1px;
+}
+
+/* Playable 2-Octave Keyboard */
+.jdi-kb-wrap {
+  position: relative;
+  width: 100%;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+
+.jdi-kb {
+  position: relative;
+  display: flex;
+  height: 104px;
+  min-width: 560px;
+  user-select: none;
+  touch-action: none;
+}
+
+.jdi-key-white {
+  flex: 1;
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 6px;
+  border: 1px solid #334155;
+  border-radius: 0 0 6px 6px;
+  background: linear-gradient(180deg, #e2e8f0, #cbd5e1);
+  color: #1e293b;
+  font-size: 9.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.jdi-key-white.is-active {
+  background: linear-gradient(180deg, #5eead4, #38bdf8);
+  color: #082f49;
+}
+
+.jdi-key-black {
+  position: absolute;
+  top: 0;
+  width: 4.2%;
+  height: 62%;
+  z-index: 2;
+  border: 1px solid #0f172a;
+  border-radius: 0 0 5px 5px;
+  background: linear-gradient(180deg, #1e293b, #090e17);
+  color: #94a3b8;
+  font-size: 8px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 4px;
+  cursor: pointer;
+}
+
+.jdi-key-black.is-active {
+  background: linear-gradient(180deg, #fbbf24, #f59e0b);
+  color: #1e1b08;
+}
+
+@media (max-width: 760px) {
+  .jdi-dialog {
+    width: 100vw;
+    max-height: 100dvh;
+    border-radius: 0;
+  }
+  .jdi-catalog {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .jdi-xy-wrap {
+    grid-template-columns: 1fr;
+  }
+  .jdi-pads-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Let the harmony wheel and its chord controls stack on handheld displays. */
+.jdi-fifths-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 280px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: center;
+}
+@media (max-width: 590px) {
+  .jdi-fifths-layout { grid-template-columns: minmax(0, 1fr); }
+}

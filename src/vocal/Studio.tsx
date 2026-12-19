@@ -61,6 +61,7 @@ import {
 } from './model';
 import { midiOverlayEnd, validateMidiOverlays } from '../utils/midiRows';
 import { VocalAudio, decodeVocalFile, end } from './audio';
+import { MAX_RACK_SAMPLE_BYTES, MAX_RACK_SAMPLE_SECONDS } from '../audio/localRackSamples';
 import {
   packSession, assets, checkSession,
   unpack,
@@ -101,6 +102,10 @@ import { editRegion } from './regions';
 import { canLoadPrivateStarter, getPrivateStarter } from './privateStarter';
 import { readMidiRecovery, recoverMidiMetadata } from './privateMidiRecovery';
 import { useDawStore } from '../store/useDawStore';
+import { createInstrumentInstance, defaultGroovePatterns, INSTRUMENT_CATALOG } from '../instruments/catalog';
+import { InstrumentWindow, type RecordedInstrumentNote } from '../instruments/InstrumentWindow';
+import { StudioToolsModal } from '../instruments/StudioToolsModal';
+import type { JDInstrumentId, JDInstrumentInstance } from '../instruments/types';
 import './vocal.css';
 import './cycle.css';
 
@@ -174,6 +179,103 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
     kind: TuneXTargetKind;
     name: string;
   }>();
+  const [instOverlayIdx, setInstOverlayIdx] = useState<number | null>(null);
+  const [vocalToolsTab, setVocalToolsTab] = useState<'tuner' | 'fifths' | null>(null);
+
+  function instantiateVocalInstrument(instId: JDInstrumentId = 'jd-electrik-piano') {
+    const inst = createInstrumentInstance(instId);
+    const existing = p.midiOverlays ?? [];
+    const baseName = inst.name;
+    let uniqueName = baseName;
+    let suffix = 2;
+    while (existing.some((o) => o.name === uniqueName)) {
+      uniqueName = `${baseName} ${suffix++}`;
+    }
+    const nextOverlays = [
+      ...existing,
+      { name: uniqueName, instrument: { ...inst, name: uniqueName }, muted: false, startMs: Math.round(cursor * 1000), notes: [] as [number, number, number, number, number, (1 | undefined)?][] },
+    ];
+    change({ ...p, midiOverlays: nextOverlays });
+    setInstOverlayIdx(nextOverlays.length - 1);
+    message(`${uniqueName} toegevoegd in Vocal Studio · Ctrl Z om ongedaan te maken`);
+  }
+
+  function openVocalOverlayInstrument(idx: number) {
+    const overlays = p.midiOverlays ?? [];
+    const target = overlays[idx];
+    if (!target) return;
+    if (!target.instrument) {
+      const def = createInstrumentInstance('jd-electrik-piano');
+      change({
+        ...p,
+        midiOverlays: overlays.map((o, j) => (j === idx ? { ...o, instrument: def } : o)),
+      });
+    }
+    setInstOverlayIdx(idx);
+  }
+
+  function updateVocalInstrument(idx: number, nextInst: JDInstrumentInstance) {
+    const overlays = p.midiOverlays ?? [];
+    if (!overlays[idx]) return;
+    change({
+      ...p,
+      midiOverlays: overlays.map((o, j) =>
+        j === idx ? { ...o, instrument: nextInst } : o,
+      ),
+    });
+  }
+
+  function recordVocalInstrumentNotes(idx: number, captured: RecordedInstrumentNote[], inst: JDInstrumentInstance) {
+    const overlays = p.midiOverlays ?? [];
+    const target = overlays[idx];
+    if (!target || !captured.length) return;
+    const appended: [number, number, number, number, number][] = captured.map((n) => [
+      Math.max(0, Math.min(127, Math.round(n.pitch))),
+      0,
+      Math.max(1, Math.min(127, Math.round(n.velocity * 127))),
+      Math.max(0, Math.min(600000, Math.round(n.startSec * 1000))),
+      Math.max(40, Math.min(600000, Math.round(n.durationSec * 1000))),
+    ]);
+    change({
+      ...p,
+      midiOverlays: overlays.map((o, j) =>
+        j === idx ? { ...o, instrument: inst, notes: [...o.notes, ...appended] } : o,
+      ),
+    });
+    message(`${appended.length} MIDI-noten opgenomen in ${target.name} · Ctrl Z om ongedaan te maken`);
+  }
+
+  function commitVocalGrooveToMidi(idx: number, inst: JDInstrumentInstance) {
+    const overlays = p.midiOverlays ?? [];
+    const target = overlays[idx];
+    if (!target) return;
+    const slots = inst.groovePatterns ?? defaultGroovePatterns();
+    const slot = slots[Math.max(0, Math.min(slots.length - 1, inst.grooveSlot ?? 0))] ?? slots[0];
+    const stepMs = Math.round(15000 / p.bpm);
+    const generated: [number, number, number, number, number][] = [];
+    for (let bar = 0; bar < 2; bar++) {
+      for (let step = 0; step < 16; step++) {
+        for (const part of ['lead', 'chord', 'bass', 'perc'] as const) {
+          const val = slot.steps[part]?.[step] ?? 0;
+          if (val <= 0) continue;
+          const pitch = part === 'perc' ? (val === 1 ? 36 : val === 2 ? 42 : 38) : Math.max(0, Math.min(127, val));
+          const startMs = Math.max(0, Math.min(600000, (bar * 16 + step) * stepMs));
+          const durMs = Math.max(40, Math.round(stepMs * (part === 'chord' ? 2 : part === 'perc' ? 0.5 : 1)));
+          const intervals = part === 'chord' ? [0, 3, 7] : [0];
+          const velocity = part === 'perc' ? (val === 2 ? 57 : 86) : part === 'chord' ? 63 : 108;
+          for (const interval of intervals) generated.push([Math.min(127,pitch+interval), part === 'perc' ? 9 : 0, velocity, startMs, durMs]);
+        }
+      }
+    }
+    if (!generated.length) return;
+    change({
+      ...p,
+      midiOverlays: overlays.map((o, j) =>
+        j === idx ? { ...o, instrument: inst, notes: [...o.notes, ...generated] } : o,
+      ),
+    });
+    message(`ChipGroove Pattern ${slot.name} (${generated.length} noten) opgeslagen in ${target.name}.`);
+  }
   const [suitePanel,suite]=useState<SuiteRequest>()
   const requestedPitch=useRef(initialPitch)
   const [editing, showEditor] = useState(false);
@@ -1216,6 +1318,9 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
               <AudioWaveform size={15} /> Edit
             </button>
             <button disabled={running||locked} className="jd-launch" onClick={()=>suite({id:'jd-key'})}>JD Suite</button>
+            <button disabled={running||locked} className="jd-launch" onClick={()=>instantiateVocalInstrument('jd-electrik-piano')}>+ JD Instrument</button>
+            <button disabled={running||locked} onClick={()=>setVocalToolsTab('tuner')}>Tuner</button>
+            <button disabled={running||locked} onClick={()=>setVocalToolsTab('fifths')}>Kwinten</button>
             <button disabled={locked || running || !c} title="Split at cursor · S" onClick={split}>
               <Scissors size={15} />
             </button>
@@ -1424,21 +1529,27 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
                 </Fragment>
               ))}
               {p.midiOverlays?.map((o,i)=>(
-                <div className="v-track v-midi-row" style={tint('#60d7cd')} data-vocal-midi={o.name} key={i}>
+                <div className="v-track v-midi-row" style={tint(o.instrument ? INSTRUMENT_CATALOG[o.instrument.id].color : '#60d7cd')} data-vocal-midi={o.name} key={i}>
                   <div className="v-label">
                     <span><Music2 size={16}/></span>
-                    <div><b>{o.name} MIDI</b><small>{o.sample?.name || (o.drums ? `${Object.keys(o.drums).length} drum samples` : 'No Spliced match')}</small></div>
+                    <div><b>{o.name}</b><small>{o.instrument ? o.instrument.name : o.sample?.name || (o.drums ? `${Object.keys(o.drums).length} drum samples` : 'MIDI overlay')}</small></div>
+                    <button type="button" disabled={running||locked} aria-label={`Speel instrument ${o.name}`} onClick={()=>openVocalOverlayInstrument(i)}>Speel</button>
                     <button aria-pressed={o.muted ?? false} aria-label={`Mute MIDI ${o.name}`} onClick={()=>change({...p,
                       midiOverlays:p.midiOverlays?.map((v,j)=>j===i?{...v,muted:!(v.muted ?? false)}:v)})}>M</button>
                   </div>
                   <div className="v-lane" style={{backgroundSize:`${seconds*zoom}px 100%, ${seconds*zoom/4}px 100%`}}>
                     <button className={'v-clip v-midi-clip '+((o.muted ?? false)?'muted':'')} disabled={running||locked}
                       style={{left:timelineTempo.ticksToSeconds((o.startMs??0)*midiScale/1000)*zoom,
-                        width:Math.max(32,(timelineTempo.ticksToSeconds(midiOverlayEnd(o)*midiScale)
+                        width:Math.max(48,(timelineTempo.ticksToSeconds(Math.max(midiOverlayEnd(o), (o.startMs??0)/1000 + seconds*2)*midiScale)
                           -timelineTempo.ticksToSeconds((o.startMs??0)*midiScale/1000))*zoom)}}
-                      onClick={()=>void run(switchMode)} title="Edit the notes in Production">
-                      <Music2 size={12}/><b>{o.notes.length} notes · Piano Roll in Production</b>
+                      onClick={()=>o.instrument?openVocalOverlayInstrument(i):void run(switchMode)}
+                      title={o.instrument?'Open JD Instrument (speel, neem MIDI op of bewerk)':'Edit the notes in Production'}>
+                      <Music2 size={12}/><b>{o.instrument ? `${o.instrument.name} · ` : ''}{o.notes.length} noten</b>
                     </button>
+                    {o.instrument&&<button type="button" className="v-clip v-midi-clip" style={{left:Math.max(timelineTempo.ticksToSeconds((o.startMs??0)*midiScale/1000)*zoom+48,(timelineTempo.ticksToSeconds(Math.max(midiOverlayEnd(o),(o.startMs??0)/1000+seconds*2)*midiScale))*zoom)+8,width:84,opacity:.78}}
+                      disabled={running||locked} onClick={()=>void run(switchMode)} title="Bewerk noten in Production Piano Roll">
+                      <b>Piano Roll →</b>
+                    </button>}
                   </div>
                 </div>
               ))}
@@ -1755,6 +1866,59 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
       select={clip=>{pick(clip.id);select(clip.track);seek(clip.start);tools(false)}} download={download}
       record={loop=>{tools(false);void play(true,loop.start,p,false,loop)}}/>}
       {suitePanel&&<SuiteEditor request={suitePanel} p={p} t={t} c={c} audio={audio} seek={seek} close={()=>suite(undefined)} apply={next=>{if(monitorId){audio.stopMonitoring();setMonitorId('')}change(next);suite(undefined);setHiddenRackFor('');message(monitorId?'Monitoring stopped · restart Monitor to hear changes':'JD Suite · applied · Ctrl Z to undo')}}/>}
+      {instOverlayIdx !== null && p.midiOverlays?.[instOverlayIdx]?.instrument && (() => {
+        const overlay = p.midiOverlays![instOverlayIdx];
+        const seen = new Set<string>();
+        const availableSamples = p.clips
+          .filter((clip) => {
+            if (seen.has(clip.asset)) return false;
+            seen.add(clip.asset);
+            const sample = audio.assets.get(clip.asset);
+            return !!sample && sample.duration <= MAX_RACK_SAMPLE_SECONDS && sample.numberOfChannels <= 2;
+          })
+          .map((clip) => ({ id: clip.asset, name: clip.name }));
+        return (
+          <InstrumentWindow
+            initial={overlay.instrument!}
+            bpm={p.bpm}
+            titleContext={`Vocal Studio · ${overlay.name}`}
+            getAudioHost={async () => {
+              const ctx = await audio.init();
+              return { ctx, dest: ctx.destination };
+            }}
+            sampleResolver={(assetId) => audio.assets.get(assetId)}
+            availableSamples={availableSamples}
+            onImportSampleFile={async (file) => {
+              if (!file.size || file.size > MAX_RACK_SAMPLE_BYTES) throw new Error('Kies een audiobestand tot 16 MiB.');
+              const buf = await decodeVocalFile(file);
+              if (buf.duration > MAX_RACK_SAMPLE_SECONDS || buf.numberOfChannels > 2) throw new Error('Kies een mono- of stereosample tot 30 seconden.');
+              const assetId = `pad-${id()}`;
+              await storeAudio(assetId, buf);
+              audio.assets.set(assetId, buf);
+              return { id: assetId, name: file.name };
+            }}
+            onChange={(nextInst) => updateVocalInstrument(instOverlayIdx, nextInst)}
+            onRecordNotes={(notes, inst) => recordVocalInstrumentNotes(instOverlayIdx, notes, inst)}
+            onCommitGrooveToMidi={(inst) => commitVocalGrooveToMidi(instOverlayIdx, inst)}
+            onClose={() => setInstOverlayIdx(null)}
+          />
+        );
+      })()}
+      {vocalToolsTab && (
+        <StudioToolsModal
+          initialTab={vocalToolsTab}
+          projectKey={p.pitchKey}
+          getAudioHost={async () => {
+            const ctx = await audio.init();
+            return { ctx, dest: ctx.destination };
+          }}
+          onApplyProjectKey={(nextKey) => {
+            change({ ...p, pitchKey: nextKey });
+            message('Toonsoort bijgewerkt in Vocal Studio · Ctrl Z om ongedaan te maken');
+          }}
+          onClose={() => setVocalToolsTab(null)}
+        />
+      )}
       {fxPanel&&c&&src&&<FxPanel p={p} c={c} source={src} audio={audio} close={()=>openFx(false)} apply={next=>{change(next);openFx(false);message('JD Real-TimeFX · Ctrl Z to undo')}}/>}
       {takePitch&&<PitchPanel p={{...p,clips:p.clips.map(x=>x.id===takePitch.folder.clipId?takePitch.take:x)}}
        c={takePitch.take} source={takePitch.source} audio={audio} tune={false} close={()=>pitchTake(undefined)}

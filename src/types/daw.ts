@@ -25,7 +25,13 @@ export interface PlaylistClip {
   type: 'pattern' | 'audio' | 'automation';
   patternId?: string;
   pianoRoll?: boolean;
-  midi?: { sampleId?: string; sampleName?: string; root?: number; drums?: Record<number, {id:string; name:string}> };
+  midi?: {
+    sampleId?: string;
+    sampleName?: string;
+    root?: number;
+    drums?: Record<number, { id: string; name: string }>;
+    jdInstrument?: import('../instruments/types').JDInstrumentInstance;
+  };
   lowLightOriginal?: boolean;
   patternOffsetSteps?: number;
   audioOffsetBars?: number;

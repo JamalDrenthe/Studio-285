@@ -37,8 +37,13 @@ export async function save(p: Session) {
 }
 export const storeAudio = (asset: string, b: AudioBuffer) =>
   request('audio', (s) => s.put({ channels: channelData(b), rate: b.sampleRate }, asset), true);
+const padSampleIds = (p: Session) =>
+  p.midiOverlays?.flatMap((o) =>
+    o.instrument?.pads?.flatMap((pad) => (pad.sampleAssetId ? [pad.sampleAssetId] : [])) ?? [],
+  ) ?? [];
+
 export const assets = (p: Session) => Array.from(new Set([
-  ...p.clips.map(c=>c.asset), ...p.takeFolders?.flatMap(f=>f.takes.map(t=>t.asset))??[]
+  ...p.clips.map(c=>c.asset), ...p.takeFolders?.flatMap(f=>f.takes.map(t=>t.asset))??[], ...padSampleIds(p)
 ]));
 export const storeRecipe=(key:string,recipe:Recipe)=>request('audio',s=>s.put({recipe},key),true);
 // Commit audio and its session reference together so a reload can never see half a pass.
@@ -63,10 +68,21 @@ export async function readVocalAudio(key: string) {
   if(src?.recipe)return renderComp(src.recipe,readVocalAudio);
   return src ? buffer(src.channels, src.rate) : null;
 }
+async function readSessionAudio(id: string, pads: Set<string>): Promise<AudioBuffer | null> {
+  const local = await readVocalAudio(id);
+  if (local || !pads.has(id) || id.startsWith('spliced:')) return local;
+  const { readRackSample, MAX_RACK_SAMPLE_BYTES, MAX_RACK_SAMPLE_SECONDS } = await import('../audio/localRackSamples');
+  const stored = await readRackSample(id);
+  if (!stored?.size || stored.size > MAX_RACK_SAMPLE_BYTES) return null;
+  const sample = await new OfflineAudioContext(1, 1, 48000).decodeAudioData(await stored.arrayBuffer());
+  return sample.duration <= MAX_RACK_SAMPLE_SECONDS && sample.numberOfChannels <= 2 ? sample : null;
+}
+
 export async function restore(p: Session) {
   const lib: Library = new Map();
-  for (const key of new Set(p.clips.map(c=>c.asset))) {
-    const wave = await readVocalAudio(key);
+  const pads = new Set(padSampleIds(p));
+  for (const key of new Set([...p.clips.map(c=>c.asset), ...pads])) {
+    const wave = await readSessionAudio(key, pads);
     if (wave) lib.set(key, wave);
   }
   return lib;
@@ -103,8 +119,9 @@ export async function backup(p: Session, lib: Library, user: string) {
   const ids=assets(p);
   if(JSON.stringify({p,files:ids.map(asset=>({asset,parts:['0'.repeat(60)]}))}).length>180000)
     throw Error('Session exceeds cloud metadata limit. Download the .s285 backup instead.');
+  const pads = new Set(padSampleIds(p));
   for (const asset of ids) {
-    const b = lib.get(asset)??await readVocalAudio(asset);
+    const b = lib.get(asset)??await readSessionAudio(asset,pads);
     if (!b) throw Error('Relink audio first');
     const parts: string[] = [];
     for (let i = 0; i < b.length; i += 1800000)
@@ -304,14 +321,17 @@ function relinkRestoredSources(p:Session,restored:Map<string,string>):Session{
     if('profile' in slot&&slot.profile)slot.profile.source=restored.get(slot.profile.source)??slot.profile.source
   }
   for(const f of next.takeFolders??[])for(const t of f.takes)t.asset=restored.get(t.asset)!;
+  for (const overlay of next.midiOverlays ?? []) for (const pad of overlay.instrument?.pads ?? []) {
+    if (pad.sampleAssetId) pad.sampleAssetId = restored.get(pad.sampleAssetId) ?? pad.sampleAssetId;
+  }
   return { ...next, id: id(), clips: next.clips.map((c) => ({ ...c, asset: restored.get(c.asset)! })) };
 }
 
 // Portable session: signature, manifest byte length, UTF-8 manifest and de-duplicated planar float audio.
 export async function packSession(p:Session,lib:Library){
-  const all=new Map(lib);
+  const all=new Map(lib),pads=new Set(padSampleIds(p));
   for(const key of assets(p))if(!all.has(key)){
-    const source=await readVocalAudio(key);
+    const source=await readSessionAudio(key,pads);
     if(!source)throw Error('Missing take audio · restore before packing');
     all.set(key,source);
   }

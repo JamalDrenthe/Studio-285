@@ -1,9 +1,21 @@
 import { midiOverlayEnd, type MidiOverlay } from '../utils/midiRows';
+import { scheduleInstrumentNote, type SampleBufferResolver } from '../instruments/engine';
+import type { JDInstrumentInstance } from '../instruments/types';
 import { PPQN, TempoMap, type TimeSignature } from '../tempo/tempoMap';
 import { metronomeBeatTicks } from '../tempo/projectTempo';
 import { Transport } from '../tempo/transport';
 
-type Work = {i:number;tick:number;length:number;percussion:boolean;rate:number;velocity:number;sample:string};
+type Work = {
+  i: number;
+  tick: number;
+  length: number;
+  percussion: boolean;
+  rate: number;
+  pitch: number;
+  velocity: number;
+  sample?: string;
+  instrument?: JDInstrumentInstance;
+};
 type Timing={map:TempoMap;gridBpm:number;signature:TimeSignature;click:boolean};
 type Pending={at:number;stop:()=>void};
 export async function fetchMidiWaves(overlays: MidiOverlay[], context:BaseAudioContext, includeMuted:boolean) {
@@ -32,7 +44,8 @@ export async function fetchMidiWaves(overlays: MidiOverlay[], context:BaseAudioC
 }
 
 export function prepareMidiPlayback(ctx: BaseAudioContext, overlays: MidiOverlay[], wav: Map<string,AudioBuffer>,
-  targets: GainNode[], anchor: number, from: number, realtime: boolean, initial:Timing) {
+  targets: GainNode[], anchor: number, from: number, realtime: boolean, initial:Timing,
+  sampleResolver?: SampleBufferResolver) {
   let options=initial;
   const scale=PPQN*initial.gridBpm/60000;
   const notes:Work[]=[];
@@ -40,11 +53,16 @@ export function prepareMidiPlayback(ctx: BaseAudioContext, overlays: MidiOverlay
     const start=o.startMs??0;
     for(const [pitch,ch,velocity,time,duration,muted] of o.notes) {
       if(muted)continue;
+      if(o.instrument){
+        notes.push({i,tick:(start+time)*scale,length:duration*scale,percussion:ch===9,rate:1,pitch,
+          velocity:velocity/127,instrument:o.instrument});
+        continue;
+      }
       const percussion=ch===9;
       const selected=percussion?o.drums?.[pitch]:o.sample;
       if(!selected||!wav.has(selected.id))continue;
       const rate=percussion?1:2**((pitch-(o.sample?.root??60))/12);
-      notes.push({i,tick:(start+time)*scale,length:duration*scale,percussion,rate,
+      notes.push({i,tick:(start+time)*scale,length:duration*scale,percussion,rate,pitch,
         velocity:velocity/127,sample:selected.id});
     }
   });
@@ -61,7 +79,20 @@ export function prepareMidiPlayback(ctx: BaseAudioContext, overlays: MidiOverlay
     while(i<notes.length&&transport.timeAtTick(notes[i].tick)<=until){
       const note=notes[i++];
       const when=Math.max(ctx.currentTime,transport.timeAtTick(note.tick));
-      const buffer=wav.get(note.sample)!;
+      if(note.instrument){
+        const length=Math.max(.04,transport.timeAtTick(note.tick+note.length)-transport.timeAtTick(note.tick));
+        const bpm=options.map.bpmAtTick(note.tick);
+        const voices=scheduleInstrumentNote(ctx,targets[note.i],note.instrument,note.pitch,when,length,note.velocity,bpm,
+          sampleResolver ?? ((id)=>wav.get(id)),note.percussion?9:0);
+        if(realtime)for(const voice of voices){
+          const event={at:when,stop:voice.stopNow};
+          sources.add(event);
+          voice.onEnded(()=>sources.delete(event));
+        }
+        continue;
+      }
+      const buffer=note.sample ? wav.get(note.sample) : undefined;
+      if(!buffer) continue;
       const length=Math.min(buffer.duration/note.rate,note.percussion?1:
         transport.timeAtTick(note.tick+note.length)-transport.timeAtTick(note.tick)+.035);
       if(length<=0)continue;
