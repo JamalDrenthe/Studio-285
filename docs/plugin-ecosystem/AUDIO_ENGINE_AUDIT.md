@@ -1,0 +1,22 @@
+# JD Audio Plugin Ecosystem: initial audit
+
+Status: source inspection only; no build or runtime validation.
+
+## Evidence
+- package.json: React 19, Vite 8, TypeScript 7 declared; existing @audio/tune family, @audio/dynamics-limiter, signalsmith-stretch, @soundtouchjs/audio-worklet, @sapphi-red/web-noise-suppressor, libsonare, Tone and Three. Verify lockfile and licenses before adding dependencies.
+- src/vocal/model.ts: existing legacy stages Center Wave, VocalComp 8:1, Tight and Close, Heavy & Wide, SpitClear (explicit approximation), Mackie High Boost, Kill the Mic Rumble, High Hiss Reduction, Normalize, Hard Limiting. Existing live EQ, gate, compression, de-essing, room, echo, ducking and LFO pan parameters.
+- src/vocal/audio.ts: existing suiteGraph, vocalRouting, master plugin, equalizer, vocal-clean, studio-compressor, vocal-duck worklets, stereo panner, oscillator, convolver, delay, analyser, clip time stretch and Tune X integration.
+- src/suite/spec.ts and Editor.tsx: existing typed device registry, presets, automation, latency, telemetry, preview and StudioKnob. Six suite devices. Catalog currently uses positional icon/group arrays; extending registry requires updating these safely.
+- src/vocal/PluginCatalog.tsx: four classic track plugins and four clip tools, one overlapping Tune X.
+
+## Architectural decision
+Extend existing suite rather than introduce a parallel audio graph. Preserve existing IDs, serialized state and classic vocal chains. Extract reusable DSP only after inspecting implementations and verifying parity. Expose existing processing as independent devices where appropriate; do not duplicate processing or apply it twice.
+
+## First implementation candidates
+Parametric EQ, Compressor, Gate, AutoPan and Legacy Vocal Rack: inspect existing processors first. Preserve approximate labeling for legacy presets. Signalsmith and noise suppression dependencies already exist; do not add redundant libraries.
+
+## Acceptance gates
+Inspect suite graph, edit, storage validation, preview and production integration before changing DeviceId. Add migration and regression tests. Verify live and offline parity, bypass, automation, routing, sample rates, finite output, latency and UI. AI devices require model/license/runtime validation. No cloud spend, main merge or deployment authorized in this phase.
+
+## JDot handover
+Install locked dependencies; run npm run lint, npm test and npm run build; validate browser audio and export on a preview. Record actual results, not assumed success. This audit is partial; remaining source files and runtime behavior are not yet verified.
