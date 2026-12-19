@@ -37,3 +37,56 @@ test('stereo width zero collapses to mono', () => {
   assert.ok(Math.abs(fx.l-0.3)<1e-12);
   assert.ok(Math.abs(fx.r-0.3)<1e-12);
 });
+
+import { Processor } from '../src/suite/dsp';
+import { TempoMap } from '../src/tempo/tempoMap';
+import { device, presets, validDevice, latency, tailTime, validSuite, blank } from '../src/suite/spec';
+
+const ids = ['jd-clipper', 'jd-stereo', 'jd-tremolo', 'jd-autopan'] as const;
+test('suite accepts new insert and master presets, keeps return restrictions', () => {
+  for (const id of ids) for (const name of Object.keys(presets[id])) {
+    const d = device(id, name);
+    assert.ok(validDevice(JSON.parse(JSON.stringify(d))));
+    assert.ok(validSuite({ ...blank(), master: [d] }));
+    assert.ok(!validSuite({ ...blank(), returns: [d] }));
+    assert.equal(latency(d, 48000), 0);
+    assert.equal(tailTime([d], 120), 0);
+    d.params.mix = 101;
+    assert.ok(!validDevice(d));
+  }
+});
+
+test('Processor dispatches each insert and restores dry samples outside its range', () => {
+  for (const rate of [44100, 48000, 96000]) for (const id of ids) {
+    const d = device(id);
+    d.range = [480, 960];
+    if (id === 'jd-stereo') d.params.width = 0;
+    const fx = new Processor(d, rate, new TempoMap(120));
+    let changed = false;
+    for (let i = 0; i <= rate / 2; i++) {
+      fx.run(1, -0.5, i / rate);
+      assert.ok(Number.isFinite(fx.l) && Number.isFinite(fx.r));
+      if (i < rate / 4 || i === rate / 2) {
+        assert.equal(fx.l, 1);
+        assert.equal(fx.r, -0.5);
+      } else if (Math.abs(fx.l - 1) > 0.001) changed = true;
+    }
+    assert.ok(changed, id);
+    d.enabled = false;
+    fx.run(1, -0.5, 0.3);
+    assert.equal(fx.l, 1);
+    assert.equal(fx.r, -0.5);
+  }
+});
+
+test('automated stereo width reaches mono, curve selection stays discrete', () => {
+  const d = device('jd-stereo');
+  d.automation = { width: { shape: 'linear', points: [[0, 100], [100, 0]] } };
+  assert.ok(validDevice(d));
+  const fx = new Processor(d, 48000, new TempoMap(120));
+  for (let i = 0; i < 4800; i++) fx.run(1, -1, i / 48000);
+  assert.ok(Math.abs(fx.l) + Math.abs(fx.r) < 1e-8);
+  const clip = device('jd-clipper');
+  clip.automation = { mode: { shape: 'linear', points: [[0, 0], [100, 1]] } };
+  assert.ok(!validDevice(clip));
+});

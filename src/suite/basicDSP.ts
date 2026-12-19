@@ -25,12 +25,24 @@ export class BasicEffect {
   r = 0;
   private phase = 0;
   constructor(readonly id: BasicEffectId, readonly rate: number) {}
+  private drive = 1;
+  private ceiling = 1;
+  configure(p: Record<string, number>) {
+    if (this.id === 'jd-clipper') {
+      this.drive = amplitude(p.drive);
+      this.ceiling = amplitude(p.ceiling);
+    }
+  }
   run(l: number, r: number, p: Record<string, number>, enabled = true) {
+    this.configure(p);
+    this.process(l, r, p, enabled);
+  }
+  process(l: number, r: number, p: Record<string, number>, enabled = true) {
     const mix = enabled ? Math.max(0, Math.min(1, p.mix / 100)) : 0;
     let a = l, b = r;
     switch (this.id) {
       case 'jd-clipper': {
-        const drive = amplitude(p.drive), ceiling = amplitude(p.ceiling);
+        const { drive, ceiling } = this;
         a = clipSample(l, drive, ceiling, p.mode === 1);
         b = clipSample(r, drive, ceiling, p.mode === 1);
         break;

@@ -16,7 +16,7 @@ import {
   latency,
   automatable,
   deviceIds,
-  groups,
+  groupById,
   type Device,
   type DeviceId,
 } from './spec';
@@ -43,12 +43,17 @@ import {
 import { StudioKnob } from '../components/shared/StudioKnob';
 import { mix, noiseOnly } from './preview';
 import './suite.css';
-const icons = [Activity, SlidersHorizontal, RadioTower, Disc3, Hourglass, Shield];
+const icons: Record<DeviceId, typeof Activity> = {
+  'jd-key': Activity, 'jd-clean': SlidersHorizontal, 'jd-space': RadioTower,
+  'jd-echo': Disc3, 'jd-grid': Hourglass, 'jd-guard': Shield,
+  'jd-clipper': Activity, 'jd-stereo': SlidersHorizontal,
+  'jd-tremolo': RadioTower, 'jd-autopan': Disc3,
+};
 export function Catalog({ pick, active }: { pick: (req: Request) => void; active?: DeviceId }) {
   return (
     <div className="js-devices">
-      {deviceIds.map((id, i) => {
-        const Icon = icons[i];
+      {deviceIds.map((id) => {
+        const Icon = icons[id];
         return (
           <button
             key={id}
@@ -59,7 +64,7 @@ export function Catalog({ pick, active }: { pick: (req: Request) => void; active
           >
             <Icon size={17} />
             <span>
-              <small>{groups[i]}</small>
+              <small>{groupById[id]}</small>
               {names[id]}
             </span>
           </button>
@@ -622,7 +627,7 @@ export function Editor(props: Props) {
                 />
               </>
             )}
-            {(clean || echo || grid) && target !== 'returns' && (
+            {!guard && !space && target !== 'returns' && (
               <div className="js-row">
                 {!!c && (
                   <button onClick={() => patch({ range: range(start, end) })}>

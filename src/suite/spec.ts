@@ -5,10 +5,19 @@ export const names = {
   'jd-echo': 'JD Echo',
   'jd-grid': 'JD TimeGrid',
   'jd-guard': 'JD PeakGuard',
+  'jd-clipper': 'JD Clipper',
+  'jd-stereo': 'JD Stereo',
+  'jd-tremolo': 'JD Tremolo',
+  'jd-autopan': 'JD AutoPan',
 } as const;
 export type DeviceId = keyof typeof names;
 export const deviceIds = Object.keys(names) as DeviceId[];
-export const groups = ['Analyze', 'Repair', 'Space', 'Space', 'Creative', 'Dynamics'];
+export const groupById: Record<DeviceId, string> = {
+  'jd-key': 'Analyze', 'jd-clean': 'Repair', 'jd-space': 'Space', 'jd-echo': 'Space',
+  'jd-grid': 'Creative', 'jd-guard': 'Dynamics', 'jd-clipper': 'Dynamics',
+  'jd-stereo': 'Stereo', 'jd-tremolo': 'Modulation', 'jd-autopan': 'Modulation',
+};
+export const groups = deviceIds.map(id => groupById[id]);
 export const patterns = [
   'Normal',
   'Stutter 1/8',
@@ -67,8 +76,23 @@ const mix: Range = ['Mix %', 25, 0, 100],
   high: Range = ['High cut Hz', 7500, 500, 20000],
   depth: Range = ['Ducking dB', 0, 0, 36, 0.5];
 const scope = { mix, out, threshold, depth, attack, release };
+const wet: Range = ['Mix %', 100, 0, 100];
+const modulation = {
+  rate: ['Rate Hz', 2, 0.05, 20, 0.05] as Range,
+  depth: ['Depth %', 50, 0, 100] as Range,
+  mix: wet,
+};
 export const fields: Record<DeviceId, Record<string, Range>> = {
   'jd-key': {},
+  'jd-clipper': {
+    mode: options('Curve', ['Hard', 'Soft']),
+    drive: ['Drive dB', 0, 0, 24, 0.1],
+    ceiling: ['Ceiling dB', -1, -24, 0, 0.1],
+    mix: wet,
+  },
+  'jd-stereo': { width: ['Width %', 100, 0, 200], mix: wet },
+  'jd-tremolo': { ...modulation },
+  'jd-autopan': { ...modulation },
   'jd-clean': {
     mode: options('Mode', ['Live Clean', 'Learn Noise', 'Gate']),
     reduction: ['Reduction %', 80, 0, 100],
@@ -137,6 +161,10 @@ export const fields: Record<DeviceId, Record<string, Range>> = {
 };
 export const presets: Record<DeviceId, Record<string, Record<string, number>>> = {
   'jd-key': { Analyze: {} },
+  'jd-clipper': { 'Peak Trim': {}, 'Soft Drive': { mode: 1, drive: 4, mix: 75 } },
+  'jd-stereo': { 'Natural': {}, 'Wide': { width: 130 }, 'Mono': { width: 0 } },
+  'jd-tremolo': { 'Pulse': {}, 'Deep Pulse': { rate: 4, depth: 90 } },
+  'jd-autopan': { 'Slow Sweep': { rate: 0.5 }, 'Full Sweep': { rate: 1, depth: 100 } },
   'jd-clean': {
     'Bedroom Vocal': {},
     Ventilator: { minimum: 19, reduction: 88, smooth: 72 },
@@ -268,7 +296,9 @@ export function validDevice(s: Device) {
 }
 export const automatable = (id: DeviceId, k: string) =>
   Object.hasOwn(fields[id], k) &&
-  [
+  ((id === 'jd-clipper' && k === 'drive') ||
+   (id === 'jd-stereo' && k === 'width') ||
+   k === 'rate' || [
     'mix',
     'feed',
     'feedback',
@@ -282,7 +312,7 @@ export const automatable = (id: DeviceId, k: string) =>
     'reduction',
     'pan',
     'level',
-  ].includes(k);
+  ].includes(k));
 export function validRack(rows: Device[]) {
   return (
     Array.isArray(rows) &&

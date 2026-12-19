@@ -21,3 +21,13 @@ All 62 proposed devices now have candidate algorithms, runtime categories and va
 
 ## Stateful DSP milestone
 809cf8f adds BasicEffect adapter for four effects with stereo output, phase state and dry/wet. a934b1d adds bypass and mono width tests. Adapter is not yet called by Processor.run. Next: inspect all DeviceId consumers, extend spec/catalog and wire explicit dispatch, validate parameters and range transitions. Tests not executed; external source/license verification still open. No deployment.
+
+## 2026-12-19 · Shared processor integration
+
+This entry supersedes the earlier kernel-only status. The Tune X Escape fix is 7de8464. Its Actions run 50544929879 passed lint, build, rendering, Firefox and WebKit steps.
+
+JD Clipper, Stereo, Tremolo and AutoPan now use the existing Processor and jd-suite-v1. The shared catalog uses keyed icons and categories. Existing insert and master validation, presets, selection ranges and automation are reused. The four devices add zero reported delay and no tail. Returns remain Space and Echo only. Stereo width over 100% and AutoPan can increase peak levels. Clipper limits the wet sample only and does not guarantee true peak protection. No external DSP code or dependencies added.
+
+Local validation: Node 24 with TypeScript transformation and explicit local import extensions passed all eight basic DSP tests at this milestone. Range coverage spans 44.1, 48 and 96 kHz. A Node simulation of the worklet at 48 kHz with 128 frame blocks returned expected stereo samples for all four devices. Browser globals were simulated and the unused PeakGuard dependency was excluded. The local browser download failed. The new verify-basic-worklet.test.mjs checks the built worklet in Chromium via OfflineAudioContext. Check branch CI before acceptance.
+
+Next for ChatGPT: verify CI, review Production picker coverage, complete DSP sources and license records before expanding the collection. JDot should check actual device monitoring and export parity, audible range transitions, preset recall, keyboard and touch access, CPU and dropouts in both studios on target hardware. Record browser, sample rate, buffer, commit and results. No production release authorized.
