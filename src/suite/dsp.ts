@@ -1,4 +1,4 @@
-import { ParametricEQ, StereoCompressor, Saturator } from './mixingDSP';
+import { ParametricEQ, StereoCompressor, Saturator, Transient, DynamicEQ } from './mixingDSP';
 import { BasicEffect } from './basicDSP';
 import { delayMs, valueAt, latency, type Device } from './spec';
 import { Spectral } from './spectral';
@@ -106,7 +106,7 @@ export class Processor {
   gridDelayMs = 0;
   gridVol = 1;
   cleanGateOpen = true;
-  private insert?: BasicEffect | ParametricEQ | StereoCompressor | Saturator;
+  private insert?: BasicEffect | ParametricEQ | StereoCompressor | Saturator | Transient | DynamicEQ;
   private ring: Ring;
   private left: Peak;
   private right: Peak;
@@ -153,6 +153,8 @@ export class Processor {
     const p = d.params;
     if (d.id === 'jd-clipper' || d.id === 'jd-stereo' || d.id === 'jd-tremolo' || d.id === 'jd-autopan')
       this.insert = new BasicEffect(d.id, rate);
+    else if (d.id === 'jd-transient') this.insert = new Transient(rate);
+    else if (d.id === 'jd-dynamic-eq') this.insert = new DynamicEQ(rate);
     else if (d.id === 'jd-saturator') this.insert = new Saturator();
     else if (d.id === 'jd-eq') this.insert = new ParametricEQ(rate);
     else if (d.id === 'jd-compressor') this.insert = new StereoCompressor(rate);

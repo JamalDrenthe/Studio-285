@@ -5,6 +5,8 @@ export const names = {
   'jd-echo': 'JD Echo',
   'jd-grid': 'JD TimeGrid',
   'jd-guard': 'JD PeakGuard',
+  'jd-transient': 'JD Transient',
+  'jd-dynamic-eq': 'JD Dynamic EQ',
   'jd-gate': 'JD Gate',
   'jd-saturator': 'JD Saturator',
   'jd-eq': 'JD Parametric EQ',
@@ -18,6 +20,7 @@ export type DeviceId = keyof typeof names;
 export const deviceIds = Object.keys(names) as DeviceId[];
 export const groupById: Record<DeviceId, string> = {
   'jd-key': 'Analyze', 'jd-clean': 'Repair', 'jd-space': 'Space', 'jd-echo': 'Space',
+  'jd-transient': 'Dynamics', 'jd-dynamic-eq': 'EQ',
   'jd-gate': 'Dynamics', 'jd-saturator': 'Color',
   'jd-eq': 'EQ', 'jd-compressor': 'Dynamics',
   'jd-grid': 'Creative', 'jd-guard': 'Dynamics', 'jd-clipper': 'Dynamics',
@@ -90,6 +93,20 @@ const modulation = {
 };
 export const fields: Record<DeviceId, Record<string, Range>> = {
   'jd-key': {},
+  'jd-transient': {
+    punch: ['Attack dB', 4, -12, 12, 0.1],
+    sustain: ['Sustain dB', 0, -12, 12, 0.1],
+    windowMs: ['Window ms', 25, 5, 100],
+    release, out, mix: wet,
+  },
+  'jd-dynamic-eq': {
+    frequency: ['Center Hz', 3000, 20, 20000],
+    q: ['Q', 2, 0.2, 12, 0.1],
+    threshold: ['Threshold dB', -24, -80, 0, 0.1],
+    ratio: ['Ratio', 3, 1, 20, 0.1],
+    rangeDb: ['Range dB', -6, -18, 18, 0.1],
+    attack, release, out, mix: wet,
+  },
   'jd-gate': {
     threshold: ['Threshold dB', -42, -90, 0, 0.1],
     hysteresis: ['Hysteresis dB', 5, 0, 24, 0.1],
@@ -189,6 +206,16 @@ export const fields: Record<DeviceId, Record<string, Range>> = {
 };
 export const presets: Record<DeviceId, Record<string, Record<string, number>>> = {
   'jd-key': { Analyze: {} },
+  'jd-transient': {
+    'Drum Snap': {},
+    'Soft Pick': { punch: -5, sustain: 2, windowMs: 15 },
+    'Short Room': { punch: 2, sustain: -6, windowMs: 40, release: 120 },
+  },
+  'jd-dynamic-eq': {
+    'Tame Presence': {},
+    'Low Mid Control': { frequency: 280, q: 1.4, threshold: -30, rangeDb: -4, attack: 15 },
+    'Air Lift': { frequency: 8500, q: 1, rangeDb: 3, threshold: -36, ratio: 2 },
+  },
   'jd-gate': {
     'Vocal Pause': {},
     'Tight Drums': { threshold: -30, hysteresis: 3, attack: 0.2, hold: 25, release: 50, minimum: 60 },
@@ -344,7 +371,9 @@ export function validDevice(s: Device) {
 }
 export const automatable = (id: DeviceId, k: string) =>
   Object.hasOwn(fields[id], k) &&
-  ((id === 'jd-eq' && ['lowGain', 'midGain', 'highGain'].includes(k)) ||
+  ((id === 'jd-transient' && (k === 'punch' || k === 'sustain')) ||
+   (id === 'jd-dynamic-eq' && (k === 'rangeDb' || k === 'ratio')) ||
+   (id === 'jd-eq' && ['lowGain', 'midGain', 'highGain'].includes(k)) ||
    (id === 'jd-compressor' && k === 'ratio') ||
    ((id === 'jd-clipper' || id === 'jd-saturator') && k === 'drive') ||
    (id === 'jd-stereo' && k === 'width') ||

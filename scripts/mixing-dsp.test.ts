@@ -6,7 +6,7 @@ import { TempoMap } from '../src/tempo/tempoMap';
 
 const rates = [44100, 48000, 96000];
 const map = new TempoMap(120);
-const ids = ['jd-eq', 'jd-compressor', 'jd-gate', 'jd-saturator'] as const;
+const ids = ['jd-transient', 'jd-dynamic-eq', 'jd-eq', 'jd-compressor', 'jd-gate', 'jd-saturator'] as const;
 
 test('mixing inserts validate presets, automation and dry signals', () => {
   for (const id of ids) for (const name of Object.keys(presets[id])) {
@@ -25,7 +25,7 @@ test('mixing inserts validate presets, automation and dry signals', () => {
     d.enabled = false;
     fx.run(0.7, -0.3, 0.3);
     assert.equal(fx.r, -0.3);
-    const invalid = { 'jd-eq': 'midQ', 'jd-compressor': 'ratio', 'jd-gate': 'hold', 'jd-saturator': 'drive' };
+    const invalid = { 'jd-transient': 'windowMs', 'jd-dynamic-eq': 'q', 'jd-eq': 'midQ', 'jd-compressor': 'ratio', 'jd-gate': 'hold', 'jd-saturator': 'drive' };
     d.params[invalid[id]] = -1;
     assert.ok(!validDevice(d));
   }
@@ -188,4 +188,65 @@ test('Drum Crunch keeps the 18 kHz alias of a 10 kHz sine below minus 45 dBc', (
   }
   assert.ok(Math.hypot(a, b) > 1000);
   assert.ok(20 * Math.log10(Math.hypot(c, e) / Math.hypot(a, b)) < -45);
+});
+
+test('transient separates onset from sustain and preserves the stereo ratio', () => {
+  for (const rate of rates) {
+    const d = device('jd-transient');
+    Object.assign(d.params, { punch: 6, sustain: -6 });
+    const fx = new Processor(d, rate, map);
+    fx.run(0.1, -0.5, 0);
+    assert.ok(fx.r < -0.95);
+    for (let i = 1; i < rate / 2; i++) {
+      fx.run(0.1, -0.5, i / rate);
+      assert.ok(Math.abs(fx.r + 5 * fx.l) < 1e-12);
+    }
+    assert.ok(Math.abs(fx.l - 0.1 * 10 ** (-6 / 20)) < 1e-7);
+  }
+});
+
+test('transient sustain automation follows a steady tone and leaves silence silent', () => {
+  const d = device('jd-transient');
+  d.automation = { sustain: { shape: 'linear', points: [[0, 0], [240, 6]] } };
+  assert.ok(validDevice(d));
+  const fx = new Processor(d, 48000, map);
+  for (let i = 0; i < 24000; i++) fx.run(0.25, 0, i / 48000);
+  assert.ok(Math.abs(fx.l - 0.25 * 10 ** (6 / 20)) < 1e-6);
+  fx.run(0, 0, 0.5);
+  assert.equal(fx.l, 0);
+  assert.equal(fx.r, 0);
+});
+
+test('dynamic EQ changes only loud in-band tones and caps both directions', () => {
+  for (const rate of rates) for (const rangeDb of [-6, 4]) {
+    for (const [frequency, level] of [[1000, 0.5], [1000, 0.01], [100, 0.5]]) {
+      const d = device('jd-dynamic-eq');
+      Object.assign(d.params, { frequency: 1000, q: 4, threshold: -24, rangeDb, attack: 1 });
+      const fx = new Processor(d, rate, map);
+      let input = 0, output = 0;
+      for (let i = 0; i < rate / 5; i++) {
+        const x = level * Math.cos(2 * Math.PI * frequency * i / rate);
+        fx.run(x, -x * 0.25, i / rate);
+        assert.ok(Math.abs(fx.l + 4 * fx.r) < 1e-10);
+        if (i >= rate / 10) { input += x * x; output += fx.l * fx.l; }
+      }
+      const expected = frequency === 1000 && level > 0.1 ? rangeDb : 0;
+      assert.ok(Math.abs(10 * Math.log10(output / input) - expected) < 0.01);
+    }
+  }
+});
+
+test('dynamic EQ survives extreme Q, low sample rates and signed range automation', () => {
+  for (const frequency of [20, 20000]) {
+    const d = device('jd-dynamic-eq');
+    Object.assign(d.params, { frequency, q: 12, threshold: -80, attack: 0.1 });
+    d.automation = { rangeDb: { shape: 'linear', points: [[0, -18], [480, 18]] } };
+    assert.ok(validDevice(d));
+    const fx = new Processor(d, 16000, map);
+    for (let i = 0; i < 32000; i++) {
+      fx.run(i === 0 ? 1 : 0, 0, i / 16000);
+      assert.ok(Number.isFinite(fx.l) && Math.abs(fx.l) < 8 && fx.r === 0);
+    }
+    assert.ok(Math.abs(fx.l) < 1e-7);
+  }
 });

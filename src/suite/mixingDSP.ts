@@ -167,3 +167,87 @@ export class Saturator {
     this.pos = (pos + 1) & 15;
   }
 }
+
+const smoothing = (ms: number, rate: number) => -Math.expm1(-1000 / (ms * rate));
+
+// A shared detector keeps attacks on either channel in the same stereo position.
+export class Transient {
+  private fast = 0;
+  private slow = 0;
+  private rise = 0;
+  private fall = 0;
+  private slowRise = 0;
+  private slowFall = 0;
+  private output = 1;
+  l = 0;
+  r = 0;
+  constructor(private rate: number) {}
+  configure(p: Record<string, number>) {
+    this.rise = smoothing(0.5, this.rate);
+    this.fall = smoothing(8, this.rate);
+    this.slowRise = smoothing(p.windowMs, this.rate);
+    this.slowFall = smoothing(p.release, this.rate);
+    this.output = amplitude(p.out);
+  }
+  process(l: number, r: number, p: Record<string, number>, inside: boolean) {
+    const peak = Math.max(Math.abs(l), Math.abs(r));
+    this.fast += (peak - this.fast) * (peak > this.fast ? this.rise : this.fall);
+    this.slow += (peak - this.slow) * (peak > this.slow ? this.slowRise : this.slowFall);
+    const onset = Math.max(0, this.fast - this.slow) / Math.max(1e-6, this.fast);
+    const level = amplitude(p.sustain + (p.punch - p.sustain) * onset) * this.output;
+    const gain = inside ? 1 + (level - 1) * p.mix / 100 : 1;
+    this.l = l * gain;
+    this.r = r * gain;
+  }
+}
+
+// RBJ constant peak bandpass. Only the parallel gain changes with level,
+// so fast dynamics never relocate filter poles.
+export class DynamicEQ {
+  private b = 0;
+  private a1 = 0;
+  private a2 = 0;
+  private l1 = 0;
+  private l2 = 0;
+  private r1 = 0;
+  private r2 = 0;
+  private peak = 0;
+  private up = 0;
+  private down = 0;
+  private threshold = 1;
+  private slope = 0;
+  private output = 1;
+  l = 0;
+  r = 0;
+  constructor(private rate: number) {}
+  configure(p: Record<string, number>) {
+    const w = 2 * Math.PI * Math.min(0.49, p.frequency / this.rate);
+    const alpha = Math.sin(w) / (2 * p.q);
+    this.b = alpha / (1 + alpha);
+    this.a1 = -2 * Math.cos(w) / (1 + alpha);
+    this.a2 = (1 - alpha) / (1 + alpha);
+    this.up = smoothing(p.attack, this.rate);
+    this.down = smoothing(p.release, this.rate);
+    this.threshold = amplitude(p.threshold);
+    this.slope = 1 - 1 / p.ratio;
+    this.output = amplitude(p.out);
+  }
+  process(l: number, r: number, p: Record<string, number>, inside: boolean) {
+    const left = this.b * l + this.l1, right = this.b * r + this.r1;
+    this.l1 = this.l2 - this.a1 * left;
+    this.l2 = -this.b * l - this.a2 * left;
+    this.r1 = this.r2 - this.a1 * right;
+    this.r2 = -this.b * r - this.a2 * right;
+    const x = Math.max(Math.abs(left), Math.abs(right));
+    this.peak += (x - this.peak) * (x > this.peak ? this.up : this.down);
+    let delta = 0;
+    if (this.peak > this.threshold && this.slope && p.rangeDb) {
+      const over = 20 * Math.log10(this.peak / this.threshold);
+      const change = Math.min(Math.abs(p.rangeDb), this.slope * over);
+      delta = amplitude(Math.sign(p.rangeDb) * change) - 1;
+    }
+    const mix = inside ? p.mix / 100 : 0;
+    this.l = l + mix * ((l + delta * left) * this.output - l);
+    this.r = r + mix * ((r + delta * right) * this.output - r);
+  }
+}

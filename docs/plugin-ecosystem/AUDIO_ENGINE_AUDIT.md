@@ -20,7 +20,7 @@ Inspect suite graph, edit, storage validation, preview and production integratio
 
 ## Follow up by ChatGPT
 
-The initial six device registry now has eight additional entries. The Vocal catalog uses keyed metadata. Linked Production playback receives jdRack and jdSuite through sharedArrangement.ts. Browser rendering and serialized rack restoration passed in run 206. Verify full mixer exports and direct Production editing separately. ChatGPT owns installation, build, tests and remaining audit work.
+The initial six device registry now has ten additional entries. The Vocal catalog uses keyed metadata. Linked Production playback receives jdRack and jdSuite through sharedArrangement.ts. Browser rendering and serialized rack restoration passed in run 206. Verify full mixer exports and direct Production editing separately. ChatGPT owns installation, build, tests and remaining audit work.
 
 ## EQ and compressor reuse review
 
@@ -29,3 +29,7 @@ src/vocal/equalizer.ts connects native high pass, shelf and mid filters. public/
 ## Gate and saturation reuse review
 
 JD Gate shares the Denoise detector and range fades. Its initial gain equals the closed floor. Legacy Denoise retains its original startup state and hum filtering. JD Echo uses tanh in a feedback path and JD Clipper uses a ceiling. JD Saturator instead normalizes its curve at unit input and filters the nonlinear residual. The rack latency contract aligns the 15 sample delay, including dry mix and selection boundaries.
+
+## Transient and Dynamic EQ review
+
+No dedicated equivalents were found in the inspected vocal worklet, vocal EQ, DawAudioEngine or suite processor. Both additions use the shared processor and catalog. Dynamic EQ uses a fixed parallel bandpass with a level dependent gain. It keeps filter coefficients independent of detector modulation. No extra graph, dependency or reported latency.

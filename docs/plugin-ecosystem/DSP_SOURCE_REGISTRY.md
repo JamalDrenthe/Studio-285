@@ -1,8 +1,8 @@
 # DSP source registry
 
-Reviewed 19 December 2026. Eight of 62 proposed devices have implementation notes. The other 54 entries in dsp-registry.json remain candidates. References document related mathematics. No source code, assets or dependencies were imported from them. The review does not grant permission to redistribute their content or certify commercial rights for the entire project. Check licenses separately before importing any implementation.
+Updated 20 December 2026. Ten of 62 proposed devices have implementation notes. The other 52 entries in dsp-registry.json remain candidates. References document related mathematics. No source code, assets or dependencies were imported from them. The review does not grant permission to redistribute their content or certify commercial rights for the entire project. Check licenses separately before importing any implementation.
 
-The local sources are src/suite/basicDSP.ts and src/suite/mixingDSP.ts. Shared processing uses Processor.run in src/suite/dsp.ts. See fields and presets in src/suite/spec.ts for allowed ranges. All eight use linear wet interpolation y=x+(wet-x)*mix/100. Modulation advances by 2*pi*rate/sampleRate radians per frame, wrapping at 2*pi. The oscillator continues outside a selected range. A disabled device passes the input through. Only the Saturator reports added delay, 15 samples. No extra effect tail is requested. Costs below describe operations, not benchmarks.
+The local sources are src/suite/basicDSP.ts and src/suite/mixingDSP.ts. Shared processing uses Processor.run in src/suite/dsp.ts. See fields and presets in src/suite/spec.ts for allowed ranges. All ten use linear wet interpolation y=x+(wet-x)*mix/100. Modulation advances by 2*pi*rate/sampleRate radians per frame, wrapping at 2*pi. The oscillator continues outside a selected range. A disabled device passes the input through. Only the Saturator reports added delay, 15 samples. No extra effect tail is requested. Costs below describe operations, not benchmarks.
 
 ## JD Clipper
 
@@ -61,6 +61,20 @@ Controls include threshold, hysteresis, minimum, attack, hold, release, mix. Lin
 Controls include drive, out, mix. Two symmetric 31 tap halfband FIR stages and four tanh calls per stereo frame at nonzero drive. 15 samples of reported latency. Aliasing reduced, still possible. No peak limiter. Drive, output and mix support automation.
 
 The Saturator uses a Blackman windowed sinc with a direct center phase and a symmetric interpolation phase. See [Neil Robertson on halfband decimation](https://www.dsprelated.com/blogimages/NeilRobertson/Cascaded_Multiplierless_Halfband_Decimators.pdf) for design context. At 48 kHz, a one second 10 kHz sine with peak 0.5 through Drum Crunch produced an 18 kHz component at minus 15.95 dBc before filtering and minus 51.58 dBc after. This test measures one alias frequency only.
+
+## JD Transient
+
+[SPL, Transient Designer 2 control reference](https://spl.audio/wp-content/uploads/transient_designer_2_9946_manual.pdf#page=10) provides design context. Fast and slow followers track max(abs(L),abs(R)) using 1-exp(-1000/(Fs*ms)). Onset=max(0,fast-slow)/max(fast,1e-6). Wet gain in dB=sustain+(punch-sustain)*onset+out.
+
+Controls include punch, sustain, windowMs, release, out, mix. Two one pole followers, one shared stereo gain per sample. Broadband. Fast attack and release are fixed at 0.5 and 8 ms. Window and release control the slow follower. No lookahead or peak limiting.
+
+## JD Dynamic EQ
+
+[Robert Bristow-Johnson, Audio EQ Cookbook](https://www.w3.org/TR/audio-eq-cookbook/) provides design context. w=2*pi*min(f/Fs,0.49), alpha=sin(w)/(2Q). Divide b=[alpha,0,-alpha] and a=[1+alpha,-2*cos(w),1-alpha] by a[0]. Track the stereo band peak with attack and release. Gain in dB=sign(range)*min(abs(range),max(0,levelDb-threshold)*(1-1/ratio)). Add (10^(gain/20)-1)*band to dry before wet output trim.
+
+Controls include frequency, q, threshold, ratio, rangeDb, attack, release, out, mix. One stereo biquad and linked envelope. Logarithm and gain conversion above threshold. One band per insert. No external sidechain. Center and Q are static during playback. Positive range may increase peaks.
+
+The [FabFilter dynamic EQ guide](https://www.fabfilter.com/help/pro-q/using/dynamic-eq) describes dynamic band controls. This implementation uses a fixed bandpass filter with variable parallel gain. The transient detector uses one normalized envelope difference. Neither implementation aims to reproduce a commercial processor exactly.
 
 ## Reproduction
 

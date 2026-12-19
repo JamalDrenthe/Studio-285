@@ -94,6 +94,7 @@ test('linked insert presets retain stereo PCM through the editor WAV encoder', a
     device('jd-clipper', 'Soft Drive'), device('jd-stereo', 'Wide'),
     device('jd-tremolo', 'Deep Pulse'), device('jd-autopan', 'Full Sweep'),
     device('jd-eq', 'Vocal Clarity'), device('jd-compressor', 'Smooth Lead'),
+    device('jd-transient', 'Soft Pick'), device('jd-dynamic-eq', 'Low Mid Control'),
     device('jd-gate', 'Vocal Pause'), device('jd-saturator', 'Warm Touch'),
   ];
   inserts[1].automation = { width: { shape: 'linear', points: [[0, 100], [480, 145]] } };
