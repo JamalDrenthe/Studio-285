@@ -1,9 +1,10 @@
 import type { DawProjectSnapshot, PianoRollNote, PlaylistClip, PlaylistTrack } from '../types/daw';
+import { validJDInstrument, type JDInstrumentInstance } from '../instruments/types';
 import { readMidi } from './midiImport';
 import { stemName } from './studioZip';
 
 type Sample = {id:string; name:string};
-export type MidiOverlay = {name:string; sample?:Sample&{root:number}; drums?:Record<number,Sample>; muted?:boolean; startMs?:number;
+export type MidiOverlay = {name:string; sample?:Sample&{root:number}; drums?:Record<number,Sample>; instrument?:JDInstrumentInstance; muted?:boolean; startMs?:number;
   notes:[pitch:number,channel:number,velocity:number,timeMs:number,durationMs:number,muted?:1][]};
 type Arrangement = Pick<DawProjectSnapshot,'bpm'|'playlistTracks'|'playlistClips'|'pianoRollNotes'>;
 
@@ -11,9 +12,9 @@ export function buildMidiRows(overlays: MidiOverlay[], s: Arrangement) {
  const tracks: PlaylistTrack[] = [], clips: PlaylistClip[] = [], notes: PianoRollNote[] = [];
  let nextId = Math.max(0,...s.playlistTracks.map(t=>t.id))+1;
  const factor = s.bpm/15000;
- for(const {name,sample,drums,notes:parsed,muted,startMs} of overlays) {
-  if(s.playlistClips.some(c=>c.midi&&c.name===name)||clips.some(c=>c.name===name)||!parsed.length) continue;
-  const lengthBars=Math.max(1/16, Math.ceil(Math.max(...parsed.map(n=>(n[3]+n[4])*factor)))/16);
+ for(const {name,sample,drums,instrument,notes:parsed,muted,startMs} of overlays) {
+  if(s.playlistClips.some(c=>c.midi&&c.name===name)||clips.some(c=>c.name===name)||(!parsed.length&&!instrument)) continue;
+  const lengthBars=parsed.length ? Math.max(1/16, Math.ceil(Math.max(...parsed.map(n=>(n[3]+n[4])*factor)))/16) : 4;
   const startBar = 1 + (startMs ?? 0)*factor/16;
   if(startBar + lengthBars > 91) throw Error('MIDI exceeds the 90 bar playlist.');
   const source=s.playlistTracks.find(t=>t.name.toLowerCase()===name.toLowerCase());
@@ -22,7 +23,8 @@ export function buildMidiRows(overlays: MidiOverlay[], s: Arrangement) {
    mixerInsert:source?.mixerInsert??9,muted:muted ?? false,solo:false,icon:'music'});
   clips.push({id,name,trackId,startBar,lengthBars,color,type:'pattern',midi:{
    ...(sample?{sampleId:'spliced:'+sample.id,sampleName:sample.name,root:sample.root}:{}),
-   ...(drums?{drums:Object.fromEntries(Object.entries(drums).map(([key,v])=>[key,{...v,id:'spliced:'+v.id}]))}:{})
+   ...(drums?{drums:Object.fromEntries(Object.entries(drums).map(([key,v])=>[key,{...v,id:'spliced:'+v.id}]))}:{}),
+   ...(instrument?{jdInstrument:instrument}:{})
   }});
   notes.push(...parsed.map(([pitch,channel,velocity,when,duration,noteMuted])=>({id:crypto.randomUUID(),startStep:when*factor,durationSteps:duration*factor,
    midiClipId:id,midiChannel:channel,muted:!!noteMuted,pitch,velocity:velocity/127,pan:0,release:.5,pitchFine:0,cutoff:.5,resonance:0,color})));
@@ -64,7 +66,7 @@ export function captureMidiOverlays(s:Arrangement): MidiOverlay[] {
     if(n.muted) note.push(1);
     return [note];
   });
-  return notes.length ? [{name:c.name,muted:!!c.muted||!!s.playlistTracks.find(t=>t.id===c.trackId)?.muted,startMs:Math.round((c.startBar-1)*16*factor),...(sample?{sample}:{}),...(Object.keys(drums).length?{drums}:{}),notes}] : [];
+  return notes.length || midi.jdInstrument ? [{name:c.name,muted:!!c.muted||!!s.playlistTracks.find(t=>t.id===c.trackId)?.muted,startMs:Math.round((c.startBar-1)*16*factor),...(sample?{sample}:{}),...(Object.keys(drums).length?{drums}:{}),...(midi.jdInstrument?{instrument:midi.jdInstrument}:{}),notes}] : [];
  });
 }
 export type MidiCatalogItem = {id:string; path:string; bytes:number};
@@ -122,6 +124,7 @@ export function validateMidiOverlays(input:unknown): input is MidiOverlay[] {
    o&&label(o.name,100)&&(o.muted===undefined||typeof o.muted==='boolean')&&
    (o.startMs===undefined||whole(o.startMs,0,600000))&&
    (!o.sample||isSample(o.sample)&&whole(o.sample.root,0,127))&&
+   (!o.instrument||validJDInstrument(o.instrument))&&
    (!o.drums||(typeof o.drums==='object'&&!Array.isArray(o.drums)&&
       Object.entries(o.drums).every(([key,v])=>/^\d{1,3}$/.test(key)&&whole(+key,0,127)&&isSample(v))))&&
    Array.isArray(o.notes)&&(count+=o.notes.length)<=8000&&o.notes.every((n:unknown)=>Array.isArray(n)&&

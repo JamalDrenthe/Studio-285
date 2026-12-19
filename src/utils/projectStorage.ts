@@ -1,4 +1,5 @@
 import {validRack,validSuite} from '../suite/spec'
+import { validJDInstrument } from '../instruments/types';
 import { clampBpm, validateTempoAutomation, validateTempoSegments, validateTimeSignature } from '../tempo/tempoMap';
 import { DAW_BRAND } from '../config/brand';
 import {
@@ -136,6 +137,7 @@ function isValidSnapshot(candidate: unknown): candidate is DawProjectSnapshot {
       (ch.jdSuite===undefined||validSuite(ch.jdSuite))&&(ch.jdAux===undefined||ch.jdAux&&Object.values(ch.jdAux).every(x=>Number.isFinite(x)&&x>=0&&x<=100))) &&
     Array.isArray(s.playlistTracks) &&
     Array.isArray(s.playlistClips) &&
+    s.playlistClips.every((c) => c && (!c.midi?.jdInstrument || validJDInstrument(c.midi.jdInstrument))) &&
     Array.isArray(s.stepRows) &&
     Array.isArray(s.pianoRollNotes)
   );
