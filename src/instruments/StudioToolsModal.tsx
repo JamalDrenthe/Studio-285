@@ -104,6 +104,9 @@ export const StudioToolsModal: React.FC<StudioToolsModalProps> = ({
   // Chromatic Tuner state
   const [a4, setA4] = useState(440);
   const [micActive, setMicActive] = useState(false);
+  const [micPending, setMicPending] = useState(false);
+  const micAttempt = useRef(0);
+  const pendingRef = useRef(false);
   const [tunerError, setTunerError] = useState('');
   const [tunerReading, setTunerReading] = useState<{
     note: string;
@@ -125,6 +128,9 @@ export const StudioToolsModal: React.FC<StudioToolsModalProps> = ({
   const [statusMsg, setStatusMsg] = useState('Klaar · lokale analyse- en harmoniehulpmiddelen');
 
   const stopTuner = () => {
+    micAttempt.current++;
+    pendingRef.current = false;
+    setMicPending(false);
     if (rafRef.current) {
       cancelAnimationFrame(rafRef.current);
       rafRef.current = 0;
@@ -132,7 +138,7 @@ export const StudioToolsModal: React.FC<StudioToolsModalProps> = ({
     streamRef.current?.getTracks().forEach((tr) => tr.stop());
     streamRef.current = null;
     if (tunerCtxRef.current) {
-      void tunerCtxRef.current.close();
+      void tunerCtxRef.current.close().catch(()=>{});
       tunerCtxRef.current = null;
     }
     setMicActive(false);
@@ -143,10 +149,7 @@ export const StudioToolsModal: React.FC<StudioToolsModalProps> = ({
     const el = dialogRef.current;
     if (el && !el.open) el.showModal();
     const onVis = () => {
-      if (document.hidden && rafRef.current) {
-        cancelAnimationFrame(rafRef.current);
-        rafRef.current = 0;
-      }
+      if (document.hidden) stopTuner();
     };
     document.addEventListener('visibilitychange', onVis);
     return () => {
@@ -158,6 +161,7 @@ export const StudioToolsModal: React.FC<StudioToolsModalProps> = ({
 
   const toggleMicTuner = async () => {
     setTunerError('');
+    if (pendingRef.current) return;
     if (micActive) {
       stopTuner();
       setStatusMsg('Chromatische tuner gestopt.');
@@ -167,13 +171,22 @@ export const StudioToolsModal: React.FC<StudioToolsModalProps> = ({
       setTunerError('Microfooninvoer is niet beschikbaar in deze browser.');
       return;
     }
+    const attempt = ++micAttempt.current;
+    pendingRef.current = true;
+    setMicPending(true);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false },
       });
+      if (attempt !== micAttempt.current || !dialogRef.current?.open || document.hidden) {
+        stream.getTracks().forEach(track=>track.stop());
+        return;
+      }
       streamRef.current = stream;
       const ctx = new AudioContext();
       tunerCtxRef.current = ctx;
+      if (ctx.state === 'suspended') await ctx.resume();
+      if (attempt !== micAttempt.current) return;
       const src = ctx.createMediaStreamSource(stream);
       const analyser = ctx.createAnalyser();
       analyser.fftSize = 4096;
@@ -203,8 +216,15 @@ export const StudioToolsModal: React.FC<StudioToolsModalProps> = ({
       };
       rafRef.current = requestAnimationFrame(poll);
     } catch (e) {
-      stopTuner();
-      setTunerError(e instanceof Error ? e.message : 'Microfoontoegang geweigerd.');
+      if (attempt === micAttempt.current) {
+        stopTuner();
+        setTunerError(e instanceof Error ? e.message : 'Microfoontoegang geweigerd.');
+      }
+    } finally {
+      if (attempt === micAttempt.current) {
+        pendingRef.current = false;
+        setMicPending(false);
+      }
     }
   };
 
@@ -277,7 +297,7 @@ export const StudioToolsModal: React.FC<StudioToolsModalProps> = ({
             className="jdi-btn"
             aria-selected={tab === 'fifths'}
             aria-pressed={tab === 'fifths'}
-            onClick={() => setTab('fifths')}
+            onClick={() => { stopTuner(); setTab('fifths'); }}
           >
             <Compass size={14} /> Kwintencirkel
           </button>
@@ -318,9 +338,10 @@ export const StudioToolsModal: React.FC<StudioToolsModalProps> = ({
                 type="button"
                 className={`jdi-btn${micActive ? ' is-active' : ' is-primary'}`}
                 aria-pressed={micActive}
+                disabled={micPending}
                 onClick={() => void toggleMicTuner()}
               >
-                {micActive ? <MicOff size={14} /> : <Mic size={14} />} {micActive ? 'Stop Tuner' : 'Start Microfoon'}
+                {micActive ? <MicOff size={14} /> : <Mic size={14} />} {micPending ? 'Wacht op microfoon' : micActive ? 'Stop Tuner' : 'Start Microfoon'}
               </button>
             </div>
 
@@ -436,7 +457,7 @@ export const StudioToolsModal: React.FC<StudioToolsModalProps> = ({
               </div>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(240px, 280px) 1fr', gap: 16, alignItems: 'center' }}>
+            <div className="jdi-fifths-layout">
               <svg viewBox="0 0 280 280" style={{ width: '100%', maxWidth: 280, margin: 'auto' }} role="group" aria-label="Kwintencirkel 12 toonsoorten">
                 <circle cx="140" cy="140" r="122" fill="rgba(15,23,42,0.75)" stroke="rgba(148,163,184,0.22)" strokeWidth="1.5" />
                 <circle cx="140" cy="140" r="78" fill="rgba(10,16,28,0.85)" stroke="rgba(148,163,184,0.18)" strokeWidth="1" />

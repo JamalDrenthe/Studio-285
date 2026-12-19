@@ -93,6 +93,29 @@ test('JD instruments can be selected and record MIDI in Vocal Studio and Product
         preservesInstrument:back[0].instrument.uid===inst.uid&&back[0].notes.length===2,cut};
     });
     assert.deepEqual(transfer,{vocalsShowsRack:true,productionShowsVocal:true,preservesInstrument:true,cut:true});
+    await page.evaluate(()=>{
+      window.fixtureTracksStopped=0;
+      navigator.mediaDevices.getUserMedia=()=>new Promise(resolve=>{
+        window.finishFixtureMic=()=>resolve({getTracks:()=>[{stop:()=>window.fixtureTracksStopped++}]});
+      });
+    });
+    await btn('Tuner').click();
+    const tools=page.getByRole('dialog',{name:'JD Analyse en Hulpmiddelen'});
+    await tools.getByRole('button',{name:'Start Microfoon',exact:true}).click();
+    await tools.getByRole('button',{name:'Wacht op microfoon'}).waitFor();
+    await tools.getByRole('button',{name:'Sluit hulpmiddelen'}).click();
+    await tools.waitFor({state:'hidden'});
+    await page.evaluate(()=>window.finishFixtureMic());
+    await page.waitForFunction(()=>window.fixtureTracksStopped===1);
+    await page.setViewportSize({width:320,height:780});
+    await btn('Kwintencirkel').click();
+    const wheel=tools.getByRole('group',{name:'Kwintencirkel 12 toonsoorten'});
+    await wheel.waitFor();
+    const widths=await tools.evaluate(el=>({visible:el.clientWidth,content:el.scrollWidth}));
+    assert.ok(widths.content<=widths.visible+1,'harmony tools fit handheld screens');
+    await wheel.getByRole('button',{name:/G Major/}).focus();
+    await page.keyboard.press('Enter');
+    await tools.getByRole('heading',{name:/Kwintencirkel.*G Major/}).waitFor();
     assert.deepEqual(errors,[]);
   } finally {await browser?.close();await server.close();}
 });
