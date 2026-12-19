@@ -18,4 +18,4 @@ Vocal Studio -> vocalRouting; Production -> dawRouting; both -> plan -> prepareS
 Start with stateless or low-state effects: Clipper, Stereo, Tremolo, AutoPan, then EQ and Compressor. Test unity settings, bypass, finite output, stereo behavior, automation, offline/live parity. ChatGPT runs lint, tests, build and browser audio checks and follows up on failures.
 
 ## Current limitations
-Four inserts are integrated. See [the work log](IMPLEMENTATION_PLAN_AND_STATUS.md) for evidence and outstanding checks. No production deployment. Existing rack cap is 16 slots; shared returns cap is two. Changes to these limits require explicit validation and performance tests.
+Six inserts are integrated. See [the work log](IMPLEMENTATION_PLAN_AND_STATUS.md) for evidence and outstanding checks. No production deployment. Existing rack cap is 16 slots; shared returns cap is two. Changes to these limits require explicit validation and performance tests.

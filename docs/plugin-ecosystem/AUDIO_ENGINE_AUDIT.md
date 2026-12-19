@@ -1,6 +1,6 @@
 # JD Audio Plugin Ecosystem: initial audit
 
-Historical baseline before the four new inserts. See [the work log](IMPLEMENTATION_PLAN_AND_STATUS.md) for current validation.
+Historical baseline before suite expansion. See [the work log](IMPLEMENTATION_PLAN_AND_STATUS.md) for current validation.
 
 ## Evidence
 - package.json: React 19, Vite 8, TypeScript 7 declared; existing @audio/tune family, @audio/dynamics-limiter, signalsmith-stretch, @soundtouchjs/audio-worklet, @sapphi-red/web-noise-suppressor, libsonare, Tone and Three. Verify lockfile and licenses before adding dependencies.
@@ -20,4 +20,8 @@ Inspect suite graph, edit, storage validation, preview and production integratio
 
 ## Follow up by ChatGPT
 
-The initial six device registry now has four additional entries. The Vocal catalog uses keyed metadata. Linked Production playback receives jdRack and jdSuite through sharedArrangement.ts. Browser rendering and serialized rack restoration passed in run 206. Verify full mixer exports and direct Production editing separately. ChatGPT owns installation, build, tests and remaining audit work.
+The initial six device registry now has six additional entries. The Vocal catalog uses keyed metadata. Linked Production playback receives jdRack and jdSuite through sharedArrangement.ts. Browser rendering and serialized rack restoration passed in run 206. Verify full mixer exports and direct Production editing separately. ChatGPT owns installation, build, tests and remaining audit work.
+
+## EQ and compressor reuse review
+
+src/vocal/equalizer.ts connects native high pass, shelf and mid filters. public/worklets/vocal.js contains the linked StudioCompressor detector. src/audio/DawAudioEngine.ts uses native EQ filters and DynamicsCompressorNode. These depend on their respective graphs. mixingDSP.ts uses the same linked detector principle and adds a variable knee, plus three independent peaking sections inside the existing suite processor. No additional context, duplicate automatic processing or project migration. Users can deliberately stack these inserts with their original mixer settings.

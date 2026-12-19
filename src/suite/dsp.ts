@@ -1,3 +1,4 @@
+import { ParametricEQ, StereoCompressor } from './mixingDSP';
 import { BasicEffect } from './basicDSP';
 import { delayMs, valueAt, latency, type Device } from './spec';
 import { Spectral } from './spectral';
@@ -105,7 +106,7 @@ export class Processor {
   gridDelayMs = 0;
   gridVol = 1;
   cleanGateOpen = true;
-  private basic?: BasicEffect;
+  private insert?: BasicEffect | ParametricEQ | StereoCompressor;
   private ring: Ring;
   private left: Peak;
   private right: Peak;
@@ -149,7 +150,9 @@ export class Processor {
   ) {
     const p = d.params;
     if (d.id === 'jd-clipper' || d.id === 'jd-stereo' || d.id === 'jd-tremolo' || d.id === 'jd-autopan')
-      this.basic = new BasicEffect(d.id, rate);
+      this.insert = new BasicEffect(d.id, rate);
+    else if (d.id === 'jd-eq') this.insert = new ParametricEQ(rate);
+    else if (d.id === 'jd-compressor') this.insert = new StereoCompressor(rate);
     this.automation = Object.keys(d.automation ?? {});
     this.wait = p.detector ? 0 : latency(d, rate);
     this.left = new Peak(this.wait);
@@ -194,8 +197,8 @@ export class Processor {
         v = valueAt(d.automation![k], tick, p[k]);
       p[k] = k === 'pattern' ? Math.round(v) : p[k] + (v - p[k]) * Math.min(1, 32 / (0.002 * rate));
     }
-    if (this.basic) {
-      this.basic.configure(p);
+    if (this.insert) {
+      this.insert.configure(p);
       return;
     }
     this.out = db(p.out ?? 0);
@@ -285,10 +288,11 @@ export class Processor {
     if (d.id === 'jd-grid' && d.automation?.pattern && !d.automation.pattern.off)
       p.pattern = valueAt(d.automation.pattern, t, p.pattern);
     const inside = !d.range || (t >= d.range[0] && t < d.range[1]);
-    if (this.basic) {
-      this.basic.process(l, r, p, inside);
-      this.l = this.basic.l;
-      this.r = this.basic.r;
+    if (this.insert) {
+      this.insert.process(l, r, p, inside);
+      if (this.insert instanceof StereoCompressor && inside) this.gr = this.insert.reduction;
+      this.l = this.insert.l;
+      this.r = this.insert.r;
       return;
     }
     const mix = p.mix / 100;

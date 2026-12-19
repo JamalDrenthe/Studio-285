@@ -5,6 +5,8 @@ export const names = {
   'jd-echo': 'JD Echo',
   'jd-grid': 'JD TimeGrid',
   'jd-guard': 'JD PeakGuard',
+  'jd-eq': 'JD Parametric EQ',
+  'jd-compressor': 'JD Compressor',
   'jd-clipper': 'JD Clipper',
   'jd-stereo': 'JD Stereo',
   'jd-tremolo': 'JD Tremolo',
@@ -14,6 +16,7 @@ export type DeviceId = keyof typeof names;
 export const deviceIds = Object.keys(names) as DeviceId[];
 export const groupById: Record<DeviceId, string> = {
   'jd-key': 'Analyze', 'jd-clean': 'Repair', 'jd-space': 'Space', 'jd-echo': 'Space',
+  'jd-eq': 'EQ', 'jd-compressor': 'Dynamics',
   'jd-grid': 'Creative', 'jd-guard': 'Dynamics', 'jd-clipper': 'Dynamics',
   'jd-stereo': 'Stereo', 'jd-tremolo': 'Modulation', 'jd-autopan': 'Modulation',
 };
@@ -84,6 +87,16 @@ const modulation = {
 };
 export const fields: Record<DeviceId, Record<string, Range>> = {
   'jd-key': {},
+  'jd-eq': {
+    lowHz: ['Low Hz', 150, 20, 20000], lowQ: ['Low Q', 1, 0.1, 12, 0.1], lowGain: ['Low gain dB', 0, -18, 18, 0.1],
+    midHz: ['Mid Hz', 1000, 20, 20000], midQ: ['Mid Q', 1, 0.1, 12, 0.1], midGain: ['Mid gain dB', 0, -18, 18, 0.1],
+    highHz: ['High Hz', 8000, 20, 20000], highQ: ['High Q', 1, 0.1, 12, 0.1], highGain: ['High gain dB', 0, -18, 18, 0.1],
+    out, mix: wet,
+  },
+  'jd-compressor': {
+    threshold: ['Threshold dB', -18, -80, 0, 0.1], ratio: ['Ratio', 3, 1, 20, 0.1],
+    knee: ['Knee dB', 6, 0, 24, 0.1], attack, release, out, mix: wet,
+  },
   'jd-clipper': {
     mode: options('Curve', ['Hard', 'Soft']),
     drive: ['Drive dB', 0, 0, 24, 0.1],
@@ -161,6 +174,16 @@ export const fields: Record<DeviceId, Record<string, Range>> = {
 };
 export const presets: Record<DeviceId, Record<string, Record<string, number>>> = {
   'jd-key': { Analyze: {} },
+  'jd-eq': {
+    Flat: {},
+    'Vocal Clarity': { lowHz: 280, lowGain: -2.5, midHz: 3200, midGain: 2, highHz: 10500, highGain: 1.5 },
+    'Warm Body': { lowHz: 180, lowGain: 2, midHz: 3000, midGain: -1.5 },
+  },
+  'jd-compressor': {
+    'Smooth Lead': {},
+    'Gentle Bus': { threshold: -12, ratio: 2, knee: 8, attack: 30, release: 250 },
+    'Parallel Punch': { threshold: -24, ratio: 6, knee: 0, attack: 12, release: 80, out: 6, mix: 35 },
+  },
   'jd-clipper': { 'Peak Trim': {}, 'Soft Drive': { mode: 1, drive: 4, mix: 75 } },
   'jd-stereo': { 'Natural': {}, 'Wide': { width: 130 }, 'Mono': { width: 0 } },
   'jd-tremolo': { 'Pulse': {}, 'Deep Pulse': { rate: 4, depth: 90 } },
@@ -296,7 +319,9 @@ export function validDevice(s: Device) {
 }
 export const automatable = (id: DeviceId, k: string) =>
   Object.hasOwn(fields[id], k) &&
-  ((id === 'jd-clipper' && k === 'drive') ||
+  ((id === 'jd-eq' && ['lowGain', 'midGain', 'highGain'].includes(k)) ||
+   (id === 'jd-compressor' && k === 'ratio') ||
+   (id === 'jd-clipper' && k === 'drive') ||
    (id === 'jd-stereo' && k === 'width') ||
    k === 'rate' || [
     'mix',

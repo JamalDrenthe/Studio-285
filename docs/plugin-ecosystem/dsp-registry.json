@@ -1,5 +1,5 @@
 {
-  "status": "Four implemented devices with reference notes. Remaining 58 entries are preliminary.",
+  "status": "Six implemented devices with reference notes. Remaining 56 entries are preliminary.",
   "count": 62,
   "devices": [
     {
@@ -7,8 +7,27 @@
       "name": "Parametric EQ",
       "algorithm": "RBJ biquad cascade",
       "validation": "frequency,Q,gain; impulse and response",
-      "status": "candidate; source/license unverified",
-      "runtime": "shared suite DSP or existing processor"
+      "status": "integrated on feature branch; hardware acceptance pending",
+      "runtime": "jd-suite-v1 via Processor and mixingDSP.ts",
+      "license": "Independent implementation using math references. No external code imported. No reference redistribution rights assumed.",
+      "source": "https://www.w3.org/TR/audio-eq-cookbook/",
+      "author": "Robert Bristow-Johnson, Audio EQ Cookbook",
+      "formula": "A=10^(gain/40), w=2*pi*min(f/Fs,0.49), alpha=sin(w)/(2Q). Divide b=[1+alpha*A,-2*cos(w),1-alpha*A] and a=[1+alpha/A,-2*cos(w),1-alpha/A] by a[0].",
+      "parameters": [
+        "lowHz",
+        "lowQ",
+        "lowGain",
+        "midHz",
+        "midQ",
+        "midGain",
+        "highHz",
+        "highQ",
+        "highGain",
+        "out",
+        "mix"
+      ],
+      "cost": "Three stereo biquad sections. Cache unchanged coefficients.",
+      "limitations": "Peaking sections only. Only band gains, output and mix are automated. High boosts require headroom. No separate ring out buffer."
     },
     {
       "group": "Mixing",
@@ -21,10 +40,25 @@
     {
       "group": "Mixing",
       "name": "Compressor",
-      "algorithm": "log gain curve + envelope",
+      "algorithm": "Linked feedforward peak compressor with adjustable knee",
       "validation": "threshold,ratio,knee,attack,release; step response",
-      "status": "candidate; source/license unverified",
-      "runtime": "shared suite DSP or existing processor"
+      "status": "integrated on feature branch; hardware acceptance pending",
+      "runtime": "jd-suite-v1 via Processor and mixingDSP.ts",
+      "license": "Independent implementation using math references. No external code imported. No reference redistribution rights assumed.",
+      "source": "https://www.eecs.qmul.ac.uk/~josh/documents/2012/GiannoulisMassbergReiss-dynamicrangecompression-JAES2012.pdf",
+      "author": "Dimitrios Giannoulis, Michael Massberg and Joshua D. Reiss",
+      "formula": "Peak follows max(abs(L),abs(R)) with exp(-1000/(Fs*timeMs)). For excess x in dB and knee K, D=max(x,0) outside the knee, D=(x+K/2)^2/(2*K) within it. Gain in dB=(1/ratio-1)*D+out.",
+      "parameters": [
+        "threshold",
+        "ratio",
+        "knee",
+        "attack",
+        "release",
+        "out",
+        "mix"
+      ],
+      "cost": "One linked envelope and gain computation per stereo frame. Log and exponential above knee onset.",
+      "limitations": "No lookahead, no sidechain input or true peak ceiling. Ratio, threshold, output and mix support automation."
     },
     {
       "group": "Mixing",

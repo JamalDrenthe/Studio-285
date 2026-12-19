@@ -93,6 +93,7 @@ test('linked insert presets retain stereo PCM through the editor WAV encoder', a
   const inserts = [
     device('jd-clipper', 'Soft Drive'), device('jd-stereo', 'Wide'),
     device('jd-tremolo', 'Deep Pulse'), device('jd-autopan', 'Full Sweep'),
+    device('jd-eq', 'Vocal Clarity'), device('jd-compressor', 'Smooth Lead'),
   ];
   inserts[1].automation = { width: { shape: 'linear', points: [[0, 100], [480, 145]] } };
   inserts[2].range = [50, 180];

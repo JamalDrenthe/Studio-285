@@ -1,8 +1,8 @@
 # DSP source registry
 
-Reviewed 19 December 2026. Four of 62 proposed devices have implementation notes. The other 58 entries in dsp-registry.json remain candidates. References document related mathematics. No source code, assets or dependencies were imported from them. The review does not grant permission to redistribute their content or certify commercial rights for the entire project. Check licenses separately before importing any implementation.
+Reviewed 19 December 2026. Six of 62 proposed devices have implementation notes. The other 56 entries in dsp-registry.json remain candidates. References document related mathematics. No source code, assets or dependencies were imported from them. The review does not grant permission to redistribute their content or certify commercial rights for the entire project. Check licenses separately before importing any implementation.
 
-The local source is src/suite/basicDSP.ts at 97dfd50. Shared processing uses Processor.run in src/suite/dsp.ts. See fields and presets in src/suite/spec.ts for allowed ranges. All four use linear wet interpolation y=x+(wet-x)*mix/100. Modulation advances by 2*pi*rate/sampleRate radians per frame, wrapping at 2*pi. The oscillator continues outside a selected range. A disabled device passes the input through. No additional buffer latency or effect tail is requested. Costs below describe operations, not benchmarks.
+The local sources are src/suite/basicDSP.ts and src/suite/mixingDSP.ts. Shared processing uses Processor.run in src/suite/dsp.ts. See fields and presets in src/suite/spec.ts for allowed ranges. All six use linear wet interpolation y=x+(wet-x)*mix/100. Modulation advances by 2*pi*rate/sampleRate radians per frame, wrapping at 2*pi. The oscillator continues outside a selected range. A disabled device passes the input through. No additional buffer latency or effect tail is requested. Costs below describe operations, not benchmarks.
 
 ## JD Clipper
 
@@ -36,6 +36,18 @@ p=sin(phase)*depth/100, a=(p+1)*pi/4. Wet=sqrt(2)*(L*cos(a),R*sin(a)).
 
 One oscillator and two trigonometric gain evaluations per frame. Uses the mono equal power law scaled to unity at center on separate channels. No crossfeed. Extreme gain can reach +3.01 dB. This differs from native stereo panning.
 
+## JD Parametric EQ
+
+[Robert Bristow-Johnson, Audio EQ Cookbook](https://www.w3.org/TR/audio-eq-cookbook/) provides the mathematical reference. A=10^(gain/40), w=2*pi*min(f/Fs,0.49), alpha=sin(w)/(2Q). Divide b=[1+alpha*A,-2*cos(w),1-alpha*A] and a=[1+alpha/A,-2*cos(w),1-alpha/A] by a[0].
+
+Controls include lowHz, lowQ, lowGain, midHz, midQ, midGain, highHz, highQ, highGain, out, mix. Three stereo biquad sections. Cache unchanged coefficients. Peaking sections only. Only band gains, output and mix are automated. High boosts require headroom. No separate ring out buffer.
+
+## JD Compressor
+
+[Dimitrios Giannoulis, Michael Massberg and Joshua D. Reiss](https://www.eecs.qmul.ac.uk/~josh/documents/2012/GiannoulisMassbergReiss-dynamicrangecompression-JAES2012.pdf) provides the mathematical reference. Peak follows max(abs(L),abs(R)) with exp(-1000/(Fs*timeMs)). For excess x in dB and knee K, D=max(x,0) outside the knee, D=(x+K/2)^2/(2*K) within it. Gain in dB=(1/ratio-1)*D+out.
+
+Controls include threshold, ratio, knee, attack, release, out, mix. One linked envelope and gain computation per stereo frame. Log and exponential above knee onset. No lookahead, no sidechain input or true peak ceiling. Ratio, threshold, output and mix support automation.
+
 ## Reproduction
 
-Run bun run lint, bun run build and npm test with the browser dependencies specified in .github/workflows/studio.yml. The numerical tests are in scripts/basic-dsp.test.ts. The Chromium render checks both channels with scripts/verify-basic-worklet.test.mjs. The linked session test is in src/utils/sharedArrangement.test.ts. Check real hardware, export parity and audible discontinuities separately.
+Run bun run lint, bun run build and npm test with the browser dependencies specified in .github/workflows/studio.yml. The numerical tests are in scripts/basic-dsp.test.ts and scripts/mixing-dsp.test.ts. The Chromium render checks both channels with scripts/verify-basic-worklet.test.mjs. The linked session test is in src/utils/sharedArrangement.test.ts. Check real hardware, export parity and audible discontinuities separately.
