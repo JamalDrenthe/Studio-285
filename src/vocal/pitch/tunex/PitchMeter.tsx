@@ -1,4 +1,7 @@
+import { useMemo, useState } from 'react';
 import { Snowflake } from 'lucide-react';
+import { Visual3DHost } from '../../../components/visual3d/Visual3DHost';
+import type { TuneX3DProps } from '../../../components/visual3d/types';
 import { noteLabel, type TuneXMeter } from '../tuneX';
 
 type PitchMeterProps = {
@@ -8,6 +11,7 @@ type PitchMeterProps = {
   transpose: number;
   classic: boolean;
   held: boolean;
+  bypassed?: boolean;
   compact?: boolean;
   measuredOutput?: boolean;
   onToggleRange: () => void;
@@ -24,6 +28,7 @@ export function PitchMeter({
   transpose,
   classic,
   held,
+  bypassed = false,
   compact = false,
   measuredOutput = false,
   onToggleRange,
@@ -40,8 +45,8 @@ export function PitchMeter({
 
   // Guard against silence or low-confidence detection: never show a floating fake note.
   const peakOk = typeof meter.inputPeak === 'number' ? meter.inputPeak >= SILENCE_PEAK_THRESHOLD : true;
-  const hasConfidentVoice = meter.status === 'voice' && meter.inputMidi > 0 && peakOk;
-  const isUncertain = meter.status === 'uncertain' || (meter.status === 'voice' && !peakOk);
+  const hasConfidentVoice = !bypassed && meter.status === 'voice' && meter.inputMidi > 0 && peakOk;
+  const isUncertain = !bypassed && (meter.status === 'uncertain' || (meter.status === 'voice' && !peakOk));
 
   const cents = hasConfidentVoice ? meter.correctionCents : 0;
   const clamped = Math.max(-range, Math.min(range, cents));
@@ -78,156 +83,214 @@ export function PitchMeter({
   const outNote = hasConfidentVoice && outMidi > 0 ? noteLabel(outMidi, useFlats) : '—';
   const signedCents = hasConfidentVoice ? `${cents >= 0 ? '+' : ''}${Math.round(cents)} ct` : '— ct';
 
-  const statusText = hasConfidentVoice
-    ? 'Signaal'
-    : isUncertain
-      ? 'Onzeker'
-      : 'Stilte';
+  const statusText = bypassed
+    ? 'Bypass'
+    : hasConfidentVoice
+      ? 'Signaal'
+      : isUncertain
+        ? 'Onzeker'
+        : 'Geen signaal';
 
   const [inX, inY] = polar(inputDeg, r);
   const [zeroX, zeroY] = polar(0, r - 12);
 
+  const sceneProps = useMemo<TuneX3DProps>(
+    () => ({
+      kind: 'tunex',
+      hasSignal: hasConfidentVoice,
+      isUncertain,
+      correctionCents: cents,
+      inputOffsetCents,
+      range,
+      inputPeak: meter.inputPeak ?? 0,
+      held,
+      bypassed,
+    }),
+    [hasConfidentVoice, isUncertain, cents, inputOffsetCents, range, meter.inputPeak, held, bypassed],
+  );
+
+  const ariaDesc = hasConfidentVoice
+    ? `Toonmeter: gemeten ${inNote}, doel ${tgtNote}, gecorrigeerd ${outNote} (${signedCents})`
+    : `Toonmeter: ${statusText}`;
+
+  const fallback2D = (
+    <svg
+      width={size}
+      height={size}
+      viewBox={`0 0 ${size} ${size}`}
+      role="img"
+      aria-label={ariaDesc}
+    >
+      <defs>
+        <radialGradient id="tx-wheel-core" cx="50%" cy="35%" r="65%">
+          <stop offset="0%" stopColor="#1e293b" />
+          <stop offset="65%" stopColor="#0f172a" />
+          <stop offset="100%" stopColor="#090d16" />
+        </radialGradient>
+      </defs>
+
+      {/* Background track */}
+      <path
+        d={arcPath(-maxDeg, maxDeg)}
+        fill="none"
+        stroke="rgba(148, 163, 184, 0.16)"
+        strokeWidth={compact ? 8 : 11}
+        strokeLinecap="round"
+      />
+
+      {/* Fine tick marks */}
+      {Array.from({ length: 41 }, (_, i) => {
+        const d = -maxDeg + (i / 40) * maxDeg * 2;
+        const major = i % 5 === 0;
+        const [x1, y1] = polar(d, r - (major ? 10 : 6));
+        const [x2, y2] = polar(d, r + (major ? 4 : 2));
+        return (
+          <line
+            key={i}
+            x1={x1}
+            y1={y1}
+            x2={x2}
+            y2={y2}
+            stroke={i === 20 ? '#5eead4' : major ? '#64748b' : '#2c3442'}
+            strokeWidth={i === 20 ? 2.2 : 1}
+          />
+        );
+      })}
+
+      {/* Target 0-cent diamond marker */}
+      <polygon
+        points={`${zeroX},${zeroY - 4} ${zeroX + 4},${zeroY} ${zeroX},${zeroY + 4} ${zeroX - 4},${zeroY}`}
+        fill="#5eead4"
+      />
+
+      {/* Tick labels */}
+      {!compact &&
+        ticks.map((val) => {
+          const d = (val / range) * maxDeg;
+          const [lx, ly] = polar(d, r + 17);
+          return (
+            <text
+              key={val}
+              x={lx}
+              y={ly + 3}
+              textAnchor="middle"
+              fill="#7e91ab"
+              fontSize="9.5"
+              fontFamily="ui-monospace, monospace"
+            >
+              {val > 0 ? `+${val}` : val}
+            </text>
+          );
+        })}
+
+      {/* Active correction arc */}
+      {hasConfidentVoice && Math.abs(deg) > 0.5 && (
+        <path
+          d={arcPath(0, deg)}
+          fill="none"
+          stroke={arcColor}
+          strokeWidth={compact ? 8 : 11}
+          strokeLinecap="round"
+        />
+      )}
+
+      {/* Measured input note marker on ring */}
+      {hasConfidentVoice && (
+        <circle
+          cx={inX}
+          cy={inY}
+          r={compact ? 4 : 5}
+          fill="#f8fafc"
+          stroke="#0f172a"
+          strokeWidth="1.8"
+        />
+      )}
+
+      {/* Inner glass dial */}
+      <circle
+        cx={cx}
+        cy={cy}
+        r={r - 18}
+        fill="url(#tx-wheel-core)"
+        stroke="rgba(148, 163, 184, 0.24)"
+        strokeWidth="1.2"
+      />
+
+      {/* Outgoing / corrected note */}
+      <text
+        x={cx}
+        y={cy + (compact ? 2 : 4)}
+        textAnchor="middle"
+        fill={hasConfidentVoice ? '#f8fafc' : '#64748b'}
+        fontSize={compact ? 28 : 42}
+        fontWeight="700"
+      >
+        {outNote}
+      </text>
+
+      {/* Applied correction in cents */}
+      <text
+        x={cx}
+        y={cy + (compact ? 22 : 29)}
+        textAnchor="middle"
+        fill={hasConfidentVoice ? arcColor : '#64748b'}
+        fontSize={compact ? 11.5 : 13.5}
+        fontFamily="ui-monospace, monospace"
+        fontWeight="600"
+      >
+        {signedCents}
+      </text>
+
+      {/* Status or Input -> Target readout */}
+      {!compact && (
+        <text x={cx} y={cy + 47} textAnchor="middle" fill="#94a3b8" fontSize="10.5">
+          {hasConfidentVoice ? `In ${inNote} → Doel ${tgtNote}` : `${statusText} · geen noot`}
+        </text>
+      )}
+    </svg>
+  );
+
+  const [wheelMode, setWheelMode] = useState<'3d' | '2d' | undefined>(undefined);
+  const reducedMotion =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const activeWheelMode: '3d' | '2d' = wheelMode ?? (reducedMotion ? '2d' : '3d');
+
   return (
     <div className={`tx-meter${compact ? ' is-compact' : ''}${held ? ' is-held' : ''}`}>
       <div className="tx-meter-ring" style={{ width: size, height: size }}>
-        <svg
-          width={size}
+        <Visual3DHost
+          sceneProps={sceneProps}
+          ariaLabel={ariaDesc}
           height={size}
-          viewBox={`0 0 ${size} ${size}`}
-          role="img"
-          aria-label={
-            hasConfidentVoice
-              ? `Toonmeter: gemeten ${inNote}, doel ${tgtNote}, gecorrigeerd ${outNote} (${signedCents})`
-              : `Toonmeter: ${statusText}`
+          round
+          mode={activeWheelMode}
+          allow3D={!compact}
+          showToggle={false}
+          fallback2D={fallback2D}
+          overlay={
+            <div className="jd3d-overlay-readout">
+              <span
+                className={`jd3d-overlay-note${hasConfidentVoice ? '' : ' is-idle'}`}
+                style={{ fontSize: compact ? 26 : 38 }}
+              >
+                {outNote}
+              </span>
+              <span
+                className="jd3d-overlay-cents"
+                style={{ color: hasConfidentVoice ? arcColor : '#64748b' }}
+              >
+                {signedCents}
+              </span>
+              {!compact && (
+                <span className="jd3d-overlay-sub">
+                  {hasConfidentVoice ? `In ${inNote} → Doel ${tgtNote}` : statusText}
+                </span>
+              )}
+            </div>
           }
-        >
-          <defs>
-            <radialGradient id="tx-wheel-core" cx="50%" cy="35%" r="65%">
-              <stop offset="0%" stopColor="#1e293b" />
-              <stop offset="65%" stopColor="#0f172a" />
-              <stop offset="100%" stopColor="#090d16" />
-            </radialGradient>
-          </defs>
-
-          {/* Background track */}
-          <path
-            d={arcPath(-maxDeg, maxDeg)}
-            fill="none"
-            stroke="rgba(148, 163, 184, 0.16)"
-            strokeWidth={compact ? 8 : 11}
-            strokeLinecap="round"
-          />
-
-          {/* Fine tick marks */}
-          {Array.from({ length: 41 }, (_, i) => {
-            const d = -maxDeg + (i / 40) * maxDeg * 2;
-            const major = i % 5 === 0;
-            const [x1, y1] = polar(d, r - (major ? 10 : 6));
-            const [x2, y2] = polar(d, r + (major ? 4 : 2));
-            return (
-              <line
-                key={i}
-                x1={x1}
-                y1={y1}
-                x2={x2}
-                y2={y2}
-                stroke={i === 20 ? '#5eead4' : major ? '#64748b' : '#2c3442'}
-                strokeWidth={i === 20 ? 2.2 : 1}
-              />
-            );
-          })}
-
-          {/* Target 0-cent diamond marker */}
-          <polygon
-            points={`${zeroX},${zeroY - 4} ${zeroX + 4},${zeroY} ${zeroX},${zeroY + 4} ${zeroX - 4},${zeroY}`}
-            fill="#5eead4"
-          />
-
-          {/* Tick labels */}
-          {!compact &&
-            ticks.map((val) => {
-              const d = (val / range) * maxDeg;
-              const [lx, ly] = polar(d, r + 17);
-              return (
-                <text
-                  key={val}
-                  x={lx}
-                  y={ly + 3}
-                  textAnchor="middle"
-                  fill="#7e91ab"
-                  fontSize="9.5"
-                  fontFamily="ui-monospace, monospace"
-                >
-                  {val > 0 ? `+${val}` : val}
-                </text>
-              );
-            })}
-
-          {/* Active correction arc */}
-          {hasConfidentVoice && Math.abs(deg) > 0.5 && (
-            <path
-              d={arcPath(0, deg)}
-              fill="none"
-              stroke={arcColor}
-              strokeWidth={compact ? 8 : 11}
-              strokeLinecap="round"
-            />
-          )}
-
-          {/* Measured input note marker on ring */}
-          {hasConfidentVoice && (
-            <circle
-              cx={inX}
-              cy={inY}
-              r={compact ? 4 : 5}
-              fill="#f8fafc"
-              stroke="#0f172a"
-              strokeWidth="1.8"
-            />
-          )}
-
-          {/* Inner glass dial */}
-          <circle
-            cx={cx}
-            cy={cy}
-            r={r - 18}
-            fill="url(#tx-wheel-core)"
-            stroke="rgba(148, 163, 184, 0.24)"
-            strokeWidth="1.2"
-          />
-
-          {/* Outgoing / corrected note */}
-          <text
-            x={cx}
-            y={cy + (compact ? 2 : 4)}
-            textAnchor="middle"
-            fill={hasConfidentVoice ? '#f8fafc' : '#64748b'}
-            fontSize={compact ? 28 : 42}
-            fontWeight="700"
-          >
-            {outNote}
-          </text>
-
-          {/* Applied correction in cents */}
-          <text
-            x={cx}
-            y={cy + (compact ? 22 : 29)}
-            textAnchor="middle"
-            fill={hasConfidentVoice ? arcColor : '#64748b'}
-            fontSize={compact ? 11.5 : 13.5}
-            fontFamily="ui-monospace, monospace"
-            fontWeight="600"
-          >
-            {signedCents}
-          </text>
-
-          {/* Status or Input -> Target readout */}
-          {!compact && (
-            <text x={cx} y={cy + 47} textAnchor="middle" fill="#94a3b8" fontSize="10.5">
-              {hasConfidentVoice ? `In ${inNote} → Doel ${tgtNote}` : `${statusText} · geen noot`}
-            </text>
-          )}
-        </svg>
+        />
       </div>
 
       {/* Explicit 3-way pitch readout: Measured | Target | Corrected */}
@@ -275,6 +338,19 @@ export function PitchMeter({
             title="Wissel ringbereik tussen ±100 ct en ±50 ct"
           >
             ±{range} ct
+          </button>
+        )}
+
+        {!compact && (
+          <button
+            type="button"
+            className="tx-chip-btn jd3d-mode-btn"
+            aria-pressed={activeWheelMode === '3d'}
+            aria-label={activeWheelMode === '3d' ? 'Schakel naar toegankelijke 2D weergave' : 'Schakel naar 3D WebGL weergave'}
+            onClick={() => setWheelMode(activeWheelMode === '3d' ? '2d' : '3d')}
+            title="Wissel tussen 3D WebGL pitch wheel en 2D SVG"
+          >
+            {activeWheelMode === '3d' ? '3D' : '2D'}
           </button>
         )}
 

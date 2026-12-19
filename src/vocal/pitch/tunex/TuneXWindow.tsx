@@ -1268,6 +1268,7 @@ export function TuneXWindow({
                 transpose={tx.transpose}
                 classic={classic}
                 held={held}
+                bypassed={tx.bypass}
                 measuredOutput={!!measured}
                 onToggleRange={() => updateTx({ ...tx, meterRange: tx.meterRange === 100 ? 50 : 100 }, false)}
                 onHoldStart={() => {

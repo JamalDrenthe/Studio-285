@@ -96,6 +96,14 @@ export class Processor {
   l = 0;
   r = 0;
   gr = 1;
+  wetL = 0;
+  wetR = 0;
+  echoLeftMs = 0;
+  echoRightMs = 0;
+  gridPhase = 0;
+  gridDelayMs = 0;
+  gridVol = 1;
+  cleanGateOpen = true;
   private ring: Ring;
   private left: Peak;
   private right: Peak;
@@ -253,6 +261,9 @@ export class Processor {
     this.l = l + ((uL * this.fade + (old ? b.read(b.l, this.previousRead) * old : 0)) * vol - l) * mix;
     this.r = r + ((uR * this.fade + (old ? b.read(b.r, this.previousRead) * old : 0)) * vol - r) * mix;
     this.oldDelay = delay;
+    this.gridPhase = u;
+    this.gridDelayMs = (delay * 1000) / rate;
+    this.gridVol = vol;
   }
   run(l: number, r: number, seconds: number, wetL = 0, wetR = 0) {
     const { rate, d, ring: b } = this,
@@ -327,6 +338,7 @@ export class Processor {
         : mix;
       this.l = a + wet * (l - a);
       this.r = z + wet * (r - z);
+      this.cleanGateOpen = p.mode === 2 ? this.open : true;
       return;
     }
     this.envelope +=
@@ -350,6 +362,8 @@ export class Processor {
       }
       wetL = this.filtL.run(a, this.high, this.low);
       wetR = this.filtR.run(z, this.high, this.low);
+      this.echoLeftMs = ((next + 1) * 1000) / rate;
+      this.echoRightMs = ((other + 1) * 1000) / rate;
       const scale = Math.max(100, ((p.feedback + p.cross) * (p.mode === 5 ? 1.55 : 1)) / 0.96);
       const mono = (l + r) * 0.5,
         ping = p.mode === 2,
@@ -364,6 +378,8 @@ export class Processor {
         drive ? Math.tanh(y * drive) / drive : Math.min(8, Math.max(-8, y)),
       );
     }
+    this.wetL = wetL;
+    this.wetR = wetR;
     const width = (d.id === 'jd-space' ? p.width : p.spread) / 100,
       mid = (wetL + wetR) / 2;
     const g = mix * (1 - this.envelope * (1 - this.duck));

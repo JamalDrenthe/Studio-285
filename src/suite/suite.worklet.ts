@@ -17,16 +17,30 @@ class SuiteNode extends AudioWorkletProcessor {
   gr = 1;
   worst = 0;
   measurement = false;
+  telemetry = false;
   tp?: Reconstructed;
   reference: Float32Array;
   pos = 0;
   delay: number;
+  // Non-invasive telemetry accumulators (never affect audio output)
+  tCount = 0;
+  tDryPeak = 0;
+  tOutPeak = 0;
+  tWetPeakL = 0;
+  tWetPeakR = 0;
+  tWetSqL = 0;
+  tWetSqR = 0;
+  tWetCross = 0;
+  tDrySq = 0;
+  tOutSq = 0;
   constructor(options?: any) {
     super();
-    const { d, bpm, segments, origin, beat, beats } = options.processorOptions;
+    const { d, bpm, segments, origin, beat, beats, telemetry } = options.processorOptions;
     this.origin = origin;
     this.fx = new Processor(d, sampleRate, new TempoMap(bpm, segments), beat, beats);
     this.measurement = d.id === 'jd-guard';
+    this.telemetry =
+      telemetry === true && (d.id === 'jd-space' || d.id === 'jd-echo' || d.id === 'jd-clean' || d.id === 'jd-grid');
     if (this.measurement && d.params.detector) this.tp = new Reconstructed(sampleRate, d.params);
     this.delay = latency(d, sampleRate);
     this.reference = new Float32Array(this.delay + 1);
@@ -40,7 +54,8 @@ class SuiteNode extends AudioWorkletProcessor {
     const a = inputs[0],
       w = inputs[1],
       out = outputs[0],
-      fx = this.fx;
+      fx = this.fx,
+      id = fx.d.id;
     for (let i = 0; i < out[0].length; i++) {
       const l = a[0]?.[i] ?? 0,
         r = a[1]?.[i] ?? l,
@@ -48,6 +63,90 @@ class SuiteNode extends AudioWorkletProcessor {
       fx.run(l, r, t, w?.[0]?.[i], w?.[1]?.[i]);
       out[0][i] = fx.l;
       out[1][i] = fx.r;
+      if (this.telemetry && t >= 0) {
+        const dryAbs = Math.max(Math.abs(l), Math.abs(r));
+        const outAbs = Math.max(Math.abs(fx.l), Math.abs(fx.r));
+        if (dryAbs > this.tDryPeak) this.tDryPeak = dryAbs;
+        if (outAbs > this.tOutPeak) this.tOutPeak = outAbs;
+        this.tDrySq += l * l + r * r;
+        this.tOutSq += fx.l * fx.l + fx.r * fx.r;
+        if (id === 'jd-space' || id === 'jd-echo') {
+          const wl = fx.wetL;
+          const wr = fx.wetR;
+          const awl = Math.abs(wl);
+          const awr = Math.abs(wr);
+          if (awl > this.tWetPeakL) this.tWetPeakL = awl;
+          if (awr > this.tWetPeakR) this.tWetPeakR = awr;
+          this.tWetSqL += wl * wl;
+          this.tWetSqR += wr * wr;
+          this.tWetCross += wl * wr;
+        }
+        if (++this.tCount >= sampleRate / 30) {
+          const n = this.tCount;
+          if (id === 'jd-space') {
+            const rmsL = Math.sqrt(this.tWetSqL / n);
+            const rmsR = Math.sqrt(this.tWetSqR / n);
+            const denom = Math.sqrt(this.tWetSqL * this.tWetSqR);
+            const correlation = denom > 1e-12 ? Math.max(-1, Math.min(1, this.tWetCross / denom)) : 0;
+            this.port.postMessage({
+              kind: 'jd-space',
+              t,
+              dryPeak: this.tDryPeak,
+              wetPeakL: this.tWetPeakL,
+              wetPeakR: this.tWetPeakR,
+              wetRmsL: rmsL,
+              wetRmsR: rmsR,
+              outPeak: this.tOutPeak,
+              correlation,
+            });
+          } else if (id === 'jd-echo') {
+            this.port.postMessage({
+              kind: 'jd-echo',
+              t,
+              dryPeak: this.tDryPeak,
+              wetPeakL: this.tWetPeakL,
+              wetPeakR: this.tWetPeakR,
+              outPeak: this.tOutPeak,
+              leftMs: fx.echoLeftMs,
+              rightMs: fx.echoRightMs,
+            });
+          } else if (id === 'jd-clean') {
+            const dryRms = Math.sqrt(this.tDrySq / (2 * n));
+            const outRms = Math.sqrt(this.tOutSq / (2 * n));
+            const reductionDb =
+              dryRms > 1e-5 ? Math.max(0, 20 * Math.log10(dryRms / Math.max(1e-6, outRms))) : 0;
+            this.port.postMessage({
+              kind: 'jd-clean',
+              t,
+              dryPeak: this.tDryPeak,
+              outPeak: this.tOutPeak,
+              reductionDb,
+              gateOpen: fx.cleanGateOpen,
+            });
+          } else if (id === 'jd-grid') {
+            this.port.postMessage({
+              kind: 'jd-grid',
+              t,
+              phase: fx.gridPhase,
+              delayMs: fx.gridDelayMs,
+              vol: fx.gridVol,
+              pattern: fx.d.params.pattern,
+              dryPeak: this.tDryPeak,
+              outPeak: this.tOutPeak,
+            });
+          }
+          this.tCount = 0;
+          this.tDryPeak = 0;
+          this.tOutPeak = 0;
+          this.tWetPeakL = 0;
+          this.tWetPeakR = 0;
+          this.tWetSqL = 0;
+          this.tWetSqR = 0;
+          this.tWetCross = 0;
+          this.tDrySq = 0;
+          this.tOutSq = 0;
+        }
+      }
     }
     if (this.tp) this.tp.run(out[0], out[1]);
     if (this.measurement) {

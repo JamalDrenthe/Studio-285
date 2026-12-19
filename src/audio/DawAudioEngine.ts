@@ -64,9 +64,11 @@ class DawAudioEngine {
 
   private reverbConvolver: ConvolverNode | null = null;
   private reverbReturn: GainNode | null = null;
+  private reverbTapAnalyser: AnalyserNode | null = null;
   private delayNode: DelayNode | null = null;
   private delayFeedback: GainNode | null = null;
   private delayReturn: GainNode | null = null;
+  private delayTapAnalyser: AnalyserNode | null = null;
 
   private channels = new Map<number, ChannelNodes>();
   private decodedAssets = new Map<string, AudioBuffer>();
@@ -108,11 +110,17 @@ class DawAudioEngine {
   private readingAt = -Infinity;
   private readonly timeL = new Float32Array(256);
   private readonly timeR = new Float32Array(256);
+  private readonly fxTapBuf = new Float32Array(256);
   private readonly fftData = new Uint8Array(128);
   public meterMode: 'AudioWorklet' | 'Analyser' = 'Analyser';
   public masterClipping = false;
   public masterLevelL = 0;
   public masterLevelR = 0;
+  public masterGainReduction = 0;
+  public reverbWetPeak = 0;
+  public reverbWetRms = 0;
+  public delayWetPeak = 0;
+  public delayWetRms = 0;
   public masterWaveform = new Float32Array(128);
   public masterWaveformR = new Float32Array(128);
   public masterSpectrum = new Uint8Array(64);
@@ -211,6 +219,13 @@ class DawAudioEngine {
     this.reverbReturn.gain.value = 0.42;
     this.reverbConvolver.connect(this.reverbReturn);
     this.reverbReturn.connect(this.masterFilter);
+    if (realtime) {
+      this.reverbTapAnalyser = ctx.createAnalyser();
+      this.reverbTapAnalyser.fftSize = 256;
+      this.reverbReturn.connect(this.reverbTapAnalyser);
+    } else {
+      this.reverbTapAnalyser = null;
+    }
 
     this.delayNode = ctx.createDelay(2.0);
     this.delayNode.delayTime.value = (60 / state.bpm) * 0.75;
@@ -222,6 +237,13 @@ class DawAudioEngine {
     this.delayFeedback.connect(this.delayNode);
     this.delayNode.connect(this.delayReturn);
     this.delayReturn.connect(this.masterFilter);
+    if (realtime) {
+      this.delayTapAnalyser = ctx.createAnalyser();
+      this.delayTapAnalyser.fftSize = 256;
+      this.delayReturn.connect(this.delayTapAnalyser);
+    } else {
+      this.delayTapAnalyser = null;
+    }
 
     state.mixerChannels.forEach((ch) => {
       this.channels.set(ch.id, this.createChannelNodes(ctx, ch));
@@ -1338,9 +1360,36 @@ class DawAudioEngine {
     if (ch) triggerSynthVoice(ctx, ch.input, midiPitch, ctx.currentTime + 0.005, 0.36, velocity, voice ?? (isKeys ? 'keys' : 'lead'));
   }
 
+  public sampleChannelSpectrum(channelId: number, target: Uint8Array<ArrayBuffer>): boolean {
+    if (!this.ctx || this.ctx.state !== 'running') {
+      target.fill(0);
+      return false;
+    }
+    if (channelId === 0) {
+      if (!this.masterFftAnalyser) {
+        target.fill(0);
+        return false;
+      }
+      this.masterFftAnalyser.getByteFrequencyData(this.fftData);
+      const len = Math.min(target.length, this.fftData.length);
+      for (let i = 0; i < len; i++) target[i] = this.fftData[i];
+      return true;
+    }
+    const nodes = this.channels.get(channelId);
+    if (!nodes) {
+      target.fill(0);
+      return false;
+    }
+    nodes.analyser.getByteFrequencyData(target);
+    return true;
+  }
+
   public sampleMeters(): void {
     if (!this.ctx || this.ctx.state !== 'running') {
       this.masterLevelL = this.masterLevelR = 0;
+      this.masterGainReduction = 0;
+      this.reverbWetPeak = this.reverbWetRms = 0;
+      this.delayWetPeak = this.delayWetRms = 0;
       this.masterClipping = false;
       this.channelLevels.fill(0);
       this.channelGainReduction.fill(0);
@@ -1364,6 +1413,33 @@ class DawAudioEngine {
       this.masterLevelL = left;
       this.masterLevelR = right;
       this.masterClipping = left >= 1 || right >= 1;
+    }
+    this.masterGainReduction = Math.abs(this.masterLimiter?.reduction ?? 0);
+
+    if (this.reverbTapAnalyser) {
+      this.reverbTapAnalyser.getFloatTimeDomainData(this.fxTapBuf);
+      let pk = 0, sq = 0;
+      for (let i = 0; i < this.fxTapBuf.length; i++) {
+        const v = this.fxTapBuf[i];
+        const a = Math.abs(v);
+        if (a > pk) pk = a;
+        sq += v * v;
+      }
+      this.reverbWetPeak = pk;
+      this.reverbWetRms = Math.sqrt(sq / this.fxTapBuf.length);
+    }
+
+    if (this.delayTapAnalyser) {
+      this.delayTapAnalyser.getFloatTimeDomainData(this.fxTapBuf);
+      let pk = 0, sq = 0;
+      for (let i = 0; i < this.fxTapBuf.length; i++) {
+        const v = this.fxTapBuf[i];
+        const a = Math.abs(v);
+        if (a > pk) pk = a;
+        sq += v * v;
+      }
+      this.delayWetPeak = pk;
+      this.delayWetRms = Math.sqrt(sq / this.fxTapBuf.length);
     }
 
     this.masterFftAnalyser!.getByteFrequencyData(this.fftData);
