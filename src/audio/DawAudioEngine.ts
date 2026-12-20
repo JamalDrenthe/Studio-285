@@ -736,7 +736,9 @@ class DawAudioEngine {
     const ctx=this.ctx;
     if(!ctx||!this.transport.running||!state.isPlaying)return;
     const now=ctx.currentTime;
-    const tick=this.transport.updateMap(getTempoMap(state,state.transportMode==='pat'),now+.004);
+    const score=getTempoMap(state,state.transportMode==='pat');
+    const tick=this.transport.updateMap(score,now+.004);
+    this.suite?.reposition(now+.004,score.ticksToSeconds(tick),score);
     this.mapFloor=tick;
     this.currentSixteenth=Math.floor(tick/TICKS_PER_STEP);
     this.resumeActiveClips=false;
@@ -783,6 +785,7 @@ class DawAudioEngine {
         const wrapAt=this.transport.timeAtTick(tickFromStep(cycleEnd));
         if(wrapAt>=now+.17)break;
         this.currentSixteenth=cycleStart;this.mapFloor=tickFromStep(cycleStart);
+        this.suite?.reposition(wrapAt,map.ticksToSeconds(this.mapFloor));
         this.transport.wrap(wrapAt,this.mapFloor);this.resumeActiveClips=true;this.lastPlayedClipTriggers.clear();
         // Keep normal clip tails, but stop overlapping sources at the loop boundary.
         for(const entry of this.playlistGates.values()){

@@ -69,3 +69,7 @@ Keep this branch private to development. Reproduce the checks with bun run lint,
 ## Linked mixer follow up
 
 Mapped Production insert keys to Vocal track ids for stack membership and unambiguous detector sources. Verified a serialized round trip of three native audio inserts with a compressor key and a stack. Shared inserts with multiple possible detector sources retain the original key pending explicit routing support. Excluded self and indirect detector loops from the two native editor selectors. Tested a three track dependency chain. This guards new selections, not legacy project loads. Fixed a layout race observed in run 50639593407 by restricting track switches to color transitions and sampling all four button positions in one frame. Chromium passed the header and simulated input routing test. Next focus on seek and loop automation, shared insert fanout and remaining acceptance checks above.
+
+## Automation transport
+
+GitHub run 50640766994 passed 321 test executions on 0dcc344. Production now tells existing worklet instances when the transport wraps or the tempo map changes. Each instance accounts for preceding rack delay. The test starts beyond tick 480, wraps at 100 and 500 ms and changes from 120 to 60 BPM. Eight windows of rendered PCM verify the ratio step, reset and new step position. Local build and 16 focused tests passed. This checks worklet scheduling with an offline audio clock, not a physical output device.

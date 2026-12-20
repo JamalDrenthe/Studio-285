@@ -236,6 +236,13 @@ export class Processor {
     this.d.automation = { ...this.d.automation, pattern: { shape: 'step', points } };
     this.automation = Object.keys(this.d.automation);
   }
+  retime(map:TempoMap){
+    this.map=map;
+    if(this.vocalEnd&&this.d.range){
+      this.vocalStart=map.ticksToSeconds(this.d.range[0]);
+      this.vocalEnd=map.ticksToSeconds(this.d.range[1]);
+    }
+  }
   private update(tick: number) {
     const { d, rate } = this,
       p = d.params;

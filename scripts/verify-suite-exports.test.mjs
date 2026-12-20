@@ -49,6 +49,35 @@ test(
         return url.startsWith(origin + '/') || url.startsWith('blob:') ? route.continue() : route.abort();
       });
       await page.goto(origin + '/fixture');
+      const windows=await page.evaluate(async()=>{
+        const {device}=await import('/src/suite/spec.ts');
+        const {suiteGraph,prepareSuite}=await import('/src/suite/graph.ts');
+        const {TempoMap}=await import('/src/tempo/tempoMap.ts');
+        const comp=device('jd-compressor');
+        Object.assign(comp.params,{threshold:-36,ratio:1,attack:1,mix:100,out:0});
+        comp.automation={ratio:{shape:'step',points:[[0,1],[480,10]]}};
+        const ctx=new OfflineAudioContext(2,48000,48000);
+        const routing={tempo:{bpm:120},tracks:[[comp]],aux:[{}]};
+        await prepareSuite(ctx,routing);
+        const rack=suiteGraph(ctx,routing,0,.3);
+        const input=ctx.createConstantSource();input.offset.value=.5;
+        rack.insert(input,0).connect(ctx.destination);input.start();
+        // Seek past tick 480, wrap to zero at 100 ms and again at 500 ms.
+        const port=rack.controls.get(comp.uid).port;
+        const queued=new Promise((resolve,reject)=>{
+          const timeout=setTimeout(()=>reject(Error('Worklet clock was not queued')),3000);
+          port.onmessage=({data})=>{if(data.scheduledFrame===24000){clearTimeout(timeout);resolve()}};
+        });
+        rack.reposition(.1,0);
+        rack.reposition(.5,0,new TempoMap(60));
+        const paused=ctx.suspend(.02),rendered=ctx.startRendering();
+        await paused;await queued;await ctx.resume();
+        const samples=(await rendered).getChannelData(0);
+        rack.close();
+        return [.08,.17,.32,.4,.48,.56,.81,.97].map(at=>samples[Math.round(at*48000)]);
+      });
+      for(const [i,x] of windows.entries())
+        assert.ok([0,3,4].includes(i)?x>0&&x<.05:Math.abs(x-.5)<.001,JSON.stringify(windows));
       const routeCheck = await page.evaluate(async () => {
         const { device } = await import('/src/suite/spec.ts');
         const { prepareSuite, suiteGraph } = await import('/src/suite/graph.ts');

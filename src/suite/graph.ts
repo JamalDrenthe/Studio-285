@@ -185,6 +185,7 @@ export function suiteGraph(ctx: BaseAudioContext, r: Routing, at: number, from: 
     sig = r.tempo.timeSignature ?? { numerator: 4, denominator: 4 },
     map = getTempoMap(r.tempo);
   const controls = new Map<string, AudioWorkletNode>();
+  const offsets = new Map<AudioWorkletNode,number>();
   const lastParams = new Map<string, Record<string,number>>();
   function syncRack(list:Device[]){
     for (const d of list) {
@@ -242,6 +243,7 @@ export function suiteGraph(ctx: BaseAudioContext, r: Routing, at: number, from: 
       });
       nodes.push(node);
       controls.set(d.uid, node);
+      offsets.set(node,offset);
       if(!send)lastParams.set(d.uid,{...p});
       if (d.id === 'jd-guard') {
         const data = (meters[d.uid] = [] as number[][]);
@@ -305,6 +307,13 @@ export function suiteGraph(ctx: BaseAudioContext, r: Routing, at: number, from: 
     align,
     chain,
     controls,
+    reposition(atTime:number,fromTime:number,score?:typeof map){
+      const tempo=score&&{bpm:score.baseBpm,segments:score.toJSON()};
+      for(const [node,delay] of offsets){
+        const frame=Math.round(atTime*rate)+delay;
+        node.port.postMessage({position:{frame,origin:fromTime-frame/rate,tempo,ack:!isRealtime}});
+      }
+    },
     syncParameters(next:Routing){
       for(const track of next.tracks)syncRack(track);
       if(next.suite)syncRack(next.suite.master);
@@ -345,6 +354,7 @@ export function suiteGraph(ctx: BaseAudioContext, r: Routing, at: number, from: 
         }
         node.disconnect();
       }
+      offsets.clear();
       controls.clear();
       lastParams.clear();
     },
