@@ -12,7 +12,7 @@ Het register beschrijft alle 62 planregels. Er zijn 51 extra invoegbare effecten
 | Mastering | Zeven bewerkingen en een lokale RMS regelaar. Symmetrische FIR impuls en sampleplafond getest. | Master AI is een lokale regelaar. Geen getraind masteringmodel. Gebruik PeakGuard voor de bestaande true peak route. |
 | Analyse | Tien weergaven inclusief Sample Match en Mix Assistant. LUFS meet maximaal acht seconden. | Geen volledige programmameting of gecertificeerde meter. Reference vergelijkt spectra. |
 | AI en herstel | Lokale faderreview, RNNoise voor spraak, harmonische en percussieve bestanden, lokale regelaars en benaderingen. | Geen bewezen afzonderlijke zang, bas en drums uit muziek. Geen gevalideerd model voor DeReverb, DeClip of AI EQ. |
-| Legacy | Vier expliciet benaderde instellingen in één slot. | Vergelijk met de oorspronkelijke offline verwerking en echte opnames. |
+| Legacy | Vier expliciet benaderde instellingen in één slot. | Numeriek vergeleken met de vier JD offline instellingen. Luistertest op echte opnames staat open. |
 | Integratie | Toetsenbord, gesimuleerde MIDI CC, een actieve AudioContext, sidechain, opslag en WAV uitvoer getest. | MIDI koppelingen gelden tijdens de geopende bediening. Wijzigingen in routing en vertraging vereisen herstart van het afspelen. |
 
 ## Gebruik en hervatplek
@@ -20,7 +20,7 @@ Het register beschrijft alle 62 planregels. Er zijn 51 extra invoegbare effecten
 Open in Vocal Studio een JD effect. Kies in Production de mixer, een insert en de Inspector, daarna JD Suite. Kies Insert of Master. Gebruik Analysis voor een bron of mixfragment en Offline repair & stems voor lokale bestanden. De worker schrijft twee WAV bestanden en verandert de oorspronkelijke opname niet.
 
 1. Begin in src/suite/repairKernels.ts en scripts/repair-worker.test.ts met een gelicentieerde evaluatieset van zang, instrumenten en droge en ruimtelijke opnames. Meet lekkage en behoud van zang voordat een instrumentmodel of isolatie als gereed geldt. De huidige scheiding gebruikt mediaanfilters. RNNoise is gericht op spraak.
-2. Vergelijk de vier benaderingen in src/suite/adaptiveDSP.ts met src/audio/presets/legacyVocal.ts. Controleer echte zang op foutpositieven en artefacten. Leg per effect criteria en luisterresultaten vast in dsp-registry.json.
+2. Herhaal scripts/legacy-parity.test.ts bij wijzigingen in src/suite/legacyInsert.ts. Controleer echte zang op foutpositieven en artefacten. Leg per effect criteria en luisterresultaten vast in dsp-registry.json.
 3. Herhaal de volledige CI en profielmetingen bij iedere processorwijziging. Test de uitgebreide exportfixture ook op andere browsers. Alleen fysieke metingen staan in JDOT_HANDOVER.md. Geen productiepublicatie of wijziging van Firebase.
 
 ## Commitoverzicht vanaf ef997c8
@@ -43,6 +43,9 @@ Open in Vocal Studio een JD effect. Kies in Production de mixer, een insert en d
 | f5478bc | Automatisering, realtimecontrole en MIDI test |
 
 ## Work log
+
+Legacy vervolg na 8e25982. Heavy & Wide corrigeert nu de frequentierespons. Alle vier gelabelde benaderingen bij volledige sterkte vergeleken met de bestaande JD offline keten op 44,1 en 48 kHz. De maximale absolute afwijking bleef onder 0,00001 op de stereotest. Lokaal 62 tests geslaagd. De vorige versies 6d453c8 en ca24de7 hadden typefouten die in f02153c en 6a138b4 zijn opgelost. Beide herstelruns zijn geslaagd.
+
 
 QA op f5478bc. Alle 61 lokale tests geslaagd met Node 24, waaronder beide Chromium tests. Controle op parametergrenzen bij 24, 44,1, 48 en 96 kHz toegevoegd. De vier groepen bleven binnen de limiet. De profielmetingen en het ontdubbelde register staan in AUDIO_ENGINE_AUDIT.md. Run 224 is geslaagd na herstel van 223. Laatste CI resultaten zijn zichtbaar bij de branch op GitHub.
 

@@ -680,6 +680,7 @@ export const active = (d: Device) => d.enabled && d.id !== 'jd-key';
 // Four cascaded box filters give approximately half amplitude at the split.
 export const splitSize = (rate: number, hz: number) => Math.max(2, Math.round(0.319 * rate / hz));
 export function latency(d: Device, rate: number) {
+  if (d.id === 'jd-legacy') return active(d) && d.params.mode!==1 ? 512+(d.params.mode===0?800:4096) : 0;
   if (d.id === 'jd-vocal-align') return active(d) ? Math.max(0, Math.round(-d.params.offsetMs * rate / 1000)) : 0;
   if (d.id === 'jd-linear-eq') return active(d) ? 63 : 0;
   if (d.id === 'jd-shift') return active(d) ? 31 : 0;
@@ -715,6 +716,7 @@ export function tailTime(rack: Device[], bpm: number, rate = 48000) {
       if (d.id === 'jd-linear-eq') return t + 63 / rate;
       if (d.id === 'jd-shift') return t + 31 / rate;
       if (['jd-chorus','jd-flanger','jd-vibrato','jd-phaser','jd-lofi','jd-filter','jd-crusher'].includes(d.id)) return t + 0.1;
+      if (d.id === 'jd-legacy') return t + (p.mode===1?0.02:(p.mode===0?800:4096)/rate);
       if (d.id === 'jd-vocal-align') return t + (Math.max(0,p.offsetMs) + 1) / 1000;
       if (d.id === 'jd-formant') return t + 1024 / rate;
       if (d.id === 'jd-vocal-transformer') return t + (1024 + Math.round(0.02 * rate)) / rate;

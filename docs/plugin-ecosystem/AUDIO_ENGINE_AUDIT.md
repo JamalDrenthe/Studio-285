@@ -65,4 +65,4 @@ Run node --import tsx scripts/profile-suite-extensions.ts. Node 24, one warmup, 
 | Vocal | 6 | 31 | 37 | 74 |
 | Creative | 13 | 71 | 85 | 174 |
 | Mastering | 7 | 70 | 80 | 153 |
-| Local DSP and legacy | 9 | 50 | 54 | 112 |
+| Local DSP and legacy after FIR update | 9 | 58 | 65 | 128 |

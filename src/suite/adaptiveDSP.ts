@@ -1,5 +1,4 @@
 import type { DeviceId } from './spec';
-import { PeakBand } from './mixingDSP';
 type Params = Record<string, number>;
 export const adaptiveIds = new Set<DeviceId>([
   'jd-auto-master',
@@ -10,7 +9,6 @@ export const adaptiveIds = new Set<DeviceId>([
   'jd-balance',
   'jd-isolate',
   'jd-smart',
-  'jd-legacy',
 ]);
 const db = (n: number) => 10 ** (n / 20);
 class Slope {
@@ -48,31 +46,19 @@ export class Adaptive {
   private limit = 1;
   private left = new Slope();
   private right = new Slope();
-  private bands: PeakBand[] = [];
   constructor(
     private id: DeviceId,
     private rate: number,
-  ) {
-    if (id === 'jd-legacy') this.bands = Array.from({ length: 6 }, () => new PeakBand());
-  }
+  ) {}
   configure(p: Params) {
     const f =
-      this.id === 'jd-restore' ? 25 : this.id === 'jd-legacy' && p.mode === 3 ? 80 : (p.cutoff ?? 250);
+      this.id === 'jd-restore' ? 25 : (p.cutoff ?? 250);
     this.split = 1 - Math.exp((-2 * Math.PI * f) / this.rate);
     this.top = 1 - Math.exp((-2 * Math.PI * 8000) / this.rate);
     this.decay = Math.exp(-1000 / (this.rate * (p.holdMs ?? 200)));
     this.ceiling = db(p.ceiling ?? 0);
     this.target = db(p.threshold ?? p.targetDb ?? -18);
     this.limit = db(p.limitDb ?? 6);
-    if (this.id === 'jd-legacy') {
-      const spit = p.mode === 0;
-      this.bands[0].configure(this.rate, 63, 2, spit ? 2 : 0);
-      this.bands[1].configure(this.rate, 250, 2, spit ? -0.5 : 0);
-      this.bands[2].configure(this.rate, 355, 2, spit ? -3 : 0);
-      this.bands[3].configure(this.rate, 8000, 2, spit ? 2 : 0);
-      this.bands[4].configure(this.rate, spit ? 11300 : 12000, spit ? 2 : 1.2, spit ? 1.5 : 6);
-      this.bands[5].configure(this.rate, 16000, 2, spit ? 2 : 0);
-    }
   }
   process(l: number, r: number, p: Params, inside: boolean) {
     let x = l,
@@ -90,22 +76,6 @@ export class Adaptive {
       case 'jd-center-split':
         x = p.component ? side : mid;
         y = p.component ? -side : mid;
-        break;
-      case 'jd-legacy':
-        if (p.mode === 3) {
-          x -= this.lowL;
-          y -= this.lowR;
-        } else if (p.mode === 2) {
-          const width = 2 * side - 0.75 * (this.lowL - this.lowR);
-          x = mid + width;
-          y = mid - width;
-        } else
-          for (let i = 0; i < this.bands.length; i++) {
-            const band = this.bands[i];
-            band.process(x, y);
-            x = band.l;
-            y = band.r;
-          }
         break;
       case 'jd-restore': {
         const g = Math.min(1, rms / this.target);

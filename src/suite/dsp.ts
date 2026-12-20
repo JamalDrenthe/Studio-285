@@ -1,3 +1,4 @@
+import { LegacyInsert } from './legacyInsert';
 import { Adaptive, adaptiveIds } from './adaptiveDSP';
 import { Master, masterIds } from './masterDSP';
 import { Creative, creativeIds, bufferSeconds } from './creativeDSP';
@@ -114,7 +115,7 @@ export class Processor {
   cleanGateOpen = true;
   private vocalStart = 0;
   private vocalEnd = 0;
-  private insert?: Adaptive | Master | Creative | VocalRepair | BasicEffect | ParametricEQ | StereoCompressor | Saturator | Transient | DynamicEQ | Multiband | ChannelStrip | VocalRider | Doubler | VoiceShift;
+  private insert?: LegacyInsert | Adaptive | Master | Creative | VocalRepair | BasicEffect | ParametricEQ | StereoCompressor | Saturator | Transient | DynamicEQ | Multiband | ChannelStrip | VocalRider | Doubler | VoiceShift;
   private ring: Ring;
   private left: Peak;
   private right: Peak;
@@ -171,7 +172,7 @@ export class Processor {
     else if (d.id === 'jd-compressor' || d.id === 'jd-master-comp') this.insert = new StereoCompressor(rate);
     const shifting = d.id === 'jd-formant' || d.id === 'jd-vocal-transformer';
     if (adaptiveIds.has(d.id)) this.insert = new Adaptive(d.id, rate);
-    if (d.range && (adaptiveIds.has(d.id) || masterIds.has(d.id) || creativeIds.has(d.id) || repairIds.has(d.id) || shifting || d.id === 'jd-vocal-rider' || d.id === 'jd-doubler')) {
+    if (d.range && (d.id==='jd-legacy' || adaptiveIds.has(d.id) || masterIds.has(d.id) || creativeIds.has(d.id) || repairIds.has(d.id) || shifting || d.id === 'jd-vocal-rider' || d.id === 'jd-doubler')) {
       this.vocalStart = map.ticksToSeconds(d.range[0]);
       this.vocalEnd = map.ticksToSeconds(d.range[1]);
     }
@@ -195,6 +196,7 @@ export class Processor {
                 : shifting ? Math.max(this.wait, 2 * Math.round(0.02 * rate)) : this.wait,
         ),
     );
+    if (d.id==='jd-legacy') this.insert=new LegacyInsert(p.mode,rate,this.wait,this.ring);
     if (masterIds.has(d.id)) this.insert = new Master(d.id, rate, this.ring);
     if (creativeIds.has(d.id)) this.insert = new Creative(d.id, rate, this.ring);
     if (repairIds.has(d.id)) this.insert = new VocalRepair(d.id, rate, this.ring);
@@ -336,7 +338,7 @@ export class Processor {
     this.r = r;
     this.gr = 1;
     if (!d.enabled || d.id === 'jd-key' || seconds < -1e-8) return;
-    const controlTime = d.id === 'jd-multiband' || this.insert instanceof VoiceShift || this.insert instanceof VocalRepair || this.insert instanceof Creative || this.insert instanceof Master ? seconds - this.wait / rate : seconds;
+    const controlTime = d.id === 'jd-multiband' || this.insert instanceof VoiceShift || this.insert instanceof VocalRepair || this.insert instanceof Creative || this.insert instanceof Master || this.insert instanceof LegacyInsert ? seconds - this.wait / rate : seconds;
     const t = this.map.secondsToTicks(Math.max(0, controlTime)) + 1e-8;
     if ((this.inc++ & 31) === 0) this.update(t);
     if (d.id === 'jd-grid' && d.automation?.pattern && !d.automation.pattern.off)
@@ -349,8 +351,8 @@ export class Processor {
       if (this.insert instanceof StereoCompressor && inside) this.gr = this.insert.reduction;
       if (this.vocalEnd && inside) {
         const fade = Math.max(0, Math.min(1, (controlTime - this.vocalStart) * 200, (this.vocalEnd - controlTime) * 200));
-        const dryL = this.insert instanceof VoiceShift || this.insert instanceof VocalRepair || this.insert instanceof Creative || this.insert instanceof Master ? this.insert.dryL : l;
-        const dryR = this.insert instanceof VoiceShift || this.insert instanceof VocalRepair || this.insert instanceof Creative || this.insert instanceof Master ? this.insert.dryR : r;
+        const dryL = this.insert instanceof VoiceShift || this.insert instanceof VocalRepair || this.insert instanceof Creative || this.insert instanceof Master || this.insert instanceof LegacyInsert ? this.insert.dryL : l;
+        const dryR = this.insert instanceof VoiceShift || this.insert instanceof VocalRepair || this.insert instanceof Creative || this.insert instanceof Master || this.insert instanceof LegacyInsert ? this.insert.dryR : r;
         this.l = dryL + fade * (this.insert.l - dryL);
         this.r = dryR + fade * (this.insert.r - dryR);
       } else {

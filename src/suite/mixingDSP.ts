@@ -2,7 +2,7 @@ import { splitSize } from './spec';
 import { amplitude } from './basicDSP';
 
 // RBJ peaking section, transposed direct form II with independent stereo state.
-export class PeakBand {
+class PeakBand {
   private b0 = 1;
   private b1 = 0;
   private b2 = 0;

@@ -19,3 +19,5 @@ Start with stateless or low-state effects: Clipper, Stereo, Tremolo, AutoPan, th
 
 ## Current limitations
 The shared catalog adds 51 insert IDs. DeClick adds one sample, the Hilbert shifter 31 and the linear EQ 63. A negative Vocal Align offset adds the corresponding number of samples. Positive delays reserve a tail. Formant adds 1024 samples and Vocal Transformer adds 1024 samples plus 20 ms nominal latency. Vocal Rider and Doubler add no dry path latency. Doubler reserves a delay tail. JD Multiband reports crossover delay and tail time. JD Saturator reports 15 samples of latency to the shared rack. See [the work log](IMPLEMENTATION_PLAN_AND_STATUS.md) for evidence and outstanding checks. No production deployment. Existing rack cap is 16 slots; shared returns cap is two. Changes to these limits require explicit validation and performance tests.
+
+Legacy mode 0 uses 1312 samples of compensation. Modes 2 and 3 use 4608 samples. Mackie High has zero reported delay. Switching these modes requires graph remount. A user can still explicitly stack the classic chain and the insert. No project conversion enables both automatically.

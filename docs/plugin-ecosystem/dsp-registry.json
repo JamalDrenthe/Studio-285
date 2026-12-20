@@ -905,14 +905,14 @@
     {
       "group": "Legacy",
       "name": "Legacy Vocal Rack",
-      "algorithm": "Approximate JD vocal stages using the existing peaking filters, side split and rumble high pass. Does not enable the classic track chain.",
+      "algorithm": "Streaming stereo partitioned convolution for three linear phase curves. Second order Mackie peaking filter.",
       "validation": "presets; parity; approximation labeling",
-      "status": "Local DSP approximation only. Model parity not established.",
+      "status": "Tested against all four existing JD offline stages at 44.1 and 48 kHz on synthetic stereo. Original third party product parity unknown.",
       "runtime": "jd-suite-v1",
       "id": "jd-legacy",
-      "formula": "Approximate JD vocal stages using the existing peaking filters, side split and rumble high pass. Does not enable the classic track chain.",
-      "source": "src/suite/adaptiveDSP.ts",
-      "license": "Original project implementation. No external code or model imported.",
+      "formula": "Pack L and R as real and imaginary parts. Accumulate delayed 512 sample partitions in a 1024 bin FFT. Overlap add. Compensate 512 plus half the filter order.",
+      "source": "src/suite/legacyInsert.ts; src/audio/vendor/legacy-cool-edit/domain/effects/fft-filter.ts",
+      "license": "Existing MIT implementation and public/NOTICE-legacy-cool-edit.txt retained.",
       "reference": "https://www.w3.org/TR/audio-eq-cookbook/"
     }
   ]

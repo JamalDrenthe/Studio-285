@@ -217,3 +217,7 @@ The existing @sapphi-red/web-noise-suppressor 0.4.2 package supplies rnnoise.was
 Harmonic separation uses a local implementation of linked power medians, complementary residual and the existing windowed FFT. Related method: Derry FitzGerald, Harmonic/Percussive Separation Using Median Filtering, DAFx 2010, https://www.audiolabs-erlangen.de/resources/aps-w23/papers/2010_FitzGerald_HarmonicPercussiveSep_DAFx.pdf . No external implementation included. A file is limited to 90 seconds, two channels and 64 MB. Both outputs receive the same peak protection before 16 bit WAV encoding.
 
 Vocal AutoBalance reuses the existing localMixPlan on up to eight seconds of loaded material per active track before inserts. Sample Match ranks up to 24 local files using magnitude cosine similarity. No learned embedding or remote service.
+
+## Legacy follow up
+
+The early side width approximation is retired. Heavy & Wide follows the repository frequency response. LegacyInsert applies partitioned convolution using the existing filter data and a stereo complex FFT. Mackie uses the existing 12 kHz constant Q parameterization. The original implementation and public notice both specify the MIT license. scripts/legacy-parity.test.ts checks against processChain using the repository defaults at full strength. The SpitClear source curve is itself approximate.
