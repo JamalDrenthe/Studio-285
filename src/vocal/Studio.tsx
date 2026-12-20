@@ -1,3 +1,4 @@
+import { uiEn } from '../i18n/en';
 import {followVocalClips} from './anchors';
 import {Dock} from "../booth/Dock";
 import {useFolded} from '../booth/Stacks';
@@ -1363,7 +1364,7 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
             <button disabled={running||locked} className="jd-launch" onClick={()=>suite({id:'jd-key'})}>JD Suite</button>
             <button disabled={running||locked} className="jd-launch" onClick={()=>instantiateVocalInstrument('jd-electrik-piano')}>+ JD Instrument</button>
             <button disabled={running||locked} onClick={()=>setVocalToolsTab('tuner')}>Tuner</button>
-            <button disabled={running||locked} onClick={()=>setVocalToolsTab('fifths')}>Kwinten</button>
+            <button disabled={running||locked} onClick={()=>setVocalToolsTab('fifths')}>{uiEn.fifthsShort}</button>
             <button disabled={locked || running || !c} title="Split at cursor · S" onClick={split}>
               <Scissors size={15} />
             </button>
@@ -1576,7 +1577,7 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
                   <div className="v-label">
                     <span><Music2 size={16}/></span>
                     <div><b>{o.name}</b><small>{o.instrument ? o.instrument.name : o.sample?.name || (o.drums ? `${Object.keys(o.drums).length} drum samples` : 'MIDI overlay')}</small></div>
-                    <button type="button" disabled={running||locked} aria-label={`Speel instrument ${o.name}`} onClick={()=>openVocalOverlayInstrument(i)}>Speel</button>
+                    <button type="button" disabled={running||locked} aria-label={`${uiEn.playInstrument} ${o.name}`} onClick={()=>openVocalOverlayInstrument(i)}>{uiEn.play}</button>
                     <button aria-pressed={o.muted ?? false} aria-label={`Mute MIDI ${o.name}`} onClick={()=>change({...p,
                       midiOverlays:p.midiOverlays?.map((v,j)=>j===i?{...v,muted:!(v.muted ?? false)}:v)})}>M</button>
                   </div>
@@ -1586,7 +1587,7 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
                         width:Math.max(48,(timelineTempo.ticksToSeconds(Math.max(midiOverlayEnd(o), (o.startMs??0)/1000 + seconds*2)*midiScale)
                           -timelineTempo.ticksToSeconds((o.startMs??0)*midiScale/1000))*zoom)}}
                       onClick={()=>o.instrument?openVocalOverlayInstrument(i):void run(switchMode)}
-                      title={o.instrument?'Open JD Instrument (speel, neem MIDI op of bewerk)':'Edit the notes in Production'}>
+                      title={o.instrument?uiEn.instrument:'Edit the notes in Production'}>
                       <Music2 size={12}/><b>{o.instrument ? `${o.instrument.name} · ` : ''}{o.notes.length} noten</b>
                     </button>
                     {o.instrument&&<button type="button" className="v-clip v-midi-clip" style={{left:Math.max(timelineTempo.ticksToSeconds((o.startMs??0)*midiScale/1000)*zoom+48,(timelineTempo.ticksToSeconds(Math.max(midiOverlayEnd(o),(o.startMs??0)/1000+seconds*2)*midiScale))*zoom)+8,width:84,opacity:.78}}

@@ -1,3 +1,4 @@
+import { uiEn } from '../i18n/en';
 import type {
   GroovePatternSlot,
   InstrumentSpec,
@@ -203,7 +204,7 @@ export const INSTRUMENT_CATALOG: Record<JDInstrumentId, InstrumentSpec> = {
     shortName: 'Shepard',
     category: 'Keys',
     color: '#fbbf24',
-    description: 'Speelbaar Shepard-toetseninstrument met gecontroleerde octaaflagen en Gaussische spectrale envelop (zonder autoplay).',
+    description: uiEn.shepardInfo,
     params: [
       { key: 'layers', label: 'Octave Layers', min: 3, max: 6, step: 1, defaultValue: 5 },
       { key: 'centerMidi', label: 'Bell Center', min: 48, max: 84, step: 1, defaultValue: 64 },

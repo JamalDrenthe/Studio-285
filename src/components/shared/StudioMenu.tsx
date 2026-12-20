@@ -1,3 +1,4 @@
+import { uiEn } from '../../i18n/en';
 import { useState, type ReactNode } from 'react';
 import { Cable, ChevronDown, Download, Headphones, MessageCircle, Mic2, Plug, Settings2, Timer, Wrench } from 'lucide-react';
 import { StudioAccountCenter } from './StudioAccountCenter';
@@ -57,7 +58,7 @@ export function StudioMenu({
     <button type="button" onClick={() => { onDismiss(); window.dispatchEvent(new CustomEvent('jd-studio:open-chat')); }}><MessageCircle size={18} aria-hidden="true" /> Co-Pilot chat</button>
     <button type="button" onClick={() => { onDismiss(); onConnections(); }}><Cable size={17} aria-hidden="true" /> Connections</button>
     <button className="v-menu-settings" type="button" aria-expanded={settings} aria-controls={id} onClick={() => setSettings(!settings)}>
-      <Settings2 size={18} aria-hidden="true" /> Instellingen <ChevronDown size={14} aria-hidden="true" />
+      <Settings2 size={18} aria-hidden="true" /> {uiEn.settings} <ChevronDown size={14} aria-hidden="true" />
     </button>
     <div className="v-menu-options studio-menu-options" id={id} hidden={!settings}>
       <button type="button" aria-pressed={Boolean(checking)} title="Check input level for 8 seconds without recording" disabled={checkBlocked} onClick={onMicCheck}>

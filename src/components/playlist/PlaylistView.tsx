@@ -1,3 +1,4 @@
+import { uiEn } from '../../i18n/en';
 import {Dock} from "../../booth/Dock";
 import {useFolded} from '../../booth/Stacks';
 import { TempoLane, TempoLaneHeader, TEMPO_LANE_HEIGHT } from './TempoLane';
@@ -497,7 +498,7 @@ export const PlaylistView: React.FC<{editPitch?:(id:string)=>void}> = ({editPitc
             <button type="button" aria-pressed={lowLightSource === 'original'} onClick={() => dawAudioEngine.switchLowLightSource('original')}
               className={'min-h-8 rounded px-2 ' + (lowLightSource === 'original' ? 'bg-teal-300/25 text-teal-100' : 'text-slate-300')}>Originele stems</button>
             <button type="button" aria-pressed={lowLightSource === 'both'} onClick={() => dawAudioEngine.switchLowLightSource('both')}
-              title="Speel stems en patronen tegelijk af, met 6 dB extra ruimte op de master"
+              title={uiEn.both}
               className={'min-h-8 rounded px-2 ' + (lowLightSource === 'both' ? 'bg-teal-300/25 text-teal-100' : 'text-slate-300')}>Beide</button>
           </div>
         )}

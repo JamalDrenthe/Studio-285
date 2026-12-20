@@ -1,3 +1,4 @@
+import { uiEn } from '../i18n/en';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CircleDot,
@@ -103,7 +104,7 @@ export const InstrumentWindow: React.FC<InstrumentWindowProps> = ({
   const [groovePlayStep, setGroovePlayStep] = useState(-1);
   const [selectedPadIdx, setSelectedPadIdx] = useState(0);
   const [hitPadIdx, setHitPadIdx] = useState<number | null>(null);
-  const [statusMsg, setStatusMsg] = useState('Klaar · speel via toetsenbord, touch of Web MIDI');
+  const [statusMsg, setStatusMsg] = useState<string>(uiEn.instrumentReady);
 
   const sessionRef = useRef<LiveInstrumentSession | null>(null);
   const hostInitRef = useRef<Promise<LiveInstrumentSession> | null>(null);
@@ -205,7 +206,7 @@ export const InstrumentWindow: React.FC<InstrumentWindowProps> = ({
       recCapturedRef.current = [];
       setRecordedCount(0);
       setRecording(true);
-      setStatusMsg('MIDI-opname actief · speel noten en klik opnieuw om op te slaan in Piano Roll / Project');
+      setStatusMsg(uiEn.midiRecord);
     } else {
       // Flush any still-held notes so nothing is lost or stuck
       const endSec = (performance.now() - recStartRef.current) / 1000;
@@ -411,7 +412,7 @@ export const InstrumentWindow: React.FC<InstrumentWindowProps> = ({
               ctx.fillStyle = '#64748b';
               ctx.font = '11px ui-monospace, monospace';
               ctx.textAlign = 'center';
-              ctx.fillText('WAVEFORM ART · Geen signaal (speel een noot of start ChipGroove)', w / 2, h / 2 + 4);
+              ctx.fillText(uiEn.noWave, w / 2, h / 2 + 4);
             }
           } else {
             // Retro Display: pixel-matrix real FFT spectrum + chip status HUD
@@ -581,7 +582,7 @@ export const InstrumentWindow: React.FC<InstrumentWindowProps> = ({
           <VolumeX size={14} /> Panic
         </button>
         <button type="button" className="jdi-btn" onClick={onClose} aria-label="Sluit instrumentvenster">
-          <X size={15} /> Sluiten
+          <X size={15} /> {uiEn.close}
         </button>
       </header>
 
@@ -778,7 +779,7 @@ export const InstrumentWindow: React.FC<InstrumentWindowProps> = ({
                   }
                 }}
               >
-                {groovePlaying ? <Square size={12} /> : <Play size={12} />} {groovePlaying ? 'Stop Groove' : 'Speel Groove'}
+                {groovePlaying ? <Square size={12} /> : <Play size={12} />} {groovePlaying ? 'Stop Groove' : uiEn.playGroove}
               </button>
               {onCommitGrooveToMidi && (
                 <button
@@ -890,7 +891,7 @@ export const InstrumentWindow: React.FC<InstrumentWindowProps> = ({
                 />
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 8 }}>
-                <strong style={{ color: '#a78bfa' }}>Speelmodus (MIDI &amp; Piano Roll hoofdroute)</strong>
+                <strong style={{ color: '#a78bfa' }}>{uiEn.playMode}</strong>
                 <div className="jdi-row">
                   {(['Polyfoon', 'Triad Akkoord', 'Zachte Arpeggio'] as const).map((lbl, idx) => (
                     <button
@@ -1047,7 +1048,7 @@ export const InstrumentWindow: React.FC<InstrumentWindowProps> = ({
           <section className="jdi-panel" aria-label="JD Shepard Keys spectrale octaaflagen">
             <div className="jdi-row">
               <strong style={{ color: '#fbbf24', fontSize: 12 }}>
-                Gecontroleerde Shepard-octaaflagen (geen autoplay — klinkt alleen bij gespeelde noten)
+                {uiEn.shepard}
               </strong>
               <span className="jdi-grow" />
               <small style={{ color: '#94a3b8' }}>
@@ -1106,10 +1107,10 @@ export const InstrumentWindow: React.FC<InstrumentWindowProps> = ({
         </section>
 
         {/* Shared Polyphonic Playable Keyboard (Mouse + Touch + Computer Keys + Web MIDI) */}
-        <section className="jdi-panel" aria-label="Speelbaar klavier">
+        <section className="jdi-panel" aria-label={uiEn.keyboard}>
           <div className="jdi-row">
             <Keyboard size={14} style={{ color: '#5eead4' }} />
-            <strong style={{ fontSize: 12 }}>Speelbaar Klavier (toetsen A–L, Z/X octaaf, touch &amp; Web MIDI)</strong>
+            <strong style={{ fontSize: 12 }}>{uiEn.keyboardHelp}</strong>
             <span className="jdi-grow" />
             <button type="button" className="jdi-btn" onClick={() => setOctave((o) => Math.max(1, o - 1))}>
               Oct −
@@ -1120,7 +1121,7 @@ export const InstrumentWindow: React.FC<InstrumentWindowProps> = ({
             </button>
           </div>
           <div className="jdi-kb-wrap">
-            <div className="jdi-kb" role="group" aria-label="Twee-octaafs speelbaar klavier">
+            <div className="jdi-kb" role="group" aria-label={uiEn.octaves}>
               {keyboardKeys.whites.map((k) => {
                 const isDown = activeNotes.includes(k.midi);
                 return (
@@ -1128,7 +1129,7 @@ export const InstrumentWindow: React.FC<InstrumentWindowProps> = ({
                     key={k.midi}
                     type="button"
                     className={`jdi-key-white${isDown ? ' is-active' : ''}`}
-                    aria-label={`Speel noot ${k.label}`}
+                    aria-label={`${uiEn.playNote} ${k.label}`}
                     aria-pressed={isDown}
                     onPointerDown={(e) => {
                       e.currentTarget.setPointerCapture(e.pointerId);
@@ -1152,7 +1153,7 @@ export const InstrumentWindow: React.FC<InstrumentWindowProps> = ({
                     type="button"
                     className={`jdi-key-black${isDown ? ' is-active' : ''}`}
                     style={{ left: `${k.leftPct}%` }}
-                    aria-label={`Speel noot ${k.label}`}
+                    aria-label={`${uiEn.playNote} ${k.label}`}
                     aria-pressed={isDown}
                     onPointerDown={(e) => {
                       e.stopPropagation();

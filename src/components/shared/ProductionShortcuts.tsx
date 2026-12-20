@@ -1,3 +1,4 @@
+import { uiEn } from '../../i18n/en';
 import {MixerStems} from '../../booth/MixerStems';
 import {Commands} from '../../booth/Commands';
 import {useEffect,useRef,useState} from 'react';
@@ -199,7 +200,7 @@ export function ProductionShortcuts({ vocal }: { vocal:(command?:VocalCommand)=>
     <p className="sr-only" aria-live="polite">{announcement}</p>
     {/fail|could not|unsupported|no midi|export opening|export ready/i.test(announcement)&&<p role="status" className="px-3 py-1 text-xs text-cyan-100">{announcement}</p>}
     <dialog ref={dialog} onClose={()=>setInfo(null)} aria-labelledby="studio-key-dialog" className="m-auto w-[min(90vw,28rem)] rounded-2xl border border-white/15 bg-slate-950 p-5 text-sm text-slate-100 backdrop:bg-black/70">
-      <h2 id="studio-key-dialog" className="mb-3 text-lg font-semibold">{info==='midi'?'MIDI-instellingen':'Song-informatie'}</h2>
+      <h2 id="studio-key-dialog" className="mb-3 text-lg font-semibold">{info==='midi'?uiEn.midiSettings:uiEn.songInfo}</h2>
       {info==='midi'?<div className="mb-3 space-y-3">
         <p>Sluit een MIDI-klavier aan om de klank van het actieve instrument te beluisteren. Dit schrijft geen noten naar de Piano Roll.</p>
         <button type="button" className="rounded border border-white/20 px-3 py-2" onClick={()=>void (async()=>{
@@ -210,7 +211,7 @@ export function ProductionShortcuts({ vocal }: { vocal:(command?:VocalCommand)=>
         {midi&&<label className="grid gap-1">MIDI-ingang<select className="rounded bg-slate-800 p-2" value={device} onChange={e=>setDevice(e.target.value)}><option value="">Geen</option>{ports.map(port=><option key={port.id} value={port.id}>{port.name??'MIDI-ingang'}</option>)}</select></label>}
         {announcement&&<p role="status">{announcement}</p>}
       </div>:info==='song'?<dl className="mb-4 grid grid-cols-2 gap-2"><dt>Project</dt><dd>{name}</dd><dt>Tempo</dt><dd>{bpm} BPM</dd><dt>Clips</dt><dd>{clips}</dd><dt>MIDI-noten</dt><dd>{notes}</dd></dl>:null}
-      <form method="dialog"><button className="rounded border border-white/20 px-3 py-2">Sluiten</button></form>
+      <form method="dialog"><button className="rounded border border-white/20 px-3 py-2">{uiEn.close}</button></form>
     </dialog>
   </>;
 }

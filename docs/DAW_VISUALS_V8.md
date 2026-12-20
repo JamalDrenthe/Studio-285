@@ -97,3 +97,7 @@ The Playlist block overview now allows dragging the body or edges with 60 tick s
 ## Clip anchors
 
 Added Follow clip to the Production block menu and Vocal Booth. Stored clip ids and offsets in ticks preserve placement through linked project conversion. A move onto another mixer insert or deletion detaches the block at its last position. Cross insert copies are detached. Tests covered clamping at zero, editing and restoring offsets, independent copies, JSON reload, a Production move to bar 3 and a return move to second 1 in Vocal at 120 BPM. The block is still a track insert affecting all overlapping audio in that interval. Clip source edits remain separate. GitHub run 50671681929 passed 324 executions including Firefox, WebKit and the existing emulator tests.
+
+## English controls
+
+Migrated common buttons, instrument and clip controls, screen reader labels, catalog descriptions and settings messages to src/i18n/en.ts. The I18N-01 regression checks every built JavaScript chunk for the six specified legacy terms, including compound words such as Kwintencirkel. Local build and the scan passed. Saved presets are not rewritten. This covers the named list only. Other legacy sentences, especially recording feedback, account help and assistant messages, still need translation. The preceding clip anchor build passed 24 local checks.

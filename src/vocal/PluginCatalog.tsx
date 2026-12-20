@@ -1,3 +1,4 @@
+import { uiEn } from '../i18n/en';
 import { Activity, AudioLines, Droplets, Plug, SlidersVertical, X } from 'lucide-react';
 import type { RefObject } from 'react';
 import { Catalog } from '../suite/Editor'
@@ -8,20 +9,20 @@ import { liveParams, trackGlueDefaults, type GlueLimiterParams, type Live, type 
 import { SCALES, SHARP_NAMES } from './pitch/tuneX';
 
 const catalog = {
-  'jd-tune-x': {title:'JD Tune X', description:'Live tooncorrectie, Graph-editor en 4-stemmige Harmony Player.', icon:Activity},
-  'glue-limiter': {title:'Glue & Limiter', description:'Compressie en piekbegrenzing op dit spoor.', icon:SlidersVertical},
-  'vocal-de-esser': {title:'De-esser', description:'Verzacht scherpe s-klanken.', icon:AudioLines},
-  'room-and-delay': {title:'Room & Delay', description:'Stel ruimte en echo in.', icon:Droplets},
+  'jd-tune-x': {title:'JD Tune X', description:uiEn.tuneInfo, icon:Activity},
+  'glue-limiter': {title:'Glue & Limiter', description:uiEn.glueInfo, icon:SlidersVertical},
+  'vocal-de-esser': {title:'De-esser', description:uiEn.deEssInfo, icon:AudioLines},
+  'room-and-delay': {title:'Room & Delay', description:uiEn.roomInfo, icon:Droplets},
 } satisfies Record<TrackPluginId, {title:string;description:string;icon:typeof X}>;
 const order: TrackPluginId[] = ['jd-tune-x','glue-limiter','vocal-de-esser','room-and-delay'];
 export const pluginHeading = (id: TrackPluginId) => 'v-track-plugin-' + id;
 
 export type ClipPluginId = 'jd-tune-x' | 'tune-to-beat' | 'edit-pitch' | 'realtime-fx';
 const clipPlugins: {id:ClipPluginId;title:string;description:string}[] = [
-  {id:'jd-tune-x',title:'JD Tune X (Auto / Graph / Harmony)',description:'Open JD Tune X op de geselecteerde audioclip of selectie.'},
-  {id:'tune-to-beat',title:'Tune to Beat',description:'Stem de geselecteerde audioclip af op de beat.'},
-  {id:'edit-pitch',title:'Edit Pitch',description:'Bewerk de toonhoogte van de geselecteerde audioclip.'},
-  {id:'realtime-fx',title:'JD Real-TimeFX',description:'Open de creatieve effecten voor de geselecteerde audioclip.'},
+  {id:'jd-tune-x',title:'JD Tune X (Auto / Graph / Harmony)',description:uiEn.clipTune},
+  {id:'tune-to-beat',title:'Tune to Beat',description:uiEn.clipBeat},
+  {id:'edit-pitch',title:'Edit Pitch',description:uiEn.clipPitch},
+  {id:'realtime-fx',title:'JD Real-TimeFX',description:uiEn.clipFx},
 ];
 
 export function PluginCatalog({ panel, track, onPick,onSuite, onClip, clipUnavailable, onDismiss }: {
@@ -36,7 +37,7 @@ export function PluginCatalog({ panel, track, onPick,onSuite, onClip, clipUnavai
   return <dialog id="v-plugin-catalog" className="v-plugin-catalog" ref={panel} aria-labelledby="v-plugin-catalog-title" onClose={onDismiss}>
     <header className="v-rack-header">
       <div><small>STUDIO 285 · {track.name}</small><h3 id="v-plugin-catalog-title">Plug-ins</h3></div>
-      <button type="button" aria-label="Plug-ins sluiten" onClick={() => panel.current?.close()}><X size={16} /></button>
+      <button type="button" aria-label={uiEn.closePlugins} onClick={() => panel.current?.close()}><X size={16} /></button>
     </header>
     <div className="v-plugin-items">
       {order.map(id => {
@@ -49,12 +50,12 @@ export function PluginCatalog({ panel, track, onPick,onSuite, onClip, clipUnavai
             <span className="v-plugin-name">{title}</span>
             <small id={'v-description-' + id}>{description}</small>
           </span>
-          <span className="v-plugin-scope">{installed ? 'Openen' : 'Toevoegen'}</span>
+          <span className="v-plugin-scope">{installed ? uiEn.open : uiEn.add}</span>
         </button>;
       })}
     </div>
-    <h4>Clipeffecten</h4>
-    <p id="v-clip-plugin-help" className="v-plugin-note">{clipUnavailable || 'Deze effecten bewerken de geselecteerde audioclip.'}</p>
+    <h4>{uiEn.clipEffects}</h4>
+    <p id="v-clip-plugin-help" className="v-plugin-note">{clipUnavailable || uiEn.clipHelp}</p>
     <div className="v-plugin-items">
       {clipPlugins.map(({id,title,description}) => <button key={id} type="button" className="v-plugin-choice"
         aria-label={title} aria-describedby={'v-clip-description-' + id + ' v-clip-plugin-help'}
@@ -62,16 +63,16 @@ export function PluginCatalog({ panel, track, onPick,onSuite, onClip, clipUnavai
         <span className="v-plugin-icon"><AudioLines size={20} aria-hidden="true" /></span>
         <span className="v-plugin-copy"><span className="v-plugin-name">{title}</span>
           <small id={'v-clip-description-' + id}>{description}</small></span>
-        <span className="v-plugin-scope">Openen</span>
+        <span className="v-plugin-scope">{uiEn.open}</span>
       </button>)}
     </div>
     <Catalog pick={onSuite}/>
-    <p className="v-plugin-note">Voeg meerdere effecten toe aan hetzelfde spoor. De masteruitgang heeft zijn eigen Glue &amp; Limiter.</p>
+    <p className="v-plugin-note">{uiEn.trackHelp}</p>
   </dialog>;
 }
 
 const glueControls: [keyof GlueLimiterParams, Param][] = [
-  ['level', ['Niveau vóór compressor dB', trackGlueDefaults.level, -60, 10, .5]],
+  ['level', [uiEn.preLevel, trackGlueDefaults.level, -60, 10, .5]],
   ['threshold', ['Drempel dB', trackGlueDefaults.threshold, -60, 0, .1]],
   ['ratio', ['Compressieverhouding', trackGlueDefaults.ratio, 1, 20, .1]],
   ['ceiling', ['Spoorlimiet dBFS', trackGlueDefaults.ceiling, -20, 0, .1]],
@@ -89,12 +90,12 @@ export function TrackPluginRack({ track, apply, updateSlot, onAction, onSuite, o
   const mix=track.mix;
   return <section id="v-track-rack" className="v-track-plugin" aria-labelledby="v-track-rack-title">
     <header className="v-rack-header">
-      <div><small>STUDIO 285 · {track.name}</small><h3 id="v-track-rack-title">Spoorplugins</h3></div>
-      <button type="button" aria-label="Plug-ins toevoegen" onClick={onAdd}><Plug size={15} /> Toevoegen</button>
-      <button type="button" aria-label="Spoorplugins verbergen" onClick={onClose}><X size={15} /></button>
+      <div><small>STUDIO 285 · {track.name}</small><h3 id="v-track-rack-title">{uiEn.rack}</h3></div>
+      <button type="button" aria-label={uiEn.addPlugins} onClick={onAdd}><Plug size={15} /> {uiEn.add}</button>
+      <button type="button" aria-label={uiEn.hideRack} onClick={onClose}><X size={15} /></button>
     </header>
     <div className="v-master-modules">
-      {mix.bypass && <p>Dit spoor staat op Dry. Kies B · Mix in Mixer om de effecten te horen.</p>}
+      {mix.bypass && <p>{uiEn.dry}</p>}
       {track.plugins?.map(slot=>{
         if(isDevice(slot))return <section className="v-track-plugin-slot" key={slot.uid}>
           <div className="v-row"><button onClick={()=>onSuite({id:slot.id,existing:slot,target:'insert'})}>{names[slot.id]}</button>
@@ -112,7 +113,7 @@ export function TrackPluginRack({ track, apply, updateSlot, onAction, onSuite, o
               <button type="button" aria-label="JD Tune X ingeschakeld" aria-pressed={slot.enabled && !tx?.bypass}
                 onClick={() => updateSlot({...slot, enabled:!slot.enabled})}>{slot.enabled && !tx?.bypass ? 'Aan' : 'Uit'}</button>
             </div>
-            <small>{tx ? `${tx.preset} · ${keyTxt} · ${tx.retuneSpeed} ms · ${tx.mode === 'classic' ? 'Classic' : 'Modern'}` : 'Live & Studio zangcorrectie'}</small>
+            <small>{tx ? `${tx.preset} · ${keyTxt} · ${tx.retuneSpeed} ms · ${tx.mode === 'classic' ? 'Classic' : 'Modern'}` : uiEn.correction}</small>
             <div className="v-row">
               <button type="button" onClick={() => onOpenTuneX?.('auto')}>Auto</button>
               <button type="button" onClick={() => onOpenTuneX?.('graph')}>Graph</button>

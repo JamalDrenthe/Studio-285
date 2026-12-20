@@ -1,3 +1,4 @@
+import { uiEn } from '../../i18n/en';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { decisionLabel,inclusiveDate,statusLabel,studioPlans,subscriptionStatus,type Membership } from '../../firebase/studioMembership';
 import { Cloud, LogIn, ShieldCheck, UserRound } from 'lucide-react';
@@ -107,7 +108,7 @@ export function StudioAccountCenter({ compact = false }: { compact?: boolean } =
     <dialog ref={dialog} onClose={() => setVisible(false)} onKeyDown={event => event.stopPropagation()} aria-labelledby="studio-account-title" className="m-auto max-h-[85dvh] w-[min(94vw,64rem)] overflow-auto rounded-2xl border border-white/15 bg-[#111827] p-5 text-sm text-slate-100 backdrop:bg-black/70">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <h2 id="studio-account-title" className="text-lg font-semibold">Accountcentrum</h2>
-        <form method="dialog"><button className={button}>Sluiten</button></form>
+        <form method="dialog"><button className={button}>{uiEn.close}</button></form>
       </div>
       {visible && account === undefined && !message && <p role="status">Aanmelding controleren…</p>}
       {visible && account === null && <div className="space-y-3">

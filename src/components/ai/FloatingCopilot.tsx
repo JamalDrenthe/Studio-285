@@ -1,3 +1,4 @@
+import { uiEn } from '../../i18n/en';
 import {useEffect,useRef,useState} from 'react';
 import {MessageCircle,Send,Settings2,X} from 'lucide-react';
 import {watchStudioUser} from '../../firebase/studioCloud';
@@ -70,7 +71,7 @@ export function FloatingCopilot({view}:{view:'Production'|'Vocal Studio'}){
   async function send(){
     const question=text.trim();
     if(!question||pending.current)return;
-    if(isKey.test(question)){setText('');setSettings(true);setError('Voer een sleutel uitsluitend in via Gemini instellingen.');return;}
+    if(isKey.test(question)){setText('');setSettings(true);setError(uiEn.apiKey);return;}
     const canonical=question.toLowerCase().replace(/[.!?]+$/, '').trim();
     const nav:Record<string,'mixer'|'playlist'|'channelRack'|'pianoRoll'>={'open mixer':'mixer','open playlist':'playlist','open channel rack':'channelRack','open piano roll':'pianoRoll'};
     const target=Object.hasOwn(nav,canonical)?nav[canonical]:undefined;
@@ -120,9 +121,9 @@ export function FloatingCopilot({view}:{view:'Production'|'Vocal Studio'}){
       <header className="studio-chat-header">
         <div className="studio-chat-identity"><MessageCircle size={18} aria-hidden="true"/><div><h2 tabIndex={-1} ref={title}>Studio Co-Pilot</h2><p>{view}{configured?' · Gemini Neon':''}</p></div></div>
         <div className="studio-chat-controls">
-          <button type="button" aria-label="Gemini instellingen" title="Gemini instellingen" aria-pressed={settings}
+          <button type="button" aria-label={uiEn.gemini} title={uiEn.gemini} aria-pressed={settings}
             onClick={()=>setSettings(v=>!v)}><Settings2 size={18} aria-hidden="true"/></button>
-          <button type="button" aria-label="Sluit Co-Pilot chat" title="Sluiten" onClick={close}><X size={20} aria-hidden="true"/></button>
+          <button type="button" aria-label={uiEn.closeChat} title={uiEn.close} onClick={close}><X size={20} aria-hidden="true"/></button>
         </div>
       </header>
       {settings?
