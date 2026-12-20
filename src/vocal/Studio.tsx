@@ -1194,7 +1194,11 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
       {historyOpen&&<EditHistory p={p} past={history.current} future={future.current} labels={editLabels.current} step={undo} close={()=>showHistory(false)}/> }
       {chainOpen&&<VocalChain p={p} t={t} audio={audio} clip={c} choose={pick} importer={()=>importer(t)} close={()=>guide(false)}
         apply={next=>{change({...p,tracks:p.tracks.map(row=>row===t?next:row)},false,'Vocal Chain · '+t.name+' · '+next.mix.style);message('Vocal Chain applied · '+next.mix.style)}}/>}
-      <Host vocal={{p,selected:t.id,audio,locked:running||locked||!!monitorId,change}} />
+      <Host vocal={{p,selected:t.id,audio,locked:running||locked||!!monitorId,change,
+        edit:(track,d,master)=>{
+          if(!master&&track!==t.id){select(track);pick(p.clips.find(x=>x.track===track)?.id??'')}
+          suite({id:d.id,existing:d,target:master?'master':'insert'});
+        }}} />
       <PluginCatalog onSuite={req=>{pluginCatalog.current?.close();suite(req)}} panel={pluginCatalog} track={t} onPick={pickStudioPlugin} onClip={pickClipPlugin}
         clipUnavailable={!c || !src ? 'Selecteer eerst een audioclip om deze effecten te openen.' : locked || running ? 'Stop de opname of wacht tot de bewerking klaar is.' : ''} onDismiss={finishPluginCatalog} />
       <header className="v-head" aria-label="Vocal Studio project">

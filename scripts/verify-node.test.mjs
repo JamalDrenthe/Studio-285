@@ -1,0 +1,58 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE || 'playwright-core');
+import { preview } from 'vite';
+test(
+  'Node Matrix opens the selected duplicate instance in each native editor',
+  { timeout: 60000 },
+  async () => {
+    const server = await preview({ preview: { host: '127.0.0.1', port: 0 } });
+    let browser;
+    try {
+      browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ['--mute-audio'] });
+      const origin = 'http://127.0.0.1:' + server.httpServer.address().port;
+      for (const vocal of [true, false]) {
+        const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+        await page.route('**/*', (r) => (r.request().url().startsWith(origin) ? r.continue() : r.abort()));
+        await page.goto(origin + (vocal ? '/' : '/?production'));
+        page.setDefaultTimeout(6000);
+        await page.getByRole('button', { name: 'Studio menu', exact: true }).waitFor();
+        await page.keyboard.press('Control+k');
+        const search = page.getByRole('dialog', { name: 'Studio commands' }).getByRole('searchbox');
+        await search.fill('Cymatics');
+        await search.press('Enter');
+        const booth = page.locator('dialog.jb');
+        const hit = (name) => booth.getByRole('button', { name, exact: true }).click();
+        await booth.getByLabel('Search FX').fill('Cymatics');
+        assert.match(await booth.locator('.jb-list').innerText(), /Cymatic Engine/);
+        await booth.getByLabel('Search FX').fill('Compressor');
+        await booth.locator('.jb-list button').first().click();
+        await hit('Add JD Compressor');
+        await hit('Add JD Compressor');
+        await hit('Active in project');
+        await hit('Flow');
+        const chain = booth.locator('.jb-flow button').filter({ hasText: 'JD Compressor' });
+        assert.ok((await chain.count()) >= 2);
+        await chain.nth(1).click();
+        const instance = booth.getByLabel('Instance', { exact: true });
+        const uid = await instance.inputValue();
+        assert.equal(await instance.evaluate((el) => el.selectedIndex), 1);
+        const curve = booth.locator('svg[aria-label="Compressor static transfer"] polyline');
+        const points = await curve.getAttribute('points');
+        await booth.getByRole('slider', { name: 'Threshold dB', exact: true }).first().press('ArrowLeft');
+        assert.notEqual(await curve.getAttribute('points'), points);
+        await hit('Open in Studio');
+        const editor = page.locator(
+          vocal ? 'dialog.js-editor[open]' : 'details.jd-rack[open] details[data-slot-uid][open]',
+        );
+        await editor.waitFor();
+        assert.equal(await editor.getAttribute('data-slot-uid'), uid);
+        await page.close();
+      }
+    } finally {
+      await browser?.close();
+      await server.close();
+    }
+  },
+);

@@ -57,3 +57,11 @@ WebKit timed out on a checkbox in run 50638740890. Switched to labelled full wid
 ## Selected audio
 
 Vocal waveform editor now offers a frequency range, band gain, optional zero crossing snap within 5 ms on channel one, preview, cancellation and apply. Uses the shared 1024 point FFT with 256 sample hop and sine windows in a worker. Frequencies refer to source audio. Frozen clips and take folders excluded. Preview uses the existing audition path. Chromium imported a one second WAV, previewed, applied minus 12 dB to the central half, checked outside samples and stored energy, undid and reloaded the original reference. Unit fixtures at 44100 and 48000 Hz isolated 1 kHz from 5 kHz. A slow runner in run 50639046882 sampled an incomplete live buffer. The stereo test now pauses offline rendering at exact audio times with unchanged level, pitch, correlation and silence checks.
+
+## Native rack navigation
+
+Command search includes all scene names and aliases for Cymatics and Denoise. Flow marks automation point counts and sidechains. Open in Studio routes insert or master addresses to the native editors by uid. Static compressor transfer uses StereoCompressor on a rising sweep with instantaneous attack, independent of the actual reduction meter. Chromium tested palette lookup, two compressors on the same track, selecting the second via Flow, changing threshold, observing the curve change and opening that exact uid in both editors. Master navigation and cross project restoration need more coverage. The Radial and Mesh layouts still describe the catalog.
+
+## Remaining acceptance work
+
+Keep this branch private to development. Reproduce the checks with bun run lint, bun run build and npm test plus the browser and emulator jobs in Actions. The focused tests are evidence for parts of ROUTE, AUTO, VOC, TAKE, EDIT, MASTER, MENU, FOLD, LAYOUT, UI, EXPORT, LINK, CYM and NODE. They do not prove all 23 acceptance cases. Next test native insert stack identity across a linked save and reload, reciprocal detector rejection and the seek and loop boundaries of automation. Then check four effect scopes, workspace persistence, instrument replacement, language and contrast, full stems and cancellation, opt in backup recovery and performance. Hardware verification remains with Jamal. No publication or changes to cloud services.

@@ -132,3 +132,10 @@ export function RoomRoute({ channelId }: { channelId: number }) {
     </details>
   );
 }
+
+type RackLocation={project:string|null;channel:number;master:boolean;uid:string};
+export const useRackLocation=create<{current?:RackLocation}>(()=>({}));
+export function openInsert(channel:number,master:boolean,uid:string){
+  useRackLocation.setState({current:{project:useStore.getState().activeProjectId,channel,master,uid}});
+  useStore.setState({activeView:'mixer',mixerShowInspector:true,selectedMixerChannelId:channel});
+}

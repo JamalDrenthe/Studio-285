@@ -464,7 +464,7 @@ export function Editor(props: Props) {
     }
   };
   return (
-    <dialog ref={ref} className="js-editor" aria-label="JD Suite" onKeyDown={nudge} onCancel={close}>
+    <dialog ref={ref} data-slot-uid={d.uid} className="js-editor" aria-label="JD Suite" onKeyDown={nudge} onCancel={close}>
       <header className="js-row">
         <strong>
           JD <b>285</b>

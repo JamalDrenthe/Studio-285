@@ -1,3 +1,4 @@
+import {catalog} from './catalog.js';
 import { useEffect, useRef, useState } from 'react';
 import { menus, workspaces } from '../i18n/en';
 import { canRouteStudioKey } from '../utils/studioShortcuts';
@@ -102,6 +103,14 @@ export function Commands({
       ? (g + ' ' + n).toLowerCase().includes(query.toLowerCase())
       : !group || group === g || group === 'Shortcuts',
   );
+  if(query.trim()){
+    const needle=query.trim().toLowerCase();
+    catalog.forEach((s,i)=>{
+      const label=s.name+(i===48?' · Cymatics':i===54?' · Denoise':'');
+      if(label.toLowerCase().includes(needle))
+        results.push(['Mix',label,()=>window.dispatchEvent(new CustomEvent('jd-booth',{detail:{nodes:true,scene:i}}))]);
+    });
+  }
   function run(a: Action) {
     if (!a || a[4]) return;
     ref.current!.close();

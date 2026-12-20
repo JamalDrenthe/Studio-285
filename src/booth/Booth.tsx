@@ -1,3 +1,4 @@
+import {Transfer} from './Transfer';
 import {Program} from "./Program";
 import {startAiMix} from "../components/ai/copilotEvents";
 import { useEffect, useRef, useState } from 'react';
@@ -19,7 +20,7 @@ import { validTrackPlugins } from '../vocal/model';
 import type { Launch, Vocal } from './Host';
 import { catalog, groups } from './catalog.js';
 import { STUDIO_285_CYMATIC_PRESETS as designs } from './cymatics.js';
-import { openLane } from './Routes';
+import { openLane,openInsert } from './Routes';
 import { automatable } from '../suite/spec';
 import { targets, links } from './mapping';
 import { ControlLearn } from '../suite/ControlLearn';
@@ -81,7 +82,7 @@ export default function Booth({
     : channels.map((c) => c.jdRack ?? []);
   const suite = route.suite ?? blank(),
     all = [...racks, suite.master],
-    start = all.findIndex((list) => list.some((d) => d.uid === request.device?.uid));
+    start = all.findIndex((list) => list.some((d) => request.device ? d.uid===request.device.uid : request.scene!==undefined&&d.id===targets[request.scene]));
   const [slot, target] = useState(
     start >= 0
       ? start
@@ -92,7 +93,7 @@ export default function Booth({
   );
   const master = slot === rows.length,
     rack = all[slot] ?? [];
-  const [idx, choose] = useState(request.device ? Math.max(0, targets.indexOf(request.device.id)) : 48),
+  const [idx, choose] = useState(request.device ? Math.max(0, targets.indexOf(request.device.id)) : request.scene!==undefined&&catalog[request.scene]?request.scene:48),
     [uid, pick] = useState(request.device?.uid);
   const [nodes, show] = useState(!!request.nodes),
     [layout, arrange] = useState('Radial'),
@@ -196,7 +197,7 @@ export default function Booth({
     (s, i) =>
       (group < 0 || s.group === group) &&
       (!active || connected.has(targets[i])) &&
-      [s.name, s.model, groups[s.group][0], i === 54 ? 'denoise' : '', targets[i] && names[targets[i]]]
+      [s.name, s.model, groups[s.group][0], i === 54 ? 'denoise' : i === 48 ? 'cymatics' : '', targets[i] && names[targets[i]]]
         .join(' ')
         .toLowerCase()
         .includes(query.trim().toLowerCase()),
@@ -272,7 +273,12 @@ export default function Booth({
           </button>
           <div className="jb-list">
             {list.map((s) => (
-              <button key={s.id} aria-pressed={scene === s} onClick={() => focus(s.index - 1)}>
+              <button key={s.id} aria-pressed={scene === s} onClick={() => {
+                const index=s.index-1;
+                const linked=all.findIndex(chain=>chain.some(d=>d.id===targets[index]));
+                if(!draft&&linked>=0&&!rack.some(d=>d.id===targets[index]))target(linked);
+                focus(index);
+              }}>
                 <small>{String(s.index).padStart(2, '0')}</small> {s.name}{' '}
                 {connected.has(targets[s.index - 1]) ? '●' : ''}
               </button>
@@ -314,11 +320,12 @@ export default function Booth({
                     <strong>{rows[n]?.name ?? 'Master'}</strong>
                     {n < rows.length && chain.length && !route.tracks[n].length ? ' · Bypassed' : ''}
                     {chain.map((d) => (
-                      <button disabled={!targets.includes(d.id)} key={d.uid} onClick={() => openRack(n, d)}>
+                      <button disabled={draft||!targets.includes(d.id)} aria-pressed={slot===n&&fx?.uid===d.uid} key={d.uid} onClick={() => openRack(n, d)}>
                         → {names[d.id]} {d.enabled ? '' : '· Off'}{' '}
-                        {d.sidechain
+                        {Object.entries(d.automation??{}).map(([key,lane])=>lane.points.length>0&&<small style={{color:'#d5b6ff'}} key={key}> · {key} × {lane.points.length}</small>)}
+                        <span style={{color:'#d5b6ff'}}>{d.sidechain
                           ? ' · Key ' + (rows[route.sources!.indexOf(d.sidechain)]?.name ?? 'Missing')
-                          : ''}
+                          : ''}</span>
                       </button>
                     ))}
                     {suite.returns.map((d) =>
@@ -420,6 +427,13 @@ export default function Booth({
             </select>
           </label>
           {nodes && <button onClick={() => show(false)}>Open in Rack</button>}
+          {fx&&!draft&&(
+            <button disabled={locked} onClick={()=>{
+              if(vocal)vocal.edit?.(p?.tracks[slot]?.id??vocal.selected,fx,master);
+              else openInsert(channels[master?0:slot].id,master,fx.uid);
+              close();
+            }}>Open in Studio</button>
+          )}
           {error && <p role="alert">{error}</p>}
           {draft && <p>Editor preview · Close Booth and apply in the editor to keep your changes.</p>}
           {locked && !draft && <p>Stop playback, monitoring or recording to edit audio.</p>}
@@ -438,12 +452,12 @@ export default function Booth({
               {fx && (
                 <>
                   {!draft && (id === 'jd-compressor' || id === 'jd-master-comp') && (
-                    <Reduction key={fx.uid} vocal={vocal} uid={fx.uid} />
+                    <><Reduction key={fx.uid} vocal={vocal} uid={fx.uid} /><Transfer device={fx}/></>
                   )}
                   {!draft && (
                     <label>
                       Instance
-                      <select value={fx.uid} onChange={(e) => pick(e.target.value)}>
+                      <select aria-label="Instance" value={fx.uid} onChange={(e) => pick(e.target.value)}>
                         {rack.map((d, i) =>
                           d.id === id ? (
                             <option key={d.uid} value={d.uid}>

@@ -8,11 +8,12 @@ const Booth = lazy(() => import('./Booth'));
 export type Vocal = {
   p: Session;
   selected: string;
+  edit?: (track:string,d:Device,master:boolean)=>void;
   audio: VocalAudio;
   locked: boolean;
   change: (p: Session) => void;
 };
-export type Launch = { nodes?: boolean; device?: Device };
+export type Launch = { nodes?: boolean; scene?:number; device?: Device };
 export function Host({ vocal }: { vocal?: Vocal }) {
   const [request, set] = useState<Launch>();
   useEffect(() => {
