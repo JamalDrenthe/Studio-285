@@ -318,6 +318,18 @@ test(
       await page.getByLabel('Offline processing').selectOption('harmonic');
       await page.getByLabel('Process local audio').setInputFiles(file);
       await page.locator('a[download="harmonic.wav"]').waitFor();
+      for (const mode of ['center', 'backing']) {
+        await page.getByLabel('Offline processing').selectOption(mode);
+        if (mode === 'backing') await page.getByLabel('Matching instrumental').setInputFiles(file);
+        await page.getByLabel('Process local audio').setInputFiles(file);
+        const link = page.locator('a[download="' + mode + '.wav"]');
+        await link.waitFor();
+        const pcm = await link.evaluate(async (el) => {
+          const bytes = await (await fetch(el.href)).arrayBuffer();
+          return new Int16Array(bytes, 44).some((v) => Math.abs(v) > 1);
+        });
+        assert.equal(pcm, mode === 'center');
+      }
       await page.evaluate(() => window.showVocal());
       const dialog = page.getByRole('dialog', { name: 'JD Suite' });
       await dialog.waitFor();

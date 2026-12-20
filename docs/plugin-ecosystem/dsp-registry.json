@@ -803,7 +803,7 @@
       "formula": "Mid or stereo residual. The two outputs recombine exactly. No instrument recognition.",
       "source": "src/suite/adaptiveDSP.ts",
       "license": "Original median mask implementation. No third party source reused.",
-      "offline": "Linked median spectral masks across nine frames and nine bins. Harmonic and percussive outputs, not named instruments.",
+      "offline": "Linked median spectral masks across nine frames and nine bins. Harmonic and percussive outputs. Additional stereo center mask and aligned instrumental subtraction. See AUDIO_ENGINE_AUDIT.md for measured limits. No instrument classifier.",
       "offlineRuntime": "src/suite/repair.worker.ts and repairKernels.ts"
     },
     {

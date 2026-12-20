@@ -79,3 +79,17 @@ Run node --import tsx scripts/measure-speech-repair.mjs on a host with FFmpeg an
 | 20 | 20.01 | 20.77 | 19.35 | 17.04 | 14.82 |
 
 Chose a conservative 25% initial stereo repair blend because full suppression damaged the cleaner test. This control does not affect the separate center extraction or harmonic separation modes.
+
+
+## Controlled stem experiment, 20 December 2026
+
+Run `node --import tsx scripts/measure-stems.mjs /path/to/AlbertKader_Whiptails` with FFmpeg. Use the six Opus files named in the script from [Albert Kader, Whiptails via waveform playlist](https://github.com/naomiaro/waveform-playlist/tree/abc0e5679e82f535162e1996978ed456d06d8247/website/static/media/audio/AlbertKader_Whiptails). [Source credits](https://github.com/naomiaro/waveform-playlist/blob/abc0e5679e82f535162e1996978ed456d06d8247/website/src/components/AudioCredits.tsx) identify Cambridge Music Technology and CC BY 4.0. No recordings distributed. Decode mono at 48 kHz, normalize each stem to 0.04 RMS. Place kick left and snare right. Put bass left and synth right or both in the center. Add the same vocal to both channels. Reference is exactly the constructed backing scaled by 0.6. Metric is projected target energy divided by residual energy in dB before WAV quantization, higher is better.
+
+| Vocal | Bass and synth | Mono mix | Stereo center | Matched subtraction |
+| --- | --- | ---: | ---: | ---: |
+| Dry | Panned | 0.04 | 12.12 | 51.95 |
+| Wet | Panned | 0.08 | 10.69 | 96.07 |
+| Dry | Center | −4.02 | −2.35 | 44.20 |
+| Wet | Center | −3.94 | −2.35 | 55.92 |
+
+One recording with controlled remixes. Same source reference is an ideal cancellation test. Unknown mastering, timing drift, vocal correlation with backing and centered instruments can cause leakage. Wet is an effects stem, not a measured room response. No evidence of independent instrument identification or general vocal extraction.

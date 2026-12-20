@@ -28,3 +28,31 @@ test('median masks retain held sinusoids and reject isolated impulses', () => {
   assert.ok(Math.abs(b[24000]) < 0.1);
   assert.ok(a.every(Number.isFinite) && b.every(Number.isFinite));
 });
+
+import { stereoCenter, subtractBacking } from '../src/suite/repairKernels';
+
+test('center mask preserves mono including edges and rejects hard pans and inverse polarity', () => {
+  const x = Float32Array.from({ length: 19203 }, (_, i) => 0.3 * Math.cos(i * 0.17));
+  const mono = stereoCenter(x, x);
+  assert.ok(mono.every((v, i) => Math.abs(v - x[i]) < 1e-6));
+  for (const right of [new Float32Array(x.length), x.map((v) => -v)])
+    assert.ok(stereoCenter(x, right).every((v) => Math.abs(v) < 1e-6));
+});
+
+test('instrumental fit recovers the centered tone and rejects mismatched references', () => {
+  const x = Float32Array.from({ length: 48000 }, (_, i) => 0.12 * Math.sin((2 * Math.PI * 440 * i) / 48000));
+  const backing = [120, 900].map((hz) => x.map((_, i) => 0.1 * Math.sin((2 * Math.PI * hz * i) / 48000)));
+  const mix = backing.map((b) => b.map((v, i) => 1.4 * v + x[i]));
+  const result = subtractBacking(mix, backing);
+  assert.ok(result.every((c) => c.every((v, i) => Math.abs(v - x[i]) < 1e-6)));
+  assert.throws(() => subtractBacking(mix, [x.slice(1), x]), /length/);
+  assert.throws(() => subtractBacking(mix, [x.fill(0), x]), /silent/);
+  assert.throws(
+    () =>
+      subtractBacking(
+        mix,
+        backing.map((b) => b.map((v) => -v)),
+      ),
+    /sync/,
+  );
+});

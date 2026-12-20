@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 export function OfflineRepair() {
+  const [reference, selectReference] = useState<File>();
   const [strength, setStrength] = useState(25);
   const [mode, choose] = useState('speech'),
     [status, message] = useState('');
@@ -34,6 +35,16 @@ export function OfflineRepair() {
         throw Error('Choose a mono or stereo file up to 90 seconds');
       const left = decoded.getChannelData(0).slice(),
         right = decoded.getChannelData(decoded.numberOfChannels - 1).slice();
+      const backing: Float32Array[] = [];
+      if (mode === 'backing') {
+        if (!reference || reference.size > 64 * 1024 * 1024)
+          throw Error('Choose a matching instrumental up to 64 MB first');
+        const ref = await new OfflineAudioContext(2, 1, 48000).decodeAudioData(await reference.arrayBuffer());
+        if (v !== version.current) return;
+        if (ref.numberOfChannels > 2 || ref.length !== left.length)
+          throw Error('Choose a mono or stereo instrumental of identical length');
+        backing.push(ref.getChannelData(0).slice(), ref.getChannelData(ref.numberOfChannels - 1).slice());
+      }
       const w = (worker.current = new Worker(new URL('./repair.worker.ts', import.meta.url), {
         type: 'module',
       }));
@@ -53,7 +64,11 @@ export function OfflineRepair() {
           cancel();
         }
       };
-      w.postMessage({ left, right, mode, strength }, [left.buffer, right.buffer]);
+      w.postMessage({ left, right, mode, strength, backing }, [
+        left.buffer,
+        right.buffer,
+        ...backing.map((x) => x.buffer as ArrayBuffer),
+      ]);
     } catch (e) {
       if (v === version.current) message(String(e));
     }
@@ -68,13 +83,33 @@ export function OfflineRepair() {
           cancel();
           set(undefined);
           message('');
+          selectReference(undefined);
           choose(e.target.value);
         }}
       >
         <option value="speech">Audio Restore · RNNoise stereo</option>
         <option value="voice">Voice focus · RNNoise center</option>
         <option value="harmonic">Harmonic / percussive split</option>
+        <option value="center">Stereo center</option>
+        <option value="backing">Subtract instrumental</option>
       </select>
+      {mode === 'center' && <p>Removes wide sounds. Centered instruments remain. Mono passes unchanged.</p>}
+      {mode === 'backing' && (
+        <label>
+          Matching instrumental · same start, length and mix. Choose before the full mix.
+          <input
+            type="file"
+            accept="audio/*"
+            aria-label="Matching instrumental"
+            onChange={(e) => {
+              cancel();
+              set(undefined);
+              message('');
+              selectReference(e.target.files?.[0]);
+            }}
+          />
+        </label>
+      )}
       <p>
         Local file · 90 s max. Speech enhancement can remove music. The split separates sustained and
         transient sound.
@@ -104,7 +139,6 @@ export function OfflineRepair() {
           onChange={(e) => {
             const f = e.target.files?.[0];
             if (f) void run(f);
-            e.target.value = '';
             e.target.value = '';
           }}
         />

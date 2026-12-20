@@ -109,3 +109,56 @@ export function splitHarmonics(left: Float32Array, right: Float32Array) {
   }
   return [a, b];
 }
+
+// A soft mask based on the complex difference between channels.
+// Equal signals pass unchanged, fully panned signals cancel. No voice classifier.
+export function stereoCenter(left: Float32Array, right: Float32Array) {
+  if (left.length !== right.length) throw Error('Channel lengths differ');
+  const output = new Float32Array(left.length);
+  const l = frame(),
+    r = frame();
+  for (let start = -3 * H; start < left.length; start += H) {
+    analyze(left, start, l);
+    analyze(right, start, r);
+    for (let k = 0; k < bins; k++) {
+      const norm = Math.sqrt(l.power[k] + r.power[k]);
+      const delta = Math.hypot(l.a[k] - r.a[k], l.b[k] - r.b[k]);
+      const gain = norm ? 0.5 * Math.max(0, 1 - delta / norm) : 0;
+      l.a[k] = (l.a[k] + r.a[k]) * gain;
+      l.b[k] = (l.b[k] + r.b[k]) * gain;
+      if (k && k < bins - 1) {
+        l.a[N - k] = l.a[k];
+        l.b[N - k] = -l.b[k];
+      }
+    }
+    transform(l.a, l.b, true);
+    for (let j = Math.max(0, -start); j < N && start + j < output.length; j++)
+      output[start + j] += (l.a[j] * sineWindow[j]) / (2 * N);
+  }
+  return output;
+}
+
+// Least squares fit for an aligned instrumental from the same session.
+export function subtractBacking(mix: Float32Array[], backing: Float32Array[]) {
+  if (
+    mix.length !== 2 ||
+    backing.length !== 2 ||
+    [...mix, ...backing].some((x) => x.length !== mix[0].length)
+  )
+    throw Error('Use an instrumental with the same start and length as the mix');
+  let xy = 0,
+    xx = 0,
+    yy = 0;
+  for (let ch = 0; ch < 2; ch++) {
+    for (let i = 0; i < mix[ch].length; i++) {
+      const x = mix[ch][i],
+        y = backing[ch][i];
+      xy += x * y;
+      xx += x * x;
+      yy += y * y;
+    }
+  }
+  if (!(xy > 0.15 * Math.sqrt(xx * yy))) throw Error('Backing too different, silent or out of sync');
+  const gain = xy / yy;
+  return mix.map((x, ch) => x.map((v, i) => v - gain * backing[ch][i]));
+}

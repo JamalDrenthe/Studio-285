@@ -1,11 +1,15 @@
 import url from '@sapphi-red/web-noise-suppressor/rnnoise.wasm?url';
-import { speechEngine, splitHarmonics } from './repairKernels';
+import { speechEngine, splitHarmonics, stereoCenter, subtractBacking } from './repairKernels';
 import { encodeStereoWav } from '../audio/wavExport';
 self.onmessage = async ({ data }) => {
   try {
     const { left, right, mode } = data as { left: Float32Array; right: Float32Array; mode: string };
     let main: Float32Array[];
     if (mode === 'harmonic') main = splitHarmonics(left, right);
+    else if (mode === 'center') {
+      const center = stereoCenter(left, right);
+      main = [center, center];
+    } else if (mode === 'backing') main = subtractBacking([left, right], data.backing);
     else {
       const response = await fetch(url);
       if (!response.ok) throw Error('RNNoise unavailable');

@@ -19,7 +19,7 @@ Het register beschrijft alle 62 planregels. Er zijn 51 extra invoegbare effecten
 
 Open in Vocal Studio een JD effect. Kies in Production de mixer, een insert en de Inspector, daarna JD Suite. Kies Insert of Master. Gebruik Analysis voor een bron of mixfragment en Offline repair & stems voor lokale bestanden. De worker schrijft twee WAV bestanden en verandert de oorspronkelijke opname niet.
 
-1. Begin in src/suite/repairKernels.ts en scripts/repair-worker.test.ts met een gelicentieerde evaluatieset van zang, instrumenten en droge en ruimtelijke opnames. Meet lekkage en behoud van zang voordat een instrumentmodel of isolatie als gereed geldt. De huidige scheiding gebruikt mediaanfilters. RNNoise is gericht op spraak.
+1. Breid de eerste Whiptails meting in scripts/measure-stems.mjs en src/suite/repairKernels.ts uit met een onafhankelijke evaluatieset van zang, instrumenten en droge en ruimtelijke opnames. Meet lekkage en behoud van zang voordat een instrumentmodel of isolatie als gereed geldt. De huidige scheiding gebruikt mediaanfilters. RNNoise is gericht op spraak.
 2. Herhaal scripts/legacy-parity.test.ts bij wijzigingen in src/suite/legacyInsert.ts. Controleer echte zang op foutpositieven en artefacten. Leg per effect criteria en luisterresultaten vast in dsp-registry.json.
 3. Herhaal de volledige CI en profielmetingen bij iedere processorwijziging. Test de uitgebreide exportfixture ook op andere browsers. Alleen fysieke metingen staan in JDOT_HANDOVER.md. Geen productiepublicatie of wijziging van Firebase.
 
@@ -46,6 +46,8 @@ Open in Vocal Studio een JD effect. Kies in Production de mixer, een insert en d
 | d59ef54 | Instelbare RNNoise sterkte en synthetische spraakmeting |
 
 ## Work log
+
+Na 0397aef. Offline repair & stems heeft in beide studios Stereo center en Subtract instrumental. Kies bij de tweede optie eerst de exact gelijklopende instrumentale versie en daarna de volledige mix. Vier lokale tests geslaagd. Zie AUDIO_ENGINE_AUDIT.md voor de vier gecontroleerde metingen op Whiptails. Geen modelherkenning. Dezelfde gedeelde audioketen en racklimiet blijven gelden.
 
 Stemmeter en analyse. Bij 880 Hz gaf de oude meting 872,7 Hz aan. Na verwijdering van de gemiddelde waarde en interpolatie van de correlatiepiek tonen beide studios 880,0 Hz. Voor zes zuivere tonen van 55 tot 1500 Hz op 44,1, 48 en 96 kHz bleef de afwijking onder één cent. Beide editors tekenden alle tien analyseweergaven op een synthetisch signaal. De browser controleerde ook het referentiebestand en de vensterbreedte op 320 pixels bij 200 procent tekstgrootte. Lokaal 63 tests geslaagd. Runs 227 en 228 geslaagd.
 
