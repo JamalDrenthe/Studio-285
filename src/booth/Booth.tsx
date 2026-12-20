@@ -1,3 +1,5 @@
+import {Program} from "./Program";
+import {startAiMix} from "../components/ai/copilotEvents";
 import { useEffect, useRef, useState } from 'react';
 import { useDawStore as store } from '../store/useDawStore';
 import { dawAudioEngine } from '../audio/DawAudioEngine';
@@ -395,6 +397,8 @@ export default function Booth({
             <>
               <Stage {...{ values, mode, shape, medium, four, source, preview }} index={idx} />
               <p>{scene.description}</p>
+              {!id&&!cym&&idx!==52&&<Program key={idx} mode={scene.name} locked={locked} render={()=>vocal?vocal.audio.export(vocal.p):dawAudioEngine.exportArrangementWav()}/>}
+              {idx===52&&!vocal&&<button disabled={locked} onClick={()=>{close();startAiMix(undefined,true)}}>Open local AI Mix review</button>}
               {fx && scene.controls.some((c, i) => keys[i] && values[i] !== fx.params[keys[i]]) && (
                 <p>Some values exceed the scene scale. Rack values are preserved.</p>
               )}

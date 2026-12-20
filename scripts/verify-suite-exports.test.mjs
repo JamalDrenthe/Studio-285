@@ -24,7 +24,7 @@ test(
       ],
       server: { host: '127.0.0.1', port: 0, hmr: false },
       optimizeDeps: {
-        include: ['react', 'react-dom/client', 'react/jsx-runtime', '@audio/dynamics-limiter'],
+        include: ['react', 'react-dom/client', 'react/jsx-runtime', '@audio/dynamics-limiter','@breezystack/lamejs'],
         entries: [
           'src/suite/Editor.tsx',
           'src/vocal/audio.ts',
@@ -207,6 +207,23 @@ test(
         [48000, 44100, 48000, 44100],
       );
       assert.ok(output.every((x) => x.channels === 2 && x.power > 0));
+      const decoded=await page.evaluate(async()=>{
+        const {audio,p}=window.fixture;
+        const {encodeStudioMp3}=await import('/src/utils/studioFileExport.ts');
+        const {dawAudioEngine}=await import('/src/audio/DawAudioEngine.ts');
+        const output=[];
+        for(const wav of [await audio.export(p),await dawAudioEngine.exportArrangementWav()]){
+          const mp3=await encodeStudioMp3(wav);
+          const decoder=new OfflineAudioContext(2,1,48000);
+          const a=await decoder.decodeAudioData(await wav.arrayBuffer()),b=await decoder.decodeAudioData(await mp3.arrayBuffer());
+          const rms=x=>Math.sqrt(x.getChannelData(0).reduce((s,v)=>s+v*v,0)/x.length);
+          output.push([a.numberOfChannels,b.numberOfChannels,a.duration,b.duration,rms(a),rms(b)])
+        }
+        return output
+      });
+      for(const [a,b,t,u,x,y] of decoded){
+        assert.ok(a===2&&b===2&&Math.abs(t-u)<.1&&x>0&&y>0&&Math.abs(20*Math.log10(x/y))<3,JSON.stringify(decoded))
+      }
       const stacks=await page.evaluate(async()=>{
         const {audio,p,useDawStore}=window.fixture;
         const {track}=await import('/src/vocal/model.ts');

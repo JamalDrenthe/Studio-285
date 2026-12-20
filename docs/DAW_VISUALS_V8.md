@@ -45,3 +45,7 @@ Added drag and position selectors, float, rail, pin and reset for Browser, Mixer
 ## Automation regression
 
 Lane address changes are now observable when already in Playlist. Each target has fresh undo state, including undo back to no lane. Chromium created two compressor ratio points from Booth, changed a value, folded using A and reopened the same stored points. At 90 and 150 BPM a ratio step at tick 480 produced identical 48 kHz WAV bytes across routing adapters with post step energy under two percent of the preceding window. Transport seek and loop boundaries still require separate evidence.
+
+## Program analysis
+
+Connected Studio analysis tools to the Booth with separate capture and design views. Full mix worker reads the 16 bit stereo WAV, reports duration, rate, sample peak, reconstructed peak and gated integrated loudness. Tests at 44.1 and 48 kHz cover silence, late signal after 9 seconds, 1 kHz and a quarter rate phase offset tone with intersample peaks. Both export paths decoded to stereo WAV and MP3 with under 100 ms duration difference and under 3 dB RMS difference on the fixture. No claims of independent metrology certification.

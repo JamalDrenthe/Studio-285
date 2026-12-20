@@ -18,15 +18,17 @@ export async function decodeCapture(blob: Blob) {
   return decoder.decodeAudioData(await blob.arrayBuffer());
 }
 export function Inspector({
+  initialMode,
   capture,
   label,
   processed,
 }: {
+  initialMode?:string;
   capture: () => Promise<AudioBuffer>;
   label: string;
   processed?: () => Promise<AudioBuffer>;
 }) {
-  const [mode, choose] = useState(modes[0]),
+  const [mode, choose] = useState(initialMode&&modes.includes(initialMode)?initialMode:modes[0]),
     [data, set] = useState<Reading>(),
     [ref, compare] = useState<Reading>();
   const [matches, rank] = useState<{ name: string; score: number }[]>([]);
