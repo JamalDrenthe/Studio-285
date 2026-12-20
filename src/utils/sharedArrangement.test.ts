@@ -95,6 +95,7 @@ test('linked insert presets retain stereo PCM through the editor WAV encoder', a
     device('jd-tremolo', 'Deep Pulse'), device('jd-autopan', 'Full Sweep'),
     device('jd-eq', 'Vocal Clarity'), device('jd-compressor', 'Smooth Lead'),
     device('jd-transient', 'Soft Pick'), device('jd-dynamic-eq', 'Low Mid Control'),
+    device('jd-formant', 'Light Resonance'), device('jd-vocal-transformer', 'Dark Lead'),
     device('jd-vocal-rider', 'Rap Control'), device('jd-doubler', 'Natural Double'),
     device('jd-channel-strip', 'Vocal Focus'), device('jd-multiband', 'Bass Control'),
     device('jd-gate', 'Vocal Pause'), device('jd-saturator', 'Warm Touch'),

@@ -8,7 +8,7 @@ import { device } from '../src/suite/spec.ts';
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 
-test('built shared worklet renders fourteen stereo inserts in Chromium', { timeout: 45000 }, async () => {
+test('built shared worklet renders sixteen stereo inserts in Chromium', { timeout: 45000 }, async () => {
   const assets = new URL('../dist/assets/', import.meta.url);
   let bundle;
   for (const file of await readdir(assets)) {
@@ -44,7 +44,9 @@ test('built shared worklet renders fourteen stereo inserts in Chromium', { timeo
     const rider = device('jd-vocal-rider'), doubler = device('jd-doubler');
     Object.assign(rider.params, { attack: 5, maxCut: 6 });
     Object.assign(doubler.params, { delayMs: 10, spreadMs: 5, driftMs: 0, mix: 100 });
-    devices.push(eq, comp, gate, sat, transient, dynamic, multi, strip, rider, doubler);
+    const formant = device('jd-formant'), transformer = device('jd-vocal-transformer');
+    Object.assign(transformer.params, { transpose: 12, strength: 0, mix: 100 });
+    devices.push(eq, comp, gate, sat, transient, dynamic, multi, strip, rider, doubler, formant, transformer);
     const samples = await page.evaluate(async ({ bundle, devices }) => {
       const result = [];
       for (const d of devices) {
@@ -58,6 +60,13 @@ test('built shared worklet renders fourteen stereo inserts in Chromium', { timeo
         src.buffer = ctx.createBuffer(2, ctx.length, ctx.sampleRate);
         src.buffer.getChannelData(0).fill(1);
         src.buffer.getChannelData(1).fill(-0.5);
+        if (d.id === 'jd-formant' || d.id === 'jd-vocal-transformer') {
+          const left = src.buffer.getChannelData(0), right = src.buffer.getChannelData(1);
+          for (let i = 0; i < left.length; i++) {
+            left[i] = 0.25 * Math.cos(2 * Math.PI * 500 * i / 48000);
+            right[i] = -left[i];
+          }
+        }
         if (d.id === 'jd-doubler') {
           src.buffer.getChannelData(0).fill(0)[5520] = 0.75;
           src.buffer.getChannelData(1).fill(0)[5280] = -0.25;
@@ -79,7 +88,18 @@ test('built shared worklet renders fourteen stereo inserts in Chromium', { timeo
         const left = rendered.getChannelData(0), right = rendered.getChannelData(1);
         if (!left.every(Number.isFinite) || !right.every(Number.isFinite)) throw Error(d.id);
         const i = d.id === 'jd-autopan' ? 12000 : 6000;
-        result.push([left[i], right[i]]);
+        if (d.id === 'jd-formant' || d.id === 'jd-vocal-transformer') {
+          const hz = d.id === 'jd-formant' ? 500 : 1000;
+          let a = 0, b = 0;
+          for (let j = 6000; j < 10800; j++) {
+            a += left[j] * Math.cos(2 * Math.PI * hz * j / 48000);
+            b += left[j] * Math.sin(2 * Math.PI * hz * j / 48000);
+            if (Math.abs(left[j] + right[j]) > 1e-5) throw Error(d.id);
+          }
+          const level = Math.hypot(a, b) / 2400;
+          if (d.id === 'jd-formant' ? !(level > 0.04 && level < 0.249) : Math.abs(level - 0.25) > 0.001)
+            throw Error(d.id + ' tone amplitude ' + level);
+        } else result.push([left[i], right[i]]);
       }
       return result;
     }, { bundle, devices });

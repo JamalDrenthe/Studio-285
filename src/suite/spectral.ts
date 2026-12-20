@@ -5,7 +5,8 @@ const N = 1024,
 const windowing = Float64Array.from({ length: N }, (_, i) => Math.sin((Math.PI * i) / N));
 const cos = windowing.map((_, i) => Math.cos((2 * Math.PI * i) / N)),
   sin = windowing.map((_, i) => Math.sin((2 * Math.PI * i) / N));
-function transform(r: Float64Array, m: Float64Array, inv = false) {
+export { N as frameSize, H as hopSize, windowing as sineWindow };
+export function transform(r: Float64Array, m: Float64Array, inv = false) {
   for (let i = 1, j = 0; i < N; i++) {
     let bit = N >> 1;
     for (; j & bit; bit >>= 1) j ^= bit;

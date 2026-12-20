@@ -20,7 +20,7 @@ Inspect suite graph, edit, storage validation, preview and production integratio
 
 ## Follow up by ChatGPT
 
-The initial six device registry now has fourteen additional entries. The Vocal catalog uses keyed metadata. Linked Production playback receives jdRack and jdSuite through sharedArrangement.ts. Browser rendering and serialized rack restoration passed in run 206. Verify full mixer exports and direct Production editing separately. ChatGPT owns installation, build, tests and remaining audit work.
+The initial six device registry now has sixteen additional entries. The Vocal catalog uses keyed metadata. Linked Production playback receives jdRack and jdSuite through sharedArrangement.ts. Browser rendering and serialized rack restoration passed in run 206. Verify full mixer exports and direct Production editing separately. ChatGPT owns installation, build, tests and remaining audit work.
 
 ## EQ and compressor reuse review
 
@@ -41,3 +41,7 @@ The inspected suite processor, vocal worklet, vocal audio and DAW engine had no 
 ## Vocal level and doubling review
 
 The inspected vocal and Production audio files and suite processor did not expose a standalone gain rider or doubler. Browser microphone auto gain remains disabled. The new rider operates inside the insert chain. Doubler reuses the suite Ring with independent fractional taps and no feedback. No changes to microphone capture or source takes.
+
+## Formant and pitch review
+
+The live Tune X worklet uses two interpolated taps and a formant filter. The offline pitch path uses overlapping grains. VoiceShift uses shared Ring storage, the live delay principle and spectral.ts FFT primitives inside the suite. Both inserts operate independently of note correction. The tests use synthetic signals and leave real vocal quality open.

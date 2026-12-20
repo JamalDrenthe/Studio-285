@@ -1,5 +1,5 @@
 {
-  "status": "Fourteen implemented devices with reference notes. Remaining 48 entries are preliminary.",
+  "status": "Sixteen implemented devices with reference notes. Remaining 46 entries are preliminary.",
   "count": 62,
   "devices": [
     {
@@ -291,18 +291,45 @@
     {
       "group": "Vocal",
       "name": "Formant",
-      "algorithm": "spectral envelope warping",
-      "validation": "shift; vowel preservation",
-      "status": "candidate; source/license unverified",
-      "runtime": "shared suite DSP or existing processor"
+      "algorithm": "Stereo linked spectral envelope remapping",
+      "validation": "synthetic vowel resonance direction, harmonic spacing, neutral reconstruction, stereo linking, automation, dry selection boundaries and tail",
+      "status": "integrated on feature branch; hardware acceptance pending",
+      "runtime": "jd-suite-v1 via Processor, voiceShift.ts and spectral.ts",
+      "license": "Independent implementation using existing suite code. No external code imported or redistribution rights assumed.",
+      "source": "https://www.dsprelated.com/freebooks/sasp/Spectral_Envelope_Examples.html",
+      "author": "Julius O. Smith III, Spectral Audio Signal Processing",
+      "formula": "Smooth summed channel power E twice across frequency with a box filter. For semitone shift s, interpolate E at k/2^(s/12). Scale bin k by the square root of shifted over original power with a relative floor, bounded between 0.25 and 4. Blend by strength and taper near DC and above 7.5 kHz.",
+      "parameters": [
+        "formant",
+        "smoothingHz",
+        "strength",
+        "out",
+        "mix"
+      ],
+      "cost": "Four 1024 point FFTs per 256 stereo frames, two linear power smoothing passes, preallocated state.",
+      "limitations": "1024 sample latency. Estimated envelope only. Cannot synthesize absent harmonics. Large changes can color sibilants and smear transients. Formant, strength, output and mix support automation."
     },
     {
       "group": "Vocal",
       "name": "Vocal Transformer",
-      "algorithm": "pitch plus formant",
-      "validation": "pitch,formant; intelligibility",
-      "status": "candidate; source/license unverified",
-      "runtime": "shared suite DSP or existing processor"
+      "algorithm": "Two crossfaded delay taps followed by the shared envelope shifter",
+      "validation": "octave tone tests at 48 kHz, dry alignment, selection timing, finite output, render tail and preset storage",
+      "status": "integrated on feature branch; hardware acceptance pending",
+      "runtime": "jd-suite-v1 via Processor, voiceShift.ts and spectral.ts",
+      "license": "Independent implementation using existing suite code. No external code imported or redistribution rights assumed.",
+      "source": "https://caml.music.mcgill.ca/~gary/307/week5/node11.html",
+      "author": "Gary Scavone, McGill University, Pitch Shifting",
+      "formula": "Pitch ratio R=2^(transpose/12). Advance a wrapping phase by (1-R)/span. Read two taps half a cycle apart with complementary raised cosine gains. Sample the shifted spectrum envelope at k*R/2^(formant/12) to compensate the pitch change at full strength.",
+      "parameters": [
+        "transpose",
+        "formant",
+        "smoothingHz",
+        "strength",
+        "out",
+        "mix"
+      ],
+      "cost": "Formant processing plus two interpolated stereo reads over a 40 ms span.",
+      "limitations": "Nominal latency of 1024 samples plus 20 ms. Pitch is static per render. Strength controls envelope correction. Large shifts may introduce modulation, aliasing or grain artifacts. No claim of naturalness on real takes."
     },
     {
       "group": "Vocal",

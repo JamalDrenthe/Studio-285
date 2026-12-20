@@ -1,8 +1,8 @@
 # DSP source registry
 
-Updated 20 December 2026. Fourteen of 62 proposed devices have implementation notes. The other 48 entries in dsp-registry.json remain candidates. References document related mathematics. No source code, assets or dependencies were imported from them. The review does not grant permission to redistribute their content or certify commercial rights for the entire project. Check licenses separately before importing any implementation.
+Updated 20 December 2026. Sixteen of 62 proposed devices have implementation notes. The other 46 entries in dsp-registry.json remain candidates. References document related mathematics. No source code, assets or dependencies were imported from them. The review does not grant permission to redistribute their content or certify commercial rights for the entire project. Check licenses separately before importing any implementation.
 
-The local sources are src/suite/basicDSP.ts, src/suite/mixingDSP.ts and src/suite/vocalDSP.ts. Shared processing uses Processor.run in src/suite/dsp.ts. See fields and presets in src/suite/spec.ts for allowed ranges. All fourteen use linear wet interpolation y=x+(wet-x)*mix/100. Modulation advances by 2*pi*rate/sampleRate radians per frame, wrapping at 2*pi. The oscillator continues outside a selected range. A disabled device passes the input through. Saturator reports 15 samples of delay. Multiband reports a variable delay and filter tail as described below. Costs below describe operations, not benchmarks.
+The local sources are src/suite/basicDSP.ts, src/suite/mixingDSP.ts, src/suite/vocalDSP.ts and src/suite/voiceShift.ts. Shared processing uses Processor.run in src/suite/dsp.ts. See fields and presets in src/suite/spec.ts for allowed ranges. All sixteen use linear wet interpolation y=x+(wet-x)*mix/100. Modulation advances by 2*pi*rate/sampleRate radians per frame, wrapping at 2*pi. The oscillator continues outside a selected range. A disabled device passes the input through. Saturator reports 15 samples of delay. Multiband reports a variable delay and filter tail as described below. Costs below describe operations, not benchmarks.
 
 ## JD Clipper
 
@@ -103,6 +103,20 @@ Controls include targetDb, maxBoost, maxCut, floorDb, attack, release, out, mix.
 Controls include delayMs, spreadMs, driftMs, rate, out, mix. Two interpolated reads and one shared sinusoid per stereo frame. Buffer allocated at construction. Synthetic double, no independent take. Mono summing can introduce comb filtering. Rate, output and mix are automatable. Selections exclude earlier audio and fade to dry at the end.
 
 Both vocal effects retain the dry path and use a five millisecond selection fade. See scripts/vocal-dsp.test.ts for signal tests.
+
+## JD Formant
+
+[Julius O. Smith III, Spectral Audio Signal Processing](https://www.dsprelated.com/freebooks/sasp/Spectral_Envelope_Examples.html) provides DSP background. Smooth summed channel power E twice across frequency with a box filter. For semitone shift s, interpolate E at k/2^(s/12). Scale bin k by the square root of shifted over original power with a relative floor, bounded between 0.25 and 4. Blend by strength and taper near DC and above 7.5 kHz.
+
+Controls include formant, smoothingHz, strength, out, mix. Four 1024 point FFTs per 256 stereo frames, two linear power smoothing passes, preallocated state. 1024 sample latency. Estimated envelope only. Cannot synthesize absent harmonics. Large changes can color sibilants and smear transients. Formant, strength, output and mix support automation.
+
+## JD Vocal Transformer
+
+[Gary Scavone, McGill University, Pitch Shifting](https://caml.music.mcgill.ca/~gary/307/week5/node11.html) provides DSP background. Pitch ratio R=2^(transpose/12). Advance a wrapping phase by (1-R)/span. Read two taps half a cycle apart with complementary raised cosine gains. Sample the shifted spectrum envelope at k*R/2^(formant/12) to compensate the pitch change at full strength.
+
+Controls include transpose, formant, smoothingHz, strength, out, mix. Formant processing plus two interpolated stereo reads over a 40 ms span. Nominal latency of 1024 samples plus 20 ms. Pitch is static per render. Strength controls envelope correction. Large shifts may introduce modulation, aliasing or grain artifacts. No claim of naturalness on real takes.
+
+Both effects use the existing sine window, FFT and 256 sample hop. The suite compensates dry timing, applies selection fades and budgets the tail using the render sample rate. Real vocal intelligibility, latency on physical interfaces and performance across devices still need evaluation.
 
 ## Reproduction
 

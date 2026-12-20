@@ -5,6 +5,8 @@ export const names = {
   'jd-echo': 'JD Echo',
   'jd-grid': 'JD TimeGrid',
   'jd-guard': 'JD PeakGuard',
+  'jd-formant': 'JD Formant',
+  'jd-vocal-transformer': 'JD Vocal Transformer',
   'jd-vocal-rider': 'JD Vocal Rider',
   'jd-doubler': 'JD Doubler',
   'jd-multiband': 'JD Multiband',
@@ -24,6 +26,7 @@ export type DeviceId = keyof typeof names;
 export const deviceIds = Object.keys(names) as DeviceId[];
 export const groupById: Record<DeviceId, string> = {
   'jd-key': 'Analyze', 'jd-clean': 'Repair', 'jd-space': 'Space', 'jd-echo': 'Space',
+  'jd-formant': 'Vocal', 'jd-vocal-transformer': 'Vocal',
   'jd-vocal-rider': 'Vocal', 'jd-doubler': 'Vocal',
   'jd-multiband': 'Dynamics', 'jd-channel-strip': 'Mixing',
   'jd-transient': 'Dynamics', 'jd-dynamic-eq': 'EQ',
@@ -92,6 +95,12 @@ const mix: Range = ['Mix %', 25, 0, 100],
   depth: Range = ['Ducking dB', 0, 0, 36, 0.5];
 const scope = { mix, out, threshold, depth, attack, release };
 const wet: Range = ['Mix %', 100, 0, 100];
+const voiceFields = {
+  formant: ['Formant semitones', 0, -8, 8, 0.1] as Range,
+  smoothingHz: ['Smoothing Hz', 300, 150, 750, 10] as Range,
+  strength: ['Strength %', 100, 0, 100] as Range,
+  out, mix: wet,
+};
 const modulation = {
   rate: ['Rate Hz', 2, 0.05, 20, 0.05] as Range,
   depth: ['Depth %', 50, 0, 100] as Range,
@@ -99,6 +108,8 @@ const modulation = {
 };
 export const fields: Record<DeviceId, Record<string, Range>> = {
   'jd-key': {},
+  'jd-formant': { ...voiceFields },
+  'jd-vocal-transformer': { transpose: ['Pitch semitones', 0, -12, 12, 0.1], ...voiceFields },
   'jd-vocal-rider': {
     targetDb: ['Target RMS dBFS', -18, -36, -6, 0.1],
     maxBoost: ['Max boost dB', 6, 0, 18, 0.1],
@@ -254,6 +265,16 @@ export const fields: Record<DeviceId, Record<string, Range>> = {
 };
 export const presets: Record<DeviceId, Record<string, Record<string, number>>> = {
   'jd-key': { Analyze: {} },
+  'jd-formant': {
+    'Warm Resonance': { formant: -2 },
+    'Light Resonance': { formant: 2, strength: 75 },
+    'Deep Resonance': { formant: -4, smoothingHz: 400 },
+  },
+  'jd-vocal-transformer': {
+    'Low Double': { transpose: -12, formant: -4, mix: 35 },
+    'Bright Third': { transpose: 4, formant: 2, mix: 40 },
+    'Dark Lead': { transpose: -3, formant: -2 },
+  },
   'jd-vocal-rider': {
     'Steady Lead': {},
     'Rap Control': { targetDb: -16, maxBoost: 4, maxCut: 12, attack: 15, release: 160 },
@@ -439,7 +460,8 @@ export function validDevice(s: Device) {
 }
 export const automatable = (id: DeviceId, k: string) =>
   Object.hasOwn(fields[id], k) &&
-  ((id === 'jd-vocal-rider' && k === 'targetDb') ||
+  (((id === 'jd-formant' || id === 'jd-vocal-transformer') && (k === 'formant' || k === 'strength')) ||
+   (id === 'jd-vocal-rider' && k === 'targetDb') ||
    (id === 'jd-multiband' && /^(low|mid|high)(Threshold|Ratio|Gain)$/.test(k)) ||
    (id === 'jd-channel-strip' && ['lowGain', 'midGain', 'highGain', 'ratio'].includes(k)) ||
    (id === 'jd-transient' && (k === 'punch' || k === 'sustain')) ||
@@ -510,6 +532,8 @@ export const active = (d: Device) => d.enabled && d.id !== 'jd-key';
 // Four cascaded box filters give approximately half amplitude at the split.
 export const splitSize = (rate: number, hz: number) => Math.max(2, Math.round(0.319 * rate / hz));
 export function latency(d: Device, rate: number) {
+  if (d.id === 'jd-formant') return active(d) ? 1024 : 0;
+  if (d.id === 'jd-vocal-transformer') return active(d) ? 1024 + Math.round(0.02 * rate) : 0;
   if (d.id === 'jd-multiband') return active(d) ? 2 * (splitSize(rate, d.params.splitLow) - 1) : 0;
   if (d.id === 'jd-saturator') return active(d) ? 15 : 0;
   return !active(d)
@@ -525,7 +549,7 @@ export function latency(d: Device, rate: number) {
 export function rackDelay(rack: Device[], rate: number) {
   return rack.reduce((n, d) => n + latency(d, rate), 0);
 }
-export function tailTime(rack: Device[], bpm: number) {
+export function tailTime(rack: Device[], bpm: number, rate = 48000) {
   return Math.min(
     30,
     rack.reduce((t, d) => {
@@ -533,6 +557,8 @@ export function tailTime(rack: Device[], bpm: number) {
       const p = d.params;
       // After trimming group delay, unequal band gains can leave one more half kernel.
       if (d.id === 'jd-multiband') return t + 0.638 / p.splitLow;
+      if (d.id === 'jd-formant') return t + 1024 / rate;
+      if (d.id === 'jd-vocal-transformer') return t + (1024 + Math.round(0.02 * rate)) / rate;
       if (d.id === 'jd-doubler') return t + (p.delayMs + p.spreadMs + p.driftMs + 1) / 1000;
       if (d.id === 'jd-space') return t + p.pre / 1000 + (p.mode === 5 ? 12 : p.decay);
       if (d.id === 'jd-echo')

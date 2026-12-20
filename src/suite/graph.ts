@@ -38,9 +38,9 @@ export function plan(r: Routing, sr: number) {
   const slow = Math.min(r.tempo.bpm, ...getTempoMap(r.tempo).segments.map((s) => s.bpm));
   const tail = Math.min(
     30,
-    Math.max(0, ...r.tracks.map((list) => tailTime(list, slow))) +
-      tailTime(returns, slow) +
-      tailTime(master, slow),
+    Math.max(0, ...r.tracks.map((list) => tailTime(list, slow, sr))) +
+      tailTime(returns, slow, sr) +
+      tailTime(master, slow, sr),
   );
   return {
     channel,
