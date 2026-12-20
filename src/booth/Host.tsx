@@ -1,3 +1,4 @@
+import { StackPanel } from './Stacks';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Session } from '../vocal/model';
@@ -19,12 +20,17 @@ export function Host({ vocal }: { vocal?: Vocal }) {
     window.addEventListener('jd-booth', open);
     return () => window.removeEventListener('jd-booth', open);
   }, []);
-  return request
-    ? createPortal(
-        <Suspense fallback={<div role="status">Loading Studio Booth…</div>}>
-          <Booth request={request} vocal={vocal} close={() => set(undefined)} />
-        </Suspense>,
-        document.body,
-      )
-    : null;
+  return (
+    <>
+      <StackPanel vocal={vocal} />
+      {request
+        ? createPortal(
+            <Suspense fallback={<div role="status">Loading Studio Booth…</div>}>
+              <Booth request={request} vocal={vocal} close={() => set(undefined)} />
+            </Suspense>,
+            document.body,
+          )
+        : null}
+    </>
+  );
 }

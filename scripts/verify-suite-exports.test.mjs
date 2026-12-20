@@ -207,6 +207,34 @@ test(
         [48000, 44100, 48000, 44100],
       );
       assert.ok(output.every((x) => x.channels === 2 && x.power > 0));
+      const stacks=await page.evaluate(async()=>{
+        const {audio,p,useDawStore}=window.fixture;
+        const {track}=await import('/src/vocal/model.ts');
+        const {vocalToProduction,productionToVocal}=await import('/src/vocal/sharedArrangement.ts');
+        const {dawAudioEngine}=await import('/src/audio/DawAudioEngine.ts');
+        const {encodeStereoWav}=await import('/src/audio/wavExport.ts');
+        const tracks=[0,1,2].map(i=>({...track('Drum '+i,i,'Flat'),bus:'Music',volume:-18}));
+        const clips=tracks.map((t,i)=>({...p.clips[0],track:t.id,id:'drum'+i}));
+        const saved=useDawStore.getState();
+        const results=[];
+        try{
+        for(const kind of ['folder','sum']){
+          const group={kind,id:'kit',members:tracks.map(t=>t.id),db:-12,name:'Drums',mute:false};
+          const session={...p,tracks,clips,suite:{v:1,master:[],returns:[],stacks:[group]}};
+          const snapshot=JSON.parse(JSON.stringify(vocalToProduction(session)));
+          if(productionToVocal(snapshot,session).suite.stacks[0].members.join()!==group.members.join())throw Error('Stack lost');
+          useDawStore.setState(snapshot);
+          for(const clip of snapshot.playlistClips)dawAudioEngine.decodedAssets.set(clip.audioAssetId,audio.assets.get('fixture'));
+          for(const wav of [encodeStereoWav(await audio.renderMix(session,0)),await dawAudioEngine.exportArrangementWav()]){
+            const data=new DataView(await wav.arrayBuffer());let sum=0;
+            for(let i=44;i<data.byteLength;i+=2)sum+=data.getInt16(i,true)**2;
+            results.push(sum)
+          }
+        }
+        }finally{useDawStore.setState(saved,true)}
+        return results
+      });
+      for(const i of [0,1])assert.ok(stacks[i]>0&&Math.abs(10*Math.log10(stacks[i+2]/stacks[i])+12)<.2,JSON.stringify(stacks));
       const vocalProof=await page.evaluate(async()=>{
         const {p,audio}=window.fixture;
         const {shapeVoice,voicePair}=await import('/src/booth/VocalChain.tsx');

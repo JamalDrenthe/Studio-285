@@ -1,3 +1,4 @@
+import {useFolded} from '../../booth/Stacks';
 import { TempoLane, TempoLaneHeader, TEMPO_LANE_HEIGHT } from './TempoLane';
 import { audioMode, barTick, getTempoMap, offsetSeconds, sourceSeconds, stretchClipBars, visualAudioLength, type StretchMode } from '../../tempo/projectTempo';
 import { clampBpm } from '../../tempo/tempoMap';
@@ -93,7 +94,10 @@ function ClipWaveform({ clip, width, bpm }: { clip: PlaylistClip; width: number;
 }
 
 export const PlaylistView: React.FC<{editPitch?:(id:string)=>void}> = ({editPitch}) => {
-  const tracks = useDawStore((s) => s.playlistTracks);
+  const allTracks = useDawStore((s) => s.playlistTracks);
+  const stackChannels=useDawStore(s=>s.mixerChannels);
+  const folded=useFolded(stackChannels[0]?.jdSuite?.stacks);
+  const tracks=allTracks.filter(t=>t.isAutomation||!folded.has(stackChannels.find(ch=>ch.id===t.mixerInsert)?.jdSourceId??'insert:'+t.mixerInsert));
   const clips = useDawStore((s) => s.playlistClips);
   const lowLightSource = useDawStore(s => s.lowLightSource);
   const revealId = useDawStore(s => s.playlistRevealClipId);
@@ -120,6 +124,10 @@ export const PlaylistView: React.FC<{editPitch?:(id:string)=>void}> = ({editPitc
   const consolidating=useRef(false);
   const pane=useRef<HTMLDivElement>(null);
   const slideDrag=useRef<{clip:PlaylistClip;pointer:number;x:number;bpm:number;changed:boolean}|null>(null);
+  useEffect(()=>{
+    const visible=new Set(tracks.map(t=>t.id));
+    if(clips.some(c=>selectedIds.has(c.id)&&!visible.has(c.trackId)))setSelectedIds(new Set());
+  },[tracks,clips,selectedIds]);
   const [shortcutMessage,setShortcutMessage]=useState('');
   const [stretchMenu,setStretchMenu]=useState<{id:string;x:number;y:number}|null>(null);
   const [clipBpm,setClipBpm]=useState('');

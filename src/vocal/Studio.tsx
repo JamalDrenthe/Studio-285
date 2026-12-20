@@ -1,3 +1,4 @@
+import {useFolded} from '../booth/Stacks';
 import {History as EditHistory} from '../booth/History';
 import {VocalChain} from '../booth/VocalChain';
 import {Commands} from '../booth/Commands';
@@ -347,6 +348,7 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
     m = t.mix,
     c = p.clips.find((c) => c.id === cid && c.track === t.id);
   const src = c && audio.assets.get(c.asset);
+  const foldedSources=useFolded(p.suite?.stacks);
   const rackVisible = !!t.plugins?.length && hiddenRackFor !== t.id;
   const armed = p.tracks.find(track => track.id === armedId);
   const recordTarget = armed ?? t;
@@ -1401,7 +1403,7 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
                   ))}
                 </div>
               </div>
-              {p.tracks.map((a, i) => (
+              {p.tracks.map((a, i) => foldedSources.has(a.id)?null:(
                 <Fragment key={a.id}>
                 <div data-track={a.id} className={'v-track ' + (a === t ? 'focus' : '')} style={tint(a.color)}>
                   <div

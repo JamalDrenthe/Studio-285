@@ -45,6 +45,17 @@ test('Studio layout, controls and state survive viewport changes · ' + engine, 
       await page.locator("dialog.jb .jb-map").waitFor({timeout:8000});
       await page.keyboard.press("Escape");
       await page.locator("dialog.jb").waitFor({state:"detached",timeout:4000});
+      await page.keyboard.press('Control+k');
+      await palette.getByRole('searchbox').fill('Track stacks');
+      await palette.getByRole('searchbox').press('Enter');
+      const stacks=page.getByRole('dialog',{name:'Track stacks'});
+      await stacks.getByRole('checkbox').first().check({timeout:5000});
+      await stacks.getByRole('button',{name:'Create stack'}).click();
+      await stacks.getByRole('button',{name:'Collapse Drums'}).click();
+      if(vocal)assert.equal(await shell.getByLabel("Lead Vocal track controls").count(),0);
+      await stacks.getByRole('button',{name:'Expand Drums'}).click();
+      await stacks.getByRole('button',{name:'Ungroup'}).click();
+      await stacks.getByRole('button',{name:'Close'}).click();
       if(vocal){
         await page.keyboard.press('Control+k');
         await palette.getByRole('searchbox').fill('Vocal Chain');

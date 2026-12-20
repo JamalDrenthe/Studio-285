@@ -29,3 +29,7 @@ Renamed reserved GLSL keyword centroid and corrected the double alpha applicatio
 ## Vocal workflow
 
 Guided track preset, Air and Space use a draft over existing Vocal controls. Preview isolates the clip, retains the master and attenuates the louder version to the lower RMS. Single Apply writes a named history entry. H shows the existing undo stack. Six local tests passed. Tested cancel with no history mutation, RMS difference below 0.000001, changed samples, unchanged source session, three synthetic takes and a three segment comp at 48 kHz including a Production round trip with the original Vocal document. Physical recording and cold cloud restore remain unverified.
+
+## Track stacks
+
+Track stacks in command search. Visual folders preserve the signal path. Summing groups share a gain stage per existing destination after the fader. Sends remain independent. Production groups inserts, including all tracks sharing one insert. Suite stores membership and gain, folding is UI only. Seven checks passed locally including collapse, expand, ungroup, invalid membership and a linked three track comparison measuring 12 dB attenuation within 0.2 dB in both WAV exports. Native unlinked insert migration, arbitrary MIDI routing and physical transport checks not certified.

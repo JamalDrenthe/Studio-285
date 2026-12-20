@@ -26,3 +26,10 @@ test('Studio Booth links address valid rack keys and retain visual-only controls
     }
   }
 });
+import {validStacks} from '../src/suite/stacks';
+test('stack validation rejects duplicate routing and unsafe gain',()=>{
+ const s={id:'a',kind:'sum' as const,members:['drums'],db:0,mute:false,name:'Kit'};
+ assert.ok(validStacks([s]));
+ assert.ok(!validStacks([s,{...s,id:'b'}]));
+ for(const db of [NaN,Infinity,-100,11])assert.ok(!validStacks([{...s,db}]));
+});

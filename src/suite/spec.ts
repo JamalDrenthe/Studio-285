@@ -1,3 +1,4 @@
+import {validStacks,type Stack} from './stacks';
 export const names = {
   'jd-key': 'JD Key & BPM',
   'jd-clean': 'JD Denoise',
@@ -140,6 +141,7 @@ export type Device = {
   ir?: string;
 };
 export type Suite = {
+  stacks?:Stack[];
   v: 1;
   master: Device[];
   returns: Device[];
@@ -645,6 +647,7 @@ export function validSuite(x: Suite) {
   return (
     x?.v === 1 &&
     (x.lockedBpm === undefined || typeof x.lockedBpm === 'boolean') &&
+    (x.stacks===undefined||validStacks(x.stacks)) &&
     validRack(x.master) &&
     validRack(x.returns) &&
     x.returns.length <= 2 &&

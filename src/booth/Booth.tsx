@@ -327,6 +327,7 @@ export default function Booth({
                         </small>
                       ) : null,
                     )}
+                    {suite.stacks?.filter(s=>s.kind==="sum"&&s.members.includes(route.sources![n])).map(s=><small key={s.id}> → {s.name} · {s.mute?"Muted":s.db+" dB"}</small>)}
                     {n < rows.length && <span> → {p?.tracks[n].bus ?? 'Master'}</span>}
                   </section>
                 ))}

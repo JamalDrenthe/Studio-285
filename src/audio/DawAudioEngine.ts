@@ -1,3 +1,4 @@
+import {StackRouter} from '../suite/stacks';
 import {dawRouting,suiteGraph,plan,prepareSuite,trimLatency} from '../suite/graph'
 import { clipSource } from '../vocal/pitch/client';
 import { TempoMap, TICKS_PER_STEP } from '../tempo/tempoMap';
@@ -149,6 +150,7 @@ class DawAudioEngine {
     return ctx;
   }
 
+  private stacks=new StackRouter();
   private suite?:ReturnType<typeof suiteGraph>
   private masterEdge?:GainNode
   updateSuiteControl(uid:string, parameter:string, value:number) {
@@ -256,7 +258,7 @@ class DawAudioEngine {
       this.channels.set(ch.id, this.createChannelNodes(ctx, ch));
     });
 
-    if (!realtime) this.syncMixerState(state, true);
+    this.syncMixerState(state, true);
   }
 
   private async attachPeakTap(ctx: AudioContext, master: AudioNode): Promise<void> {
@@ -349,7 +351,7 @@ class DawAudioEngine {
     stereoPan.connect(preSend);
     stereoPan.connect(fader);
     fader.connect(analyser);
-    analyser.connect(this.masterFilter!);
+    this.stacks.route(analyser,this.masterFilter!,ch.jdSourceId??"insert:"+ch.id);
 
     fader.connect(reverbSend);
     reverbSend.connect(this.reverbConvolver!);
@@ -441,6 +443,12 @@ class DawAudioEngine {
       apply(this.delayNode.delayTime, (60 / state.bpm) * 0.75, now, 0.03);
     }
 
+    const groups=state.mixerChannels[0]?.jdSuite?.stacks;
+    if(this.masterFilter)for(const ch of state.mixerChannels){
+      const analyser=this.channels.get(ch.id)?.analyser;
+      if(analyser)this.stacks.route(analyser,this.masterFilter,ch.jdSourceId??'insert:'+ch.id,groups);
+    }
+    this.stacks.prune(groups);
     const anySolo = state.mixerChannels.some((c) => c.solo);
 
     state.mixerChannels.forEach((ch) => {
@@ -659,6 +667,7 @@ class DawAudioEngine {
     this.stop(true);
     const ctx=this.ctx as AudioContext|null;
     this.ctx=null;
+    this.stacks.close();
     this.channels.clear();
     this.peakTap?.disconnect();
     this.peakTap=null;

@@ -95,3 +95,11 @@
     max-height: 92dvh;
   }
 }
+dialog.jd-stack{margin:auto;position:fixed;inset:0;padding:16px;background:#111d30;border:1px solid #37526a;border-radius:12px;width:min(94vw,480px);max-height:80dvh;overflow:auto;color:#e5f1ff;font:14px/1.5 system-ui;color-scheme:dark}
+.jd-stack::backdrop{background:#030918bc}
+.jd-stack :is(h2,h3){font-weight:700;color:#77f5d6}
+.jd-stack section,.jd-stack fieldset{margin-top:12px;padding:12px;border:1px solid #37526a;border-radius:8px}
+.jd-stack label{display:flex;align-items:center;gap:8px;min-height:40px}
+.jd-stack :is(input,select,button){accent-color:#74efcf;max-width:100%;margin:4px}
+.jd-stack :is(button,input:not([type=checkbox]),select){min-height:40px;padding:6px;border-radius:6px;background:#1a304a;border:1px solid #385674}
+.jd-stack :is(button:disabled,fieldset:disabled){opacity:.6}

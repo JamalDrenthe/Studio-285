@@ -1,3 +1,4 @@
+import {StackRouter} from '../suite/stacks';
 import {vocalRouting,plan,suiteGraph,prepareSuite,trimLatency,suiteTail,type Meter} from '../suite/graph'
 import type { SuiteTelemetryMap } from '../suite/telemetry'
 import { clipSource } from './pitch/client';
@@ -75,6 +76,7 @@ function mixGraph(ctx: BaseAudioContext, p: Session, at: number, from: number, p
   const master = preMaster ? ctx.createGain() : masterPlugin.input;
   if(preMaster)master.connect(ctx.destination);
   suite.returns(master)
+  const stacks=new StackRouter();
   const buses = { Vocals: ctx.createGain(), Music: ctx.createGain(), Master: master };
   buses.Vocals.connect(master);
   buses.Music.connect(master);
@@ -160,8 +162,7 @@ function mixGraph(ctx: BaseAudioContext, p: Session, at: number, from: number, p
     gate.connect(duck).connect(automation).connect(fader).connect(meter);
     verb.connect(room);
     delay.connect(echo);
-    let routing = '',
-      send = '';
+    let send = '';
     function sync(t: Track, solo: boolean) {
       const m = t.mix,
         v = m.live,
@@ -183,11 +184,6 @@ function mixGraph(ctx: BaseAudioContext, p: Session, at: number, from: number, p
       duck.parameters.get('amount')!.value = on ? v.duck : 0;
       verb.gain.value = on && m.sends && pluginOn('room-and-delay') ? v.room / 100 : 0;
       delay.gain.value = on && m.sends && pluginOn('room-and-delay') ? v.echo / 100 : 0;
-      if (routing !== t.bus) {
-        meter.disconnect();
-        meter.connect(buses[t.bus as keyof typeof buses]);
-        routing = t.bus;
-      }
       const position = m.pre ? 'pre' : 'post';
       if (send !== position) {
         if (send) {
@@ -232,7 +228,12 @@ function mixGraph(ctx: BaseAudioContext, p: Session, at: number, from: number, p
     echoOut.gain.value = gain(m.echo);
     echo.delayTime.value = 45 / p.bpm;
     const solo = p.tracks.some((t) => t.solo);
-    strips.forEach((s, i) => {if(p.tracks[i])s.sync(p.tracks[i], solo);});
+    strips.forEach((s,i)=>{
+      const t=p.tracks[i];if(!t)return;
+      s.sync(t,solo);
+      stacks.route(s.meter,buses[t.bus as keyof typeof buses],t.id,p.suite?.stacks);
+    });
+    stacks.prune(p.suite?.stacks);
     midiGains.forEach((g,i)=>g.gain.setTargetAtTime(solo||(p.midiOverlays?.[i]?.muted ?? false)?0:1,ctx.currentTime,.007));
   }
   sync(p);
@@ -243,7 +244,7 @@ function mixGraph(ctx: BaseAudioContext, p: Session, at: number, from: number, p
     buses,suite,meter: masterPlugin.output,
     stereo: masterPlugin.stereo,
     close() {
-      suite.close();masterPlugin.close();
+      stacks.close();suite.close();masterPlugin.close();
       midiGains.forEach(g=>g.disconnect());
       feedback.disconnect();
       for (const s of strips) { s.lfo.stop(); s.closeTrackGlue(); }
