@@ -209,3 +209,9 @@ Reference mathematics only. No external code, text or assets included. The stere
 * https://www.dsprelated.com/freebooks/sasp/Filtering_Windowing_Ideal_Hilbert_Transform.html
 
 Vocal Align now supports both offset directions. Correlate positive energy changes in 1 ms bins across the first eight seconds. Reject weak and ambiguous peaks. Apply one reviewed shift within 150 ms in either direction. A negative offset reserves rack latency for the advance. The alignment worker compares first channels and works on file starts. It does not time warp individual syllables.
+
+## Offline speech and separation
+
+The existing @sapphi-red/web-noise-suppressor 0.4.2 package supplies rnnoise.wasm. Compared with dist/rnnoise.wasm from @shiguredo/rnnoise-wasm 2022.2.0. Both SHA256 values were 8b60a2ab88fdae2d1a9f940249d0eb072f28ba8e796f7304347b4e07839c8853. Consulted the distribution README, frame interface and https://github.com/shiguredo/rnnoise/blob/master/COPYING for the WASM license. Included that binary notice in public/NOTICE-rnnoise.txt. No wrapper code copied. The worker calls the binary directly on 48 kHz samples at signed PCM scale. A fresh state is used per channel. Model quality on singing and music is not established.
+
+Harmonic separation uses a local implementation of linked power medians, complementary residual and the existing windowed FFT. Related method: Derry FitzGerald, Harmonic/Percussive Separation Using Median Filtering, DAFx 2010, https://www.audiolabs-erlangen.de/resources/aps-w23/papers/2010_FitzGerald_HarmonicPercussiveSep_DAFx.pdf . No external implementation included. A file is limited to 90 seconds, two channels and 64 MB. Both outputs receive the same peak protection before 16 bit WAV encoding.

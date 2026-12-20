@@ -22,6 +22,9 @@ Compare full browser exports from both studios including routing and master. Che
 
 ## Work log
 
+Offline repair and stems. Added cancellable local RNNoise file processing and harmonic versus percussive separation in both studios. Model binary matched upstream package and includes the binary notice. Browser test verified speech WAV length and harmonic export availability. Node tests checked reset, length, noise reduction and sinusoid versus impulse separation. Local 60 tests passed, including Chromium. Actions 220 passed.
+
+
 Fixed Actions 223 diagnostics for the control parameter binding and optional linked track. The Vocal graph now synchronizes changed eligible parameters when updating an existing session. Added processed mix capture in Vocal and a Chromium test feeding the compressor key from a different track and changing the wet level during suspended rendering. Local 58 tests passed. Focused TypeScript checks with strict null checks passed after the corrections.
 
 

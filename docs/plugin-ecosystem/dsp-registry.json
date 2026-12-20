@@ -802,7 +802,9 @@
       "id": "jd-center-split",
       "formula": "Mid or stereo residual. The two outputs recombine exactly. No instrument recognition.",
       "source": "src/suite/adaptiveDSP.ts",
-      "license": "Original project implementation. No external code or model imported."
+      "license": "Original median mask implementation. No third party source reused.",
+      "offline": "Linked median spectral masks across nine frames and nine bins. Harmonic and percussive outputs, not named instruments.",
+      "offlineRuntime": "src/suite/repair.worker.ts and repairKernels.ts"
     },
     {
       "group": "AI",
@@ -814,7 +816,9 @@
       "id": "jd-restore",
       "formula": "Remove slow DC drift and attenuate low energy material below a soft floor.",
       "source": "src/suite/adaptiveDSP.ts",
-      "license": "Original project implementation. No external code or model imported."
+      "license": "Bundled RNNoise binary via existing package. See public/NOTICE-rnnoise.txt.",
+      "offline": "Local RNNoise stereo suppression, 480 sample frames, one frame alignment compensation.",
+      "offlineRuntime": "src/suite/repair.worker.ts and repairKernels.ts"
     },
     {
       "group": "AI",
@@ -862,7 +866,9 @@
       "id": "jd-isolate",
       "formula": "Band limited mid with adjustable side rejection. Centered instruments remain.",
       "source": "src/suite/adaptiveDSP.ts",
-      "license": "Original project implementation. No external code or model imported."
+      "license": "Bundled RNNoise binary via existing package. See public/NOTICE-rnnoise.txt.",
+      "offline": "Mid signal through RNNoise. Speech enhancement, not general singing separation.",
+      "offlineRuntime": "src/suite/repair.worker.ts and repairKernels.ts"
     },
     {
       "group": "AI",

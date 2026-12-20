@@ -4,6 +4,7 @@ import { useDawStore } from '../store/useDawStore';
 import { dawAudioEngine } from '../audio/DawAudioEngine';
 import { StudioKnob } from '../components/shared/StudioKnob';
 import { Inspector, decodeCapture } from './Inspector';
+import { OfflineRepair } from './OfflineRepair';
 import { AlignControl } from './AlignControl';
 import { ControlLearn } from './ControlLearn';
 import {
@@ -49,6 +50,7 @@ export function ProductionRack({ channelId }: { channelId: number }) {
     <details className="jd-rack">
       <summary>JD Suite · {reserved+rack.length}/16</summary>
       <button type="button" onClick={()=>startAiMix(undefined,true)}>AI Mix · local review</button>
+      <OfflineRepair/>
       <Inspector label="Analyze mix" capture={async()=>{
         const s=useDawStore.getState();
         return decodeCapture(await dawAudioEngine.renderMixExcerpt(s,Math.max(1,Math.floor(s.currentBar))));

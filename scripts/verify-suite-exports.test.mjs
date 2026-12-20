@@ -172,12 +172,26 @@ test(
       await page.getByLabel('Add JD effect').selectOption('jd-dither');
       await page.getByLabel('Route', {exact:true}).selectOption('insert');
       await page.locator('.jd-rack summary').filter({hasText:'JD Vocal Align'}).waitFor();
+      await page.getByText('Offline repair & stems',{exact:true}).click();
+      const fixture=await page.evaluate(async()=>{
+        const {encodeStereoWav}=await import('/src/audio/wavExport.ts');
+        return Array.from(new Uint8Array(await encodeStereoWav(window.fixture.audio.assets.get('fixture')).arrayBuffer()));
+      });
+      const file={name:'fixture.wav',mimeType:'audio/wav',buffer:Buffer.from(fixture)};
+      await page.getByLabel('Process local audio').setInputFiles(file);
+      const main=page.getByRole('link',{name:'Main WAV'});
+      await main.waitFor();
+      const size=await main.evaluate(async link=>(await (await fetch(link.href)).blob()).size);
+      assert.equal(size,44+24000*4);
+      await page.getByLabel('Offline processing').selectOption('harmonic');
+      await page.getByLabel('Process local audio').setInputFiles(file);
+      await page.locator('a[download="harmonic.wav"]').waitFor();
       await page.evaluate(() => window.showVocal());
       const dialog = page.getByRole('dialog', { name: 'JD Suite' });
       await dialog.waitFor();
       await dialog.locator('.jd-device-choice').filter({ hasText: 'JD DeClick' }).press('Enter');
       await dialog.getByRole('heading', { name: 'JD DeClick' }).waitFor();
-      await dialog.locator('.jd-analysis summary').click();
+      await dialog.getByText('Analysis · Spectrum',{exact:true}).click();
       await dialog.getByRole('button', { name: /Analyze source/ }).click();
       await dialog.locator('.jd-analysis figcaption').waitFor();
       await dialog.getByRole('button',{name:'Analyze processed mix'}).click();

@@ -22,6 +22,7 @@ import {
 } from './spec';
 import { chains, draft, changes, position, range, type Request, type Draft, type Target } from './edit';
 import { Inspector } from './Inspector';
+import { OfflineRepair } from './OfflineRepair';
 import { AlignControl } from './AlignControl';
 import { ControlLearn } from './ControlLearn';
 import { Performance } from './Performance';
@@ -477,7 +478,8 @@ export function Editor(props: Props) {
       </header>
       <Catalog active={id} pick={launch} />
       <main>
-        <Inspector key={c?.id??'mix'} label={b?'Analyze source':'Analyze mix'} capture={async()=>{
+        <OfflineRepair/>
+      <Inspector key={c?.id??'mix'} label={b?'Analyze source':'Analyze mix'} capture={async()=>{
           if(b)return b;
           await audio.init();
           return (await mix(p,audio,{start:0,end:8},false,false)).b;
