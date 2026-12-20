@@ -1,3 +1,4 @@
+import {NodeMap} from './NodeMap';
 import {cycleGrid} from '../vocal/cycle';
 import {BlockEditor} from './Blocks';
 import {Transfer} from './Transfer';
@@ -351,63 +352,7 @@ export default function Booth({
                 ))}
               </div>
             ) : (
-              <div className="jb-map">
-                <svg viewBox="0 0 100 100">
-                  {catalog.map((s, i) => {
-                    const a = (i * 2 * Math.PI) / 63,
-                      r = layout === 'Mesh' ? (i % 4) * 9 + 15 : 44,
-                      x = 50 + Math.cos(a) * r,
-                      y = 50 + Math.sin(a) * r,
-                      b = (s.group * 2 * Math.PI) / 7;
-                    return (
-                      <g key={i} style={{ color: groups[s.group][1] }}>
-                        <path
-                          d={
-                            'M50 50 L' +
-                            (50 + 17 * Math.cos(b)) +
-                            ' ' +
-                            (50 + 17 * Math.sin(b)) +
-                            ' L' +
-                            x +
-                            ' ' +
-                            y
-                          }
-                          stroke="currentColor"
-                          fill="none"
-                          strokeWidth=".08"
-                          opacity=".34"
-                        />
-                        <circle
-                          cx={x}
-                          cy={y}
-                          r={idx === i ? 2.3 : 1.55}
-                          stroke="currentColor"
-                          strokeWidth=".2"
-                          fill={idx === i ? '#488c92' : '#101e31'}
-                          onClick={() => focus(i)}
-                        >
-                          <title>{s.name}</title>
-                        </circle>
-                        <text
-                          x={x}
-                          y={y + 0.6}
-                          textAnchor="middle"
-                          fill="currentColor"
-                          fontSize="1.55"
-                          pointerEvents="none"
-                        >
-                          {i + 1}
-                        </text>
-                      </g>
-                    );
-                  })}
-                  <circle cx="50" cy="50" r="8" fill="#081529" stroke="#75fddd" strokeWidth=".2" />
-                  <text x="50" y="51" fill="#75fddd" textAnchor="middle" fontSize="2.4">
-                    JD 285
-                  </text>
-                </svg>
-                <small>Catalog relationships · Flow shows project routes</small>
-              </div>
+              <NodeMap idx={idx} layout={layout} focus={focus} open={()=>show(false)} />
             )
           ) : (
             <>

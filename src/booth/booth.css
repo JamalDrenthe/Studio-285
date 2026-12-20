@@ -280,3 +280,11 @@ dialog.jb {
     padding: 10px 0 2px;
   }
 }
+.jb-map-frame {
+  height: clamp(310px, calc(100dvh - 425px), 810px);
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.jb-map .jb-row { padding: 6px; }
+.jb-map circle:not([role]) { cursor: default; }
+.jb-map circle:focus-visible { stroke: white; stroke-width: .5; }
