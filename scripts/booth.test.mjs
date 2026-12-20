@@ -66,8 +66,7 @@ test('63 visual designs draw at all three dimensions and a stereo tap leaves out
           }
         }
       if (catalog.length !== 63) errors.push('catalog size');
-      const live = new AudioContext({ sampleRate: 48000 });
-      await live.resume();
+      const live = new OfflineAudioContext(2, 48000, 48000);
       const tone = live.createOscillator(),
         pair = live.createChannelMerger(2),
         left = live.createGain(),
@@ -82,10 +81,16 @@ test('63 visual designs draw at all three dimensions and a stereo tap leaves out
       pair.connect(muted).connect(live.destination);
       const scope = tap(pair);
       tone.start();
+      // Inspect fully rendered windows at exact audio times even on contended CI runners.
+      right.gain.setValueAtTime(0.5, 0.25);
+      tone.stop(0.5);
+      const points = [0.2, 0.45, 0.7].map(at => live.suspend(at));
+      const rendering = live.startRendering();
       const advance = async () => {
-        const end = live.currentTime + 0.17;
-        for (let i = 0; i < 100 && live.currentTime < end; i++) await new Promise((r) => setTimeout(r, 10));
-        return scope.sampleLive(0.03, 0);
+        await points.shift();
+        const value = scope.sampleLive(0.03, 0);
+        await live.resume();
+        return value;
       };
       const inverse = await advance();
       if (
@@ -95,12 +100,10 @@ test('63 visual designs draw at all three dimensions and a stereo tap leaves out
         inverse.peaks[0].noteName !== 'A4'
       )
         errors.push('inverted stereo ' + JSON.stringify(inverse));
-      right.gain.value = 0.5;
       if ((await advance()).stereoCoherence < 0.99) errors.push('in phase');
-      tone.stop();
       if ((await advance()).dbFS !== -96) errors.push('silence');
       scope.close();
-      await live.close();
+      await rendering;
       async function render(tapped) {
         const ctx = new OfflineAudioContext(2, 8192, 48000);
         const src = ctx.createOscillator();

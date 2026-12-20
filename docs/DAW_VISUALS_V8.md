@@ -53,3 +53,7 @@ Connected Studio analysis tools to the Booth with separate capture and design vi
 ## Stack selection
 
 WebKit timed out on a checkbox in run 50638740890. Switched to labelled full width toggle buttons with 44 px hit areas. The adaptive test now checks the pressed state before creating the group. Chromium passed locally. WebKit pending CI.
+
+## Selected audio
+
+Vocal waveform editor now offers a frequency range, band gain, optional zero crossing snap within 5 ms on channel one, preview, cancellation and apply. Uses the shared 1024 point FFT with 256 sample hop and sine windows in a worker. Frequencies refer to source audio. Frozen clips and take folders excluded. Preview uses the existing audition path. Chromium imported a one second WAV, previewed, applied minus 12 dB to the central half, checked outside samples and stored energy, undid and reloaded the original reference. Unit fixtures at 44100 and 48000 Hz isolated 1 kHz from 5 kHz. A slow runner in run 50639046882 sampled an incomplete live buffer. The stereo test now pauses offline rendering at exact audio times with unchanged level, pitch, correlation and silence checks.

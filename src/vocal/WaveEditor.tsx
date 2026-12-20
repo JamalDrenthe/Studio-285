@@ -1,3 +1,4 @@
+import { Band } from '../booth/Band';
 import { useEffect, useRef, useState } from 'react';
 import { AudioWaveform, Play, Square, X, ZoomIn } from 'lucide-react';
 import { VocalAudio, channelData } from './audio';
@@ -62,7 +63,7 @@ export function WaveEditor({
   clip,
   source,
   audio,
-  onClose,onPitch,onSuite,onCycle,
+  onClose,onPitch,onSuite,onCycle,onBand,
   apply,
 }: {
   p: Session;
@@ -74,6 +75,7 @@ export function WaveEditor({
   onCycle:(span:Region)=>void;
   onPitch:(span:Region)=>void;
   onClose: () => void;
+  onBand?:(b:AudioBuffer,label:string,valid:()=>boolean)=>Promise<void>;
   apply: (span: Region, action: RegionAction, db: number) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -130,7 +132,7 @@ export function WaveEditor({
     }, 30);
     return () => clearInterval(frame);
   }, [busy, span]);
-  async function audition(dry: boolean) {
+  async function audition(dry: boolean,edited?:AudioBuffer) {
     stop();
     fail('');
     const player = new VocalAudio();
@@ -140,7 +142,7 @@ export function WaveEditor({
       player.ctx = await audio.init();
       if (preview.current !== player) return;
       player.ready = audio.ready;
-      player.assets = audio.assets;
+      player.assets = edited ? new Map(audio.assets).set(clip.asset,edited) : audio.assets;
       player.progress = (text) => {
         if (preview.current === player) setState(text);
       };
@@ -282,6 +284,9 @@ export function WaveEditor({
         </button>
         <small role="status">{error || state || 'Solo · includes track level and master'}</small>
       </div>
+      {onBand && <Band source={source} span={span} select={select} offset={clip.offset}
+        tempo={clip.vocalFx?.tempo??1} length={clip.length} locked={locked}
+        preview={b=>void audition(false,b)} save={onBand}/>}
       <div className="v-edit-bar v-edit-actions">
         <button disabled={locked} className="v-primary" onClick={() => change('comp')}>
           Use this take

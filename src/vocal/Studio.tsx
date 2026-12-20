@@ -2007,6 +2007,16 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
           track={t}
           audio={audio}
           source={src}
+          onBand={activeFolder || c.frozenFrom || locked || running ? undefined : async (buffer,label,valid)=>{
+            const key=id();
+            await storeAudio(key,buffer);
+            if(!valid())return;
+            if(current.current!==p)throw Error('Session changed. Select the region again.');
+            audio.assets.set(key,buffer);
+            change({...p,clips:p.clips.map(row=>row.id===c.id?{...row,asset:key}:row)},false,label);
+            showEditor(false);
+            message(label+' · Ctrl Z to undo');
+          }}
           onSuite={(id,span)=>{showEditor(false);suite({id,span})}}
           onCycle={span=>{const region={start:c.start+span.start,end:c.start+span.end};setRegion(region);setCycle({...range,...region,enabled:true,musical:false});showEditor(false)}}
           onPitch={span=>{showEditor(false);openPitch({span,tune:false})}}
