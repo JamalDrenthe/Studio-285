@@ -338,7 +338,7 @@ export class Processor {
     this.r = r;
     this.gr = 1;
     if (!d.enabled || d.id === 'jd-key' || seconds < -1e-8) return;
-    const controlTime = d.id === 'jd-multiband' || this.insert instanceof VoiceShift || this.insert instanceof VocalRepair || this.insert instanceof Creative || this.insert instanceof Master || this.insert instanceof LegacyInsert ? seconds - this.wait / rate : seconds;
+    const controlTime = d.id === 'jd-multiband' || this.insert instanceof VoiceShift || this.insert instanceof VocalRepair || this.insert instanceof Creative || this.insert instanceof Master || this.insert instanceof Adaptive || this.insert instanceof LegacyInsert ? seconds - this.wait / rate : seconds;
     const t = this.map.secondsToTicks(Math.max(0, controlTime)) + 1e-8;
     if ((this.inc++ & 31) === 0) this.update(t);
     if (d.id === 'jd-grid' && d.automation?.pattern && !d.automation.pattern.off)
@@ -351,8 +351,8 @@ export class Processor {
       if (this.insert instanceof StereoCompressor && inside) this.gr = this.insert.reduction;
       if (this.vocalEnd && inside) {
         const fade = Math.max(0, Math.min(1, (controlTime - this.vocalStart) * 200, (this.vocalEnd - controlTime) * 200));
-        const dryL = this.insert instanceof VoiceShift || this.insert instanceof VocalRepair || this.insert instanceof Creative || this.insert instanceof Master || this.insert instanceof LegacyInsert ? this.insert.dryL : l;
-        const dryR = this.insert instanceof VoiceShift || this.insert instanceof VocalRepair || this.insert instanceof Creative || this.insert instanceof Master || this.insert instanceof LegacyInsert ? this.insert.dryR : r;
+        const dryL = this.insert instanceof VoiceShift || this.insert instanceof VocalRepair || this.insert instanceof Creative || this.insert instanceof Master || this.insert instanceof Adaptive || this.insert instanceof LegacyInsert ? this.insert.dryL : l;
+        const dryR = this.insert instanceof VoiceShift || this.insert instanceof VocalRepair || this.insert instanceof Creative || this.insert instanceof Master || this.insert instanceof Adaptive || this.insert instanceof LegacyInsert ? this.insert.dryR : r;
         this.l = dryL + fade * (this.insert.l - dryL);
         this.r = dryR + fade * (this.insert.r - dryR);
       } else {

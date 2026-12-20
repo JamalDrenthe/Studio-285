@@ -684,6 +684,7 @@ export function latency(d: Device, rate: number) {
   if (d.id === 'jd-vocal-align') return active(d) ? Math.max(0, Math.round(-d.params.offsetMs * rate / 1000)) : 0;
   if (d.id === 'jd-linear-eq') return active(d) ? 63 : 0;
   if (d.id === 'jd-shift') return active(d) ? 31 : 0;
+  if (d.id === 'jd-declip') return active(d) ? 64 : 0;
   if (d.id === 'jd-declick') return active(d) ? 1 : 0;
   if (d.id === 'jd-formant') return active(d) ? 1024 : 0;
   if (d.id === 'jd-vocal-transformer') return active(d) ? 1024 + Math.round(0.02 * rate) : 0;

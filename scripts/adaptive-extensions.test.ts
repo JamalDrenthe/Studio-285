@@ -32,7 +32,7 @@ test('adaptive rack roundtrip, bypass, finite stereo and signal response', () =>
             ? 0
             : i === 300 || i === 301
               ? 1
-              : i === 299
+              : i === 299 || i === 302
                 ? 0.7
                 : 0.42 * Math.sin(i * 0.015) + 0.1 * Math.sin(i * 1.1);
         for (let i = 0; i < 12000; i++) {

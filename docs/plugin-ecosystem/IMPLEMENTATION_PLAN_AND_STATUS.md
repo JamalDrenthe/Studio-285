@@ -19,7 +19,7 @@ Het register beschrijft alle 62 planregels. Er zijn 51 extra invoegbare effecten
 
 Open in Vocal Studio een JD effect. Kies in Production de mixer, een insert en de Inspector, daarna JD Suite. Kies Insert of Master. Gebruik Analysis voor een bron of mixfragment en Offline repair & stems voor lokale bestanden. De worker schrijft twee WAV bestanden en verandert de oorspronkelijke opname niet.
 
-1. Breid de eerste Whiptails meting in scripts/measure-stems.mjs en src/suite/repairKernels.ts uit met een onafhankelijke evaluatieset van zang, instrumenten en droge en ruimtelijke opnames. Meet lekkage en behoud van zang voordat een instrumentmodel of isolatie als gereed geldt. De huidige scheiding gebruikt mediaanfilters. RNNoise is gericht op spraak.
+1. Breid de eerste Whiptails meting in scripts/measure-stems.mjs en src/suite/repairKernels.ts uit met een onafhankelijke evaluatieset van zang, instrumenten en droge en ruimtelijke opnames. Automatische instrumentscheiding wacht op Suno. De huidige scheiding gebruikt mediaanfilters. RNNoise is gericht op spraak.
 2. Herhaal scripts/legacy-parity.test.ts bij wijzigingen in src/suite/legacyInsert.ts. Controleer echte zang op foutpositieven en artefacten. Leg per effect criteria en luisterresultaten vast in dsp-registry.json.
 3. Herhaal de volledige CI en profielmetingen bij iedere processorwijziging. Test de uitgebreide exportfixture ook op andere browsers. Alleen fysieke metingen staan in JDOT_HANDOVER.md. Geen productiepublicatie of wijziging van Firebase.
 
@@ -46,6 +46,8 @@ Open in Vocal Studio een JD effect. Kies in Production de mixer, een insert en d
 | d59ef54 | Instelbare RNNoise sterkte en synthetische spraakmeting |
 
 ## Work log
+
+Na f6a8537. Automatische instrumentscheiding geparkeerd voor Suno op verzoek van Jamal. Geen API gekoppeld. DeClip herstelt korte vlakke pieken met beide flanken en 64 samples compensatie. Gescheiden galmdetectie voor laag en hoog, adaptieve EQ met twee banden en gekoppeld herstel na masteringpieken. Lokale DSP, geen getrainde modellen. 26 lokale tests geslaagd. Zie AUDIO_ENGINE_AUDIT.md voor zes metingen.
 
 Na 00a70c4. Automatische correctie van een kleine vaste verschuiving in Subtract instrumental. Vijf lokale tests geslaagd, inclusief beide grenzen van 10 ms. Controle op vier mixen met vijf verschuivingen per mix. Zie AUDIO_ENGINE_AUDIT.md.
 

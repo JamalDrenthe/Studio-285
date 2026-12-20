@@ -97,3 +97,18 @@ One recording with controlled remixes. Same source reference is an ideal cancell
 ### Time offset stress test
 
 The final five score columns of measure-stems.mjs use backing delays of 0, 1, 12, 48 and 240 samples at 48 kHz. Before correction a 48 sample offset reduced the four subtraction scores to 0.24, −3.91, 0.29 and −3.82 dB respectively. With compensation they were 51.95, 44.20, 96.04 and 55.92 dB. The worker searches up to 480 samples in either direction, checks the candidate over the entire input and uses zero padding at missing edges. The synthetic regression covers both signs at the search limit. No tempo correction, drift tracking, or guarantee for repeating passages. Keep the two exports aligned and of identical duration.
+
+## Adaptive measurements after f6a8537
+
+Run `node --import tsx scripts/measure-adaptive.mjs /path/to/AlbertKader_Whiptails` on the same six files credited above. Mono at 48 kHz, peak normalized. Apply default settings separately. DeClip threshold 0.8 on artificially hard clipped copies. Positive improvement means lower squared error relative to unclipped input. Master RMS and sample peak in dBFS, last two columns are whole file RMS changes in dB. These level changes do not quantify subjective quality or isolated room suppression.
+
+| Input | DeClip improvement dB | Master RMS | Master peak | EQ | DeReverb |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Kick | 0.52 | −15.40 | −1.07 | −1.77 | −0.57 |
+| Snare | 7.37 | −26.97 | −1.00 | 0.17 | −0.93 |
+| Bass | 4.19 | −18.48 | −1.00 | −2.05 | −1.59 |
+| Synth | 8.43 | −18.38 | −1.43 | 0.19 | −0.75 |
+| Dry vocal | 2.89 | −21.14 | −1.00 | 0.19 | −0.47 |
+| Wet vocal | 3.15 | −20.08 | −1.00 | 0.18 | −0.56 |
+
+The RMS target is bounded by the adjustment range and sample ceiling. PeakGuard remains the true peak path. Tests at 24, 44.1, 48 and 96 kHz cover signed stereo, pure tones, peak recovery, tail attenuation and sustained notes. DeClip skips long or nonflat overloads. Its test fixture now supplies a descending positive flank after the flat top to distinguish clipping from a discontinuity.
