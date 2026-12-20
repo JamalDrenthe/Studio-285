@@ -178,12 +178,12 @@ Independent math in src/suite/masterDSP.ts. No new dependencies, model weights o
 
 ## Local DSP · adaptiveDSP.ts
 
-* Master AI. Rule based RMS gain matching with linked sample ceiling. No trained master model.
+* Master AI. Rule based RMS gain matching with linked sample ceiling and 100 ms gain recovery. No trained master model.
 * Stem Separator. Mid or stereo residual. The two outputs recombine exactly. No instrument recognition.
 * Audio Restore. Remove slow DC drift and attenuate low energy material below a soft floor.
-* DeReverb. Compare short and long peak envelopes to attenuate decays. This can affect sustained music.
-* DeClip. Estimate clipped peaks by bounded slope extrapolation. May exceed unity.
-* AI EQ. Adaptive low band gain using moving spectral energy ratio. No trained model.
+* DeReverb. Compare short and long stereo peak envelopes in two bands to attenuate decays. This can affect sustained music.
+* DeClip. Interpolate flat runs of 2 to 62 samples with both boundary slopes and 64 samples of compensated latency. May exceed unity.
+* AI EQ. Adaptive low and high shelves using stereo energy ratios. No trained model.
 * Voice Isolate. Band limited mid with adjustable side rejection. Centered instruments remain.
 * Smart Dynamics. Short RMS target follower with bounded boost, cut and silence hold.
 

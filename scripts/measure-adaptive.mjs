@@ -70,3 +70,27 @@ for (const name of ['03_Kick', '04_Snare', '07_Bass1', '09_Synth1', '11_Vox_Dry'
     ].map((v) => v.toFixed(2)),
   );
 }
+
+// Synthetic reflections with deterministic signs, equal setup across both sources.
+for (const name of ['11_Vox_Dry', '09_Synth1']) {
+  const clean = read(name);
+  for (const decay of [0.25, 0.6, 1.2]) {
+    const reflected = new Float32Array(clean.length);
+    let seed = 317;
+    for (let tap = 0; tap < 96; tap++) {
+      const time = 0.024 + (tap * decay) / 96;
+      const delay = Math.round(time * rate);
+      const gain = 10 ** ((-3 * time) / decay) * ((seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5);
+      for (let i = delay; i < clean.length; i++) reflected[i] += gain * clean[i - delay];
+    }
+    const scale = 0.5 * Math.sqrt(power(clean) / power(reflected));
+    const wet = clean.map((v, i) => v + reflected[i] * scale);
+    const processed = run('jd-dereverb', wet);
+    console.log(
+      name,
+      decay,
+      's, reference error improvement dB',
+      dB(power(delta(clean, wet)) / power(delta(clean, processed))).toFixed(2),
+    );
+  }
+}

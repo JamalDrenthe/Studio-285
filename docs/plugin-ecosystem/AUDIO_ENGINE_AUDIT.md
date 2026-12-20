@@ -112,3 +112,16 @@ Run `node --import tsx scripts/measure-adaptive.mjs /path/to/AlbertKader_Whiptai
 | Wet vocal | 3.15 | −20.08 | −1.00 | 0.18 | −0.56 |
 
 The RMS target is bounded by the adjustment range and sample ceiling. PeakGuard remains the true peak path. Tests at 24, 44.1, 48 and 96 kHz cover signed stereo, pure tones, peak recovery, tail attenuation and sustained notes. DeClip skips long or nonflat overloads. Its test fixture now supplies a descending positive flank after the flat top to distinguish clipping from a discontinuity.
+
+## Browser and reflection checks
+
+Chromium with a two second stereo probe in OfflineAudioContext, DeClip → DeReverb → Adaptive EQ → Auto Master, compared with successive Float32 buffers through Processor. At 24, 44.1, 48 and 96 kHz the largest observed absolute sample difference was zero. Maximum output was 0.891251 on every run. The regression permits 0.000001 absolute error. This measures rendering, not real device latency.
+
+measure-adaptive.mjs adds 96 reproducible synthetic reflections to the dry vocal and synth, starting at 24 ms with aggregate reflection RMS half the source RMS. Below is the reduction in squared error against the original in dB using default DeReverb.
+
+| Source | 250 ms | 600 ms | 1200 ms |
+| --- | ---: | ---: | ---: |
+| Dry vocal | 1.35 | 1.99 | 1.97 |
+| Synth | 0.72 | 0.84 | 0.68 |
+
+No physical room measurement. The local browser enumerated no media devices, and the host exposed no sound device. A running AudioContext reported 44.1 kHz and 10 ms base latency. That figure is not a loopback measurement.

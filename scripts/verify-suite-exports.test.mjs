@@ -49,6 +49,70 @@ test(
         return url.startsWith(origin + '/') || url.startsWith('blob:') ? route.continue() : route.abort();
       });
       await page.goto(origin + '/fixture');
+      const measured = await page.evaluate(async () => {
+        const { device } = await import('/src/suite/spec.ts');
+        const { Processor } = await import('/src/suite/dsp.ts');
+        const { TempoMap } = await import('/src/tempo/tempoMap.ts');
+        const { default: url } = await import('/src/suite/suite.worklet.ts?worker&url');
+
+        const results = [];
+        for (const sr of [24000, 44100, 48000, 96000]) {
+          const n = sr * 2;
+          const ctx = new OfflineAudioContext(2, n, sr);
+          await ctx.audioWorklet.addModule(url);
+          const src = ctx.createBufferSource(),
+            buf = ctx.createBuffer(2, n, sr);
+          src.buffer = buf;
+          const l = buf.getChannelData(0),
+            r = buf.getChannelData(1);
+          for (let i = 0; i < n; i++) {
+            l[i] =
+              Math.max(-0.95, Math.min(0.95, 1.1 * Math.sin((i * 2 * Math.PI * 997) / sr))) *
+              Math.exp((-2 * i) / sr);
+            r[i] = 0.6 * l[i] + 0.16 * Math.sin((i * 2 * Math.PI * 71) / sr);
+          }
+          const chain = ['jd-declip', 'jd-dereverb', 'jd-balance', 'jd-auto-master'].map((id) => device(id));
+          let last = src;
+          for (const d of chain) {
+            const node = new AudioWorkletNode(ctx, 'jd-suite-v1', {
+              outputChannelCount: [2],
+              processorOptions: { d, bpm: 120, origin: 0 },
+            });
+            last.connect(node);
+            last = node;
+          }
+          last.connect(ctx.destination);
+          const a = l.slice(),
+            b = r.slice();
+          for (const d of chain) {
+            const fx = new Processor(d, sr, new TempoMap(120));
+            for (let i = 0; i < n; i++) {
+              fx.run(a[i], b[i], i / sr);
+              a[i] = fx.l;
+              b[i] = fx.r;
+            }
+          }
+          src.start(0);
+          const rendered = await ctx.startRendering();
+          const left = rendered.getChannelData(0),
+            right = rendered.getChannelData(1);
+          let peak = 0,
+            error = 0;
+          for (let i = 0; i < n; i++) {
+            peak = Math.max(peak, Math.abs(left[i]), Math.abs(right[i]));
+            error = Math.max(error, Math.abs(left[i] - a[i]), Math.abs(right[i] - b[i]));
+          }
+          results.push({ sr, n, peak, error });
+        }
+
+        return results;
+      });
+      assert.equal(measured.length, 4);
+      for (const row of measured) {
+        assert.ok(row.error < 1e-6, JSON.stringify(row));
+        assert.ok(Math.abs(row.peak - 10 ** (-1 / 20)) < 1e-6, JSON.stringify(row));
+      }
+
       page.setDefaultTimeout(10000);
       const output = await page.evaluate(async () => {
         const { VocalAudio } = await import('/src/vocal/audio.ts');
