@@ -1,3 +1,4 @@
+import { startAiMix } from '../components/ai/copilotEvents';
 import { useState } from 'react';
 import { useDawStore } from '../store/useDawStore';
 import { dawAudioEngine } from '../audio/DawAudioEngine';
@@ -45,6 +46,7 @@ export function ProductionRack({ channelId }: { channelId: number }) {
   return (
     <details className="jd-rack">
       <summary>JD Suite · {rack.length}/16</summary>
+      <button type="button" onClick={()=>startAiMix(undefined,true)}>AI Mix · local review</button>
       <Inspector label="Analyze mix" capture={async()=>{
         const s=useDawStore.getState();
         return decodeCapture(await dawAudioEngine.renderMixExcerpt(s,Math.max(1,Math.floor(s.currentBar))));

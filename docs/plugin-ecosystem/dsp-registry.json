@@ -1,5 +1,5 @@
 {
-  "status": "42 insert implementations and 10 local analysis views with varying scope. See work log.",
+  "status": "51 shared insert implementations of varying scope, 10 inspection views and one existing Production mix review entry. These are not 62 accepted products.",
   "count": 62,
   "devices": [
     {
@@ -684,10 +684,14 @@
     {
       "group": "Mastering",
       "name": "Master AI",
-      "algorithm": "model or rules not selected",
+      "algorithm": "Rule based RMS gain matching with linked sample ceiling. No trained master model.",
       "validation": "target; blind comparison",
-      "status": "candidate; source/license unverified",
-      "runtime": "shared suite DSP or existing processor"
+      "status": "Local DSP approximation only. Model parity not established.",
+      "runtime": "jd-suite-v1",
+      "id": "jd-auto-master",
+      "formula": "Rule based RMS gain matching with linked sample ceiling. No trained master model.",
+      "source": "src/suite/adaptiveDSP.ts",
+      "license": "Original project implementation. No external code or model imported."
     },
     {
       "group": "Analysis",
@@ -772,66 +776,96 @@
     {
       "group": "AI",
       "name": "AI Mix",
-      "algorithm": "model not selected",
+      "algorithm": "Existing localMixPlan via startAiMix(undefined,true) from Production",
       "validation": "stems; blind comparison",
-      "status": "candidate; source/license unverified",
-      "runtime": "worker/model evaluation"
+      "status": "local review integration; no external model tested",
+      "runtime": "Production UI",
+      "source": "src/components/ai/MixCopilot.tsx and src/utils/aiMixPlan.ts",
+      "license": "Existing project sources"
     },
     {
       "group": "AI",
       "name": "Stem Separator",
-      "algorithm": "model not selected",
+      "algorithm": "Mid or stereo residual. The two outputs recombine exactly. No instrument recognition.",
       "validation": "stems; leakage",
-      "status": "candidate; source/license unverified",
-      "runtime": "worker/model evaluation"
+      "status": "Local DSP approximation only. Model parity not established.",
+      "runtime": "jd-suite-v1",
+      "id": "jd-center-split",
+      "formula": "Mid or stereo residual. The two outputs recombine exactly. No instrument recognition.",
+      "source": "src/suite/adaptiveDSP.ts",
+      "license": "Original project implementation. No external code or model imported."
     },
     {
       "group": "AI",
       "name": "Audio Restore",
-      "algorithm": "model not selected",
+      "algorithm": "Remove slow DC drift and attenuate low energy material below a soft floor.",
       "validation": "strength; artifacts",
-      "status": "candidate; source/license unverified",
-      "runtime": "worker/model evaluation"
+      "status": "Local DSP approximation only. Model parity not established.",
+      "runtime": "jd-suite-v1",
+      "id": "jd-restore",
+      "formula": "Remove slow DC drift and attenuate low energy material below a soft floor.",
+      "source": "src/suite/adaptiveDSP.ts",
+      "license": "Original project implementation. No external code or model imported."
     },
     {
       "group": "AI",
       "name": "DeReverb",
-      "algorithm": "model not selected",
+      "algorithm": "Compare short and long peak envelopes to attenuate decays. This can affect sustained music.",
       "validation": "strength; speech quality",
-      "status": "candidate; source/license unverified",
-      "runtime": "worker/model evaluation"
+      "status": "Local DSP approximation only. Model parity not established.",
+      "runtime": "jd-suite-v1",
+      "id": "jd-dereverb",
+      "formula": "Compare short and long peak envelopes to attenuate decays. This can affect sustained music.",
+      "source": "src/suite/adaptiveDSP.ts",
+      "license": "Original project implementation. No external code or model imported."
     },
     {
       "group": "AI",
       "name": "DeClip",
-      "algorithm": "model or constrained reconstruction",
+      "algorithm": "Estimate clipped peaks by bounded slope extrapolation. May exceed unity.",
       "validation": "threshold; reconstruction",
-      "status": "candidate; source/license unverified",
-      "runtime": "worker/model evaluation"
+      "status": "Local DSP approximation only. Model parity not established.",
+      "runtime": "jd-suite-v1",
+      "id": "jd-declip",
+      "formula": "Estimate clipped peaks by bounded slope extrapolation. May exceed unity.",
+      "source": "src/suite/adaptiveDSP.ts",
+      "license": "Original project implementation. No external code or model imported."
     },
     {
       "group": "AI",
       "name": "AI EQ",
-      "algorithm": "model or spectral target",
+      "algorithm": "Adaptive low band gain using moving spectral energy ratio. No trained model.",
       "validation": "target; response",
-      "status": "candidate; source/license unverified",
-      "runtime": "worker/model evaluation"
+      "status": "Local DSP approximation only. Model parity not established.",
+      "runtime": "jd-suite-v1",
+      "id": "jd-balance",
+      "formula": "Adaptive low band gain using moving spectral energy ratio. No trained model.",
+      "source": "src/suite/adaptiveDSP.ts",
+      "license": "Original project implementation. No external code or model imported."
     },
     {
       "group": "AI",
       "name": "Voice Isolate",
-      "algorithm": "model not selected",
+      "algorithm": "Band limited mid with adjustable side rejection. Centered instruments remain.",
       "validation": "strength; leakage",
-      "status": "candidate; source/license unverified",
-      "runtime": "worker/model evaluation"
+      "status": "Local DSP approximation only. Model parity not established.",
+      "runtime": "jd-suite-v1",
+      "id": "jd-isolate",
+      "formula": "Band limited mid with adjustable side rejection. Centered instruments remain.",
+      "source": "src/suite/adaptiveDSP.ts",
+      "license": "Original project implementation. No external code or model imported."
     },
     {
       "group": "AI",
       "name": "Smart Dynamics",
-      "algorithm": "adaptive envelope or model",
+      "algorithm": "Short RMS target follower with bounded boost, cut and silence hold.",
       "validation": "target; stability",
-      "status": "candidate; source/license unverified",
-      "runtime": "worker/model evaluation"
+      "status": "Local DSP approximation only. Model parity not established.",
+      "runtime": "jd-suite-v1",
+      "id": "jd-smart",
+      "formula": "Short RMS target follower with bounded boost, cut and silence hold.",
+      "source": "src/suite/adaptiveDSP.ts",
+      "license": "Original project implementation. No external code or model imported."
     },
     {
       "group": "AI",
@@ -856,10 +890,14 @@
     {
       "group": "Legacy",
       "name": "Legacy Vocal Rack",
-      "algorithm": "existing vocal/model.ts stages",
+      "algorithm": "Approximate JD vocal stages using the existing peaking filters, side split and rumble high pass. Does not enable the classic track chain.",
       "validation": "presets; parity; approximation labeling",
-      "status": "candidate; source/license unverified",
-      "runtime": "shared suite DSP or existing processor"
+      "status": "Local DSP approximation only. Model parity not established.",
+      "runtime": "jd-suite-v1",
+      "id": "jd-legacy",
+      "formula": "Approximate JD vocal stages using the existing peaking filters, side split and rumble high pass. Does not enable the classic track chain.",
+      "source": "src/suite/adaptiveDSP.ts",
+      "license": "Original project implementation. No external code or model imported."
     }
   ]
 }

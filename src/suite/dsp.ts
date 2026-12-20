@@ -1,3 +1,4 @@
+import { Adaptive, adaptiveIds } from './adaptiveDSP';
 import { Master, masterIds } from './masterDSP';
 import { Creative, creativeIds, bufferSeconds } from './creativeDSP';
 import { VocalRepair, repairIds } from './vocalRepair';
@@ -113,7 +114,7 @@ export class Processor {
   cleanGateOpen = true;
   private vocalStart = 0;
   private vocalEnd = 0;
-  private insert?: Master | Creative | VocalRepair | BasicEffect | ParametricEQ | StereoCompressor | Saturator | Transient | DynamicEQ | Multiband | ChannelStrip | VocalRider | Doubler | VoiceShift;
+  private insert?: Adaptive | Master | Creative | VocalRepair | BasicEffect | ParametricEQ | StereoCompressor | Saturator | Transient | DynamicEQ | Multiband | ChannelStrip | VocalRider | Doubler | VoiceShift;
   private ring: Ring;
   private left: Peak;
   private right: Peak;
@@ -169,7 +170,8 @@ export class Processor {
     else if (d.id === 'jd-eq' || d.id === 'jd-master-eq') this.insert = new ParametricEQ(rate);
     else if (d.id === 'jd-compressor' || d.id === 'jd-master-comp') this.insert = new StereoCompressor(rate);
     const shifting = d.id === 'jd-formant' || d.id === 'jd-vocal-transformer';
-    if (d.range && (masterIds.has(d.id) || creativeIds.has(d.id) || repairIds.has(d.id) || shifting || d.id === 'jd-vocal-rider' || d.id === 'jd-doubler')) {
+    if (adaptiveIds.has(d.id)) this.insert = new Adaptive(d.id, rate);
+    if (d.range && (adaptiveIds.has(d.id) || masterIds.has(d.id) || creativeIds.has(d.id) || repairIds.has(d.id) || shifting || d.id === 'jd-vocal-rider' || d.id === 'jd-doubler')) {
       this.vocalStart = map.ticksToSeconds(d.range[0]);
       this.vocalEnd = map.ticksToSeconds(d.range[1]);
     }

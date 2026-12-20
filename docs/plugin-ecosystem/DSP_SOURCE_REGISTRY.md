@@ -175,3 +175,24 @@ Independent math in src/suite/masterDSP.ts. No new dependencies, model weights o
 * Spectrogram. 96 time slices by 64 pooled frequency bands.
 * Sample Match. Pairwise cosine similarity of FFT magnitude vectors. No database retrieval.
 * Mix Assistant. Rule based peak, phase and bass checks. No learned model.
+
+## Local DSP · adaptiveDSP.ts
+
+* Master AI. Rule based RMS gain matching with linked sample ceiling. No trained master model.
+* Stem Separator. Mid or stereo residual. The two outputs recombine exactly. No instrument recognition.
+* Audio Restore. Remove slow DC drift and attenuate low energy material below a soft floor.
+* DeReverb. Compare short and long peak envelopes to attenuate decays. This can affect sustained music.
+* DeClip. Estimate clipped peaks by bounded slope extrapolation. May exceed unity.
+* AI EQ. Adaptive low band gain using moving spectral energy ratio. No trained model.
+* Voice Isolate. Band limited mid with adjustable side rejection. Centered instruments remain.
+* Smart Dynamics. Short RMS target follower with bounded boost, cut and silence hold.
+
+Independent math in src/suite/adaptiveDSP.ts. No new dependencies, model weights or third party code. Controls and presets in spec.ts.
+
+## Legacy · adaptiveDSP.ts
+
+* Legacy Vocal Rack. Approximate JD vocal stages using the existing peaking filters, side split and rumble high pass. Does not enable the classic track chain.
+
+Independent math in src/suite/adaptiveDSP.ts. No new dependencies, model weights or third party code. Controls and presets in spec.ts.
+
+AI Mix uses the existing local review path in Production. No cloud requests initiated in verification. The local DSP group does not supply trained source separation, voice identification, or mastering models. Legacy references src/vocal/model.ts controls and reuses PeakBand. Verify against existing offline presets before claiming parity.

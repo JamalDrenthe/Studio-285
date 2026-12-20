@@ -22,6 +22,9 @@ Compare full browser exports from both studios including routing and master. Che
 
 ## Work log
 
+Added nine local signal processors including an approximate legacy selector. Added local AI Mix review entry in Production. Local 20 tests passed, including exact center plus sides reconstruction. Center extraction cannot distinguish a singer from other centered instruments. Learned separation, restoration and master model evaluation remain open.
+
+
 Inspection. Eight analysis views plus pairwise Sample Match and rule based Mix Assistant share a cancellable FFT worker. Vocal reads the source or a mix, Production renders a mix excerpt. Captures limited to eight seconds. Loudness reports RMS only. References are measured overlays. No model or cloud service. Local 18 tests passed. Actions 217 passed typecheck and build.
 
 
