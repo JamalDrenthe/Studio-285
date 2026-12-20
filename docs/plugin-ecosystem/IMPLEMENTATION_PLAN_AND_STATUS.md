@@ -22,6 +22,9 @@ Compare full browser exports from both studios including routing and master. Che
 
 ## Work log
 
+Creative group. Added 13 explicit processors and a separate rack fixture covering two presets per device, compensated dry timing, stereo response and bypass at three sample rates. Local run passed 14 tests and the DSP typecheck. Worklet, performance, musical quality and full export still require validation. Vocal commit a9fbd89 verified on GitHub, Actions 214 started.
+
+
 Local verification with Node 24 and tsx passed 13 tests including the existing vocal suite. Standalone TypeScript check of dsp.ts passed.
 
 

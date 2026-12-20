@@ -27,6 +27,19 @@ export const names = {
   'jd-vocoder': 'JD Vocoder',
   'jd-vocal-align': 'JD Vocal Align',
   'jd-vocal-exciter': 'JD Vocal Exciter',
+  'jd-chorus': 'JD Chorus',
+  'jd-flanger': 'JD Flanger',
+  'jd-phaser': 'JD Phaser',
+  'jd-vibrato': 'JD Vibrato',
+  'jd-distortion': 'JD Distortion',
+  'jd-crusher': 'JD Bitcrusher',
+  'jd-filter': 'JD Filter',
+  'jd-ring': 'JD Ring Mod',
+  'jd-shift': 'JD Frequency Shifter',
+  'jd-granular': 'JD Granular',
+  'jd-shimmer': 'JD Shimmer',
+  'jd-resonator': 'JD Resonator',
+  'jd-lofi': 'JD LoFi',
 } as const;
 export type DeviceId = keyof typeof names;
 export const deviceIds = Object.keys(names) as DeviceId[];
@@ -38,6 +51,19 @@ export const groupById: Record<DeviceId, string> = {
   'jd-vocoder': 'Vocal',
   'jd-vocal-align': 'Vocal',
   'jd-vocal-exciter': 'Vocal',
+  'jd-chorus': 'Creative',
+  'jd-flanger': 'Creative',
+  'jd-phaser': 'Creative',
+  'jd-vibrato': 'Creative',
+  'jd-distortion': 'Creative',
+  'jd-crusher': 'Creative',
+  'jd-filter': 'Creative',
+  'jd-ring': 'Creative',
+  'jd-shift': 'Creative',
+  'jd-granular': 'Creative',
+  'jd-shimmer': 'Creative',
+  'jd-resonator': 'Creative',
+  'jd-lofi': 'Creative',
   'jd-formant': 'Vocal', 'jd-vocal-transformer': 'Vocal',
   'jd-vocal-rider': 'Vocal', 'jd-doubler': 'Vocal',
   'jd-multiband': 'Dynamics', 'jd-channel-strip': 'Mixing',
@@ -126,6 +152,19 @@ export const fields: Record<DeviceId, Record<string, Range>> = {
   'jd-vocoder': { carrierHz:['Carrier Hz',110,50,440], mix: wet },
   'jd-vocal-align': { offsetMs:['Manual delay ms',15,0,150,0.1], mix: wet },
   'jd-vocal-exciter': { cutoff:['Focus Hz',4000,800,12000], drive:['Drive',3,1,12,0.1], amount:['Blend %',20,0,100], mix: wet },
+  'jd-chorus': { rate:['Speed Hz',0.5,0.05,12,0.05], depth:['Depth %',65,0,100], mix: wet },
+  'jd-flanger': { rate:['Speed Hz',0.5,0.05,12,0.05], depth:['Depth %',65,0,100], mix: wet },
+  'jd-phaser': { rate:['Speed Hz',0.5,0.05,12,0.05], depth:['Depth %',65,0,100], mix: wet },
+  'jd-vibrato': { rate:['Speed Hz',5,0.05,12,0.05], depth:['Depth %',65,0,100], mix: wet },
+  'jd-distortion': { drive:['Drive',4,1,25,0.1], bias:['Bias',0,-0.5,0.5,0.01], mix: wet },
+  'jd-crusher': { bits:['Bits',7,2,16], hold:['Hold samples',4,1,64], mix: wet },
+  'jd-filter': { frequency:['Frequency Hz',800,40,12000], highPass:options('Mode',['Low pass','High pass']), mix: wet },
+  'jd-ring': { frequency:['Frequency Hz',800,40,12000], mix: wet },
+  'jd-shift': { shiftHz:['Shift Hz',100,-2000,2000,1], mix: wet },
+  'jd-granular': { grainMs:['Window ms',60,10,160], pitch:['Semitones',7,-12,12,0.1], mix: wet },
+  'jd-shimmer': { decay:['Feedback %',55,0,75], amount:['Shine %',35,0,100], mix: wet },
+  'jd-resonator': { frequency:['Frequency Hz',800,40,12000], decay:['Feedback %',85,0,95], mix: wet },
+  'jd-lofi': { bits:['Bits',8,3,14], hold:['Hold samples',6,1,32], frequency:['Frequency Hz',800,40,12000], mix: wet },
   'jd-formant': { ...voiceFields },
   'jd-vocal-transformer': { transpose: ['Pitch semitones', 0, -12, 12, 0.1], ...voiceFields },
   'jd-vocal-rider': {
@@ -289,6 +328,19 @@ export const presets: Record<DeviceId, Record<string, Record<string, number>>> =
   'jd-vocoder': { Default: {}, Octave:{carrierHz:220} },
   'jd-vocal-align': { Default: {}, Slap:{offsetMs:65} },
   'jd-vocal-exciter': { Default: {}, Air:{amount:35} },
+  'jd-chorus': { Default: {}, Wide:{depth:95,rate:1.2} },
+  'jd-flanger': { Default: {}, Fast:{rate:2} },
+  'jd-phaser': { Default: {}, Deep:{depth:95} },
+  'jd-vibrato': { Default: {}, Gentle:{depth:25} },
+  'jd-distortion': { Default: {}, Crunch:{drive:9,bias:0.1} },
+  'jd-crusher': { Default: {}, Arcade:{bits:4,hold:9} },
+  'jd-filter': { Default: {}, Thin:{highPass:1} },
+  'jd-ring': { Default: {}, Metal:{frequency:273} },
+  'jd-shift': { Default: {}, Down:{shiftHz:-60} },
+  'jd-granular': { Default: {}, Octave:{pitch:-12} },
+  'jd-shimmer': { Default: {}, Long:{decay:72} },
+  'jd-resonator': { Default: {}, Bell:{frequency:440,decay:93} },
+  'jd-lofi': { Default: {}, Tape:{frequency:3400,bits:10,hold:3} },
   'jd-formant': {
     'Warm Resonance': { formant: -2 },
     'Light Resonance': { formant: 2, strength: 75 },
@@ -556,6 +608,7 @@ export const active = (d: Device) => d.enabled && d.id !== 'jd-key';
 // Four cascaded box filters give approximately half amplitude at the split.
 export const splitSize = (rate: number, hz: number) => Math.max(2, Math.round(0.319 * rate / hz));
 export function latency(d: Device, rate: number) {
+  if (d.id === 'jd-shift') return active(d) ? 31 : 0;
   if (d.id === 'jd-declick') return active(d) ? 1 : 0;
   if (d.id === 'jd-formant') return active(d) ? 1024 : 0;
   if (d.id === 'jd-vocal-transformer') return active(d) ? 1024 + Math.round(0.02 * rate) : 0;
@@ -582,6 +635,11 @@ export function tailTime(rack: Device[], bpm: number, rate = 48000) {
       const p = d.params;
       // After trimming group delay, unequal band gains can leave one more half kernel.
       if (d.id === 'jd-multiband') return t + 0.638 / p.splitLow;
+      if (d.id === 'jd-shimmer') return t + 5;
+      if (d.id === 'jd-resonator') return t + 155 / p.frequency;
+      if (d.id === 'jd-granular') return t + p.grainMs / 1000;
+      if (d.id === 'jd-shift') return t + 31 / rate;
+      if (['jd-chorus','jd-flanger','jd-vibrato','jd-phaser','jd-lofi','jd-filter','jd-crusher'].includes(d.id)) return t + 0.1;
       if (d.id === 'jd-vocal-align') return t + (p.offsetMs + 1) / 1000;
       if (d.id === 'jd-formant') return t + 1024 / rate;
       if (d.id === 'jd-vocal-transformer') return t + (1024 + Math.round(0.02 * rate)) / rate;

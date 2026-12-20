@@ -132,3 +132,21 @@ Run bun run lint, bun run build and npm test with the browser dependencies speci
 * Vocal Exciter. Add scaled tanh of the high pass residual.
 
 Independent math in src/suite/vocalRepair.ts. No new dependencies, model weights or third party code. Controls and presets in spec.ts.
+
+## Creative · creativeDSP.ts
+
+* Chorus. Stereo sine modulated fractional taps at 18 ms, mixed with dry.
+* Flanger. Short swept comb with bounded feedback at 3 ms.
+* Phaser. Four cascaded first order allpasses summed with dry.
+* Vibrato. Sinusoidal delay variation around 4 ms.
+* Distortion. Biased arctangent waveshaping with DC offset subtraction.
+* Bitcrusher. Sample hold with signed uniform quantization.
+* Filter. One pole exponential low pass or complementary high pass.
+* Ring Mod. Multiplication by a sinusoidal oscillator.
+* Frequency Shifter. Windowed 63 tap Hilbert transformer with delayed in phase signal and complex rotation.
+* Granular. Two staggered Hann weighted read heads with interval set by pitch ratio.
+* Shimmer. Octave grain pair in a damped delay feedback loop.
+* Resonator. Fractional comb with gain capped at 0.95.
+* LoFi. Low pass after sample hold quantization.
+
+Independent math in src/suite/creativeDSP.ts. No new dependencies, model weights or third party code. Controls and presets in spec.ts.
