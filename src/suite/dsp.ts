@@ -1,3 +1,4 @@
+import { VocalRider, Doubler } from './vocalDSP';
 import { ParametricEQ, StereoCompressor, Saturator, Transient, DynamicEQ, Multiband, ChannelStrip } from './mixingDSP';
 import { BasicEffect } from './basicDSP';
 import { delayMs, valueAt, latency, type Device } from './spec';
@@ -106,7 +107,9 @@ export class Processor {
   gridDelayMs = 0;
   gridVol = 1;
   cleanGateOpen = true;
-  private insert?: BasicEffect | ParametricEQ | StereoCompressor | Saturator | Transient | DynamicEQ | Multiband | ChannelStrip;
+  private vocalStart = 0;
+  private vocalEnd = 0;
+  private insert?: BasicEffect | ParametricEQ | StereoCompressor | Saturator | Transient | DynamicEQ | Multiband | ChannelStrip | VocalRider | Doubler;
   private ring: Ring;
   private left: Peak;
   private right: Peak;
@@ -153,6 +156,7 @@ export class Processor {
     const p = d.params;
     if (d.id === 'jd-clipper' || d.id === 'jd-stereo' || d.id === 'jd-tremolo' || d.id === 'jd-autopan')
       this.insert = new BasicEffect(d.id, rate);
+    else if (d.id === 'jd-vocal-rider') this.insert = new VocalRider(rate);
     else if (d.id === 'jd-multiband') this.insert = new Multiband(rate, p);
     else if (d.id === 'jd-channel-strip') this.insert = new ChannelStrip(rate);
     else if (d.id === 'jd-transient') this.insert = new Transient(rate);
@@ -160,6 +164,10 @@ export class Processor {
     else if (d.id === 'jd-saturator') this.insert = new Saturator();
     else if (d.id === 'jd-eq') this.insert = new ParametricEQ(rate);
     else if (d.id === 'jd-compressor') this.insert = new StereoCompressor(rate);
+    if (d.range && (d.id === 'jd-vocal-rider' || d.id === 'jd-doubler')) {
+      this.vocalStart = map.ticksToSeconds(d.range[0]);
+      this.vocalEnd = map.ticksToSeconds(d.range[1]);
+    }
     this.automation = Object.keys(d.automation ?? {});
     this.wait = p.detector ? 0 : latency(d, rate);
     this.left = new Peak(this.wait);
@@ -172,9 +180,12 @@ export class Processor {
             ? rate * 24
             : d.id === 'jd-echo'
               ? rate * Math.max(4.1, delayMs(p, slow) * 0.001 + 0.05)
-              : this.wait,
+              : d.id === 'jd-doubler'
+                ? rate * (p.delayMs + p.spreadMs + p.driftMs) / 1000
+                : this.wait,
         ),
     );
+    if (d.id === 'jd-doubler') this.insert = new Doubler(rate, this.ring);
     if (d.id === 'jd-clean') {
       if (p.mode !== 2) {
         this.sl = new Spectral(d, rate);
@@ -304,8 +315,14 @@ export class Processor {
     if (this.insert) {
       this.insert.process(l, r, p, inside);
       if (this.insert instanceof StereoCompressor && inside) this.gr = this.insert.reduction;
-      this.l = this.insert.l;
-      this.r = this.insert.r;
+      if (this.vocalEnd && inside) {
+        const fade = Math.max(0, Math.min(1, (seconds - this.vocalStart) * 200, (this.vocalEnd - seconds) * 200));
+        this.l = l + fade * (this.insert.l - l);
+        this.r = r + fade * (this.insert.r - r);
+      } else {
+        this.l = this.insert.l;
+        this.r = this.insert.r;
+      }
       return;
     }
     const mix = p.mix / 100;

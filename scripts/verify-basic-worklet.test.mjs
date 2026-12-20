@@ -8,7 +8,7 @@ import { device } from '../src/suite/spec.ts';
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT_CORE || 'playwright-core');
 
-test('built shared worklet renders twelve stereo inserts in Chromium', { timeout: 45000 }, async () => {
+test('built shared worklet renders fourteen stereo inserts in Chromium', { timeout: 45000 }, async () => {
   const assets = new URL('../dist/assets/', import.meta.url);
   let bundle;
   for (const file of await readdir(assets)) {
@@ -41,7 +41,10 @@ test('built shared worklet renders twelve stereo inserts in Chromium', { timeout
     const multi = device('jd-multiband'), strip = device('jd-channel-strip');
     Object.assign(multi.params, { lowThreshold: -20, lowRatio: 2, attack: 1 });
     Object.assign(strip.params, { ratio: 1, input: -3, out: -3 });
-    devices.push(eq, comp, gate, sat, transient, dynamic, multi, strip);
+    const rider = device('jd-vocal-rider'), doubler = device('jd-doubler');
+    Object.assign(rider.params, { attack: 5, maxCut: 6 });
+    Object.assign(doubler.params, { delayMs: 10, spreadMs: 5, driftMs: 0, mix: 100 });
+    devices.push(eq, comp, gate, sat, transient, dynamic, multi, strip, rider, doubler);
     const samples = await page.evaluate(async ({ bundle, devices }) => {
       const result = [];
       for (const d of devices) {
@@ -55,6 +58,10 @@ test('built shared worklet renders twelve stereo inserts in Chromium', { timeout
         src.buffer = ctx.createBuffer(2, ctx.length, ctx.sampleRate);
         src.buffer.getChannelData(0).fill(1);
         src.buffer.getChannelData(1).fill(-0.5);
+        if (d.id === 'jd-doubler') {
+          src.buffer.getChannelData(0).fill(0)[5520] = 0.75;
+          src.buffer.getChannelData(1).fill(0)[5280] = -0.25;
+        }
         if (d.id === 'jd-gate') {
           src.buffer.getChannelData(0).fill(0.25);
           src.buffer.getChannelData(1).fill(-0.125);
@@ -84,6 +91,7 @@ test('built shared worklet renders twelve stereo inserts in Chromium', { timeout
     expected.push([cut, -0.5 * cut], [0.25 * cut, -0.25 * cut]);
     const bass = 10 ** (-10 / 20);
     expected.push([bass, -0.5 * bass], [cut, -0.5 * cut]);
+    expected.push([cut, -0.5 * cut], [0.75, -0.25]);
     samples.forEach((pair, i) => pair.forEach((v, ch) =>
       assert.ok(Math.abs(v - expected[i][ch]) < 1e-5, devices[i].id + ' channel ' + ch + ': ' + v)));
   } finally {

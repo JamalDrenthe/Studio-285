@@ -1,5 +1,5 @@
 {
-  "status": "Twelve implemented devices with reference notes. Remaining 50 entries are preliminary.",
+  "status": "Fourteen implemented devices with reference notes. Remaining 48 entries are preliminary.",
   "count": 62,
   "devices": [
     {
@@ -245,18 +245,48 @@
     {
       "group": "Vocal",
       "name": "Vocal Rider",
-      "algorithm": "RMS envelope gain",
-      "validation": "target,range; level steps",
-      "status": "candidate; source/license unverified",
-      "runtime": "shared suite DSP or existing processor"
+      "algorithm": "Linked RMS gain riding with floor and asymmetric smoothing",
+      "validation": "three sample rates, silence, level steps, gain limits, stereo linking, RMS target automation and selection fades",
+      "status": "integrated on feature branch; hardware acceptance pending",
+      "runtime": "jd-suite-v1 via Processor and vocalDSP.ts",
+      "license": "Independent implementation with existing suite code. No external code imported or redistribution rights assumed.",
+      "source": "https://csound.com/manual/opcodes/rms/",
+      "author": "Csound manual contributors",
+      "formula": "Smooth each squared channel with coefficient 1-exp(-1/(0.04*Fs)). Divide target amplitude by the larger RMS, clamp the correction to the boost and cut bounds and smooth gain with coefficient 1-exp(-1000/(timeMs*Fs)). Return toward unity below the floor or after 15 ms of quiet.",
+      "parameters": [
+        "targetDb",
+        "maxBoost",
+        "maxCut",
+        "floorDb",
+        "attack",
+        "release",
+        "out",
+        "mix"
+      ],
+      "cost": "Two power followers, shared square root, bounded gain and smoothing per stereo frame.",
+      "limitations": "No voice classification, instrumental reference or peak limiting. Loud background sound can affect the detector. Target, output and mix are automatable."
     },
     {
       "group": "Vocal",
       "name": "Doubler",
-      "algorithm": "modulated delay",
-      "validation": "delay,depth; correlation",
-      "status": "candidate; source/license unverified",
-      "runtime": "shared suite DSP or existing processor"
+      "algorithm": "Two modulated fractional delays with linear interpolation",
+      "validation": "fractional impulses, tail bounds, deterministic stereo decorrelation, dry selection boundaries and storage",
+      "status": "integrated on feature branch; hardware acceptance pending",
+      "runtime": "jd-suite-v1 via Processor and vocalDSP.ts",
+      "license": "Independent implementation with existing suite code. No external code imported or redistribution rights assumed.",
+      "source": "https://www.dsprelated.com/freebooks/pasp/Fractional_Delay_Filters.html",
+      "author": "Julius O. Smith III, Physical Audio Signal Processing",
+      "formula": "Delay times in ms are base+drift*sin(phase) and base+offset-drift*sin(phase). Phase increments by 2*pi*rate/Fs per frame. Read both channels separately from the shared stereo ring. Tail budget is base+offset+drift+1 ms.",
+      "parameters": [
+        "delayMs",
+        "spreadMs",
+        "driftMs",
+        "rate",
+        "out",
+        "mix"
+      ],
+      "cost": "Two interpolated reads and one shared sinusoid per stereo frame. Buffer allocated at construction.",
+      "limitations": "Synthetic double, no independent take. Mono summing can introduce comb filtering. Rate, output and mix are automatable. Selections exclude earlier audio and fade to dry at the end."
     },
     {
       "group": "Vocal",

@@ -5,6 +5,8 @@ export const names = {
   'jd-echo': 'JD Echo',
   'jd-grid': 'JD TimeGrid',
   'jd-guard': 'JD PeakGuard',
+  'jd-vocal-rider': 'JD Vocal Rider',
+  'jd-doubler': 'JD Doubler',
   'jd-multiband': 'JD Multiband',
   'jd-channel-strip': 'JD Channel Strip',
   'jd-transient': 'JD Transient',
@@ -22,6 +24,7 @@ export type DeviceId = keyof typeof names;
 export const deviceIds = Object.keys(names) as DeviceId[];
 export const groupById: Record<DeviceId, string> = {
   'jd-key': 'Analyze', 'jd-clean': 'Repair', 'jd-space': 'Space', 'jd-echo': 'Space',
+  'jd-vocal-rider': 'Vocal', 'jd-doubler': 'Vocal',
   'jd-multiband': 'Dynamics', 'jd-channel-strip': 'Mixing',
   'jd-transient': 'Dynamics', 'jd-dynamic-eq': 'EQ',
   'jd-gate': 'Dynamics', 'jd-saturator': 'Color',
@@ -96,6 +99,22 @@ const modulation = {
 };
 export const fields: Record<DeviceId, Record<string, Range>> = {
   'jd-key': {},
+  'jd-vocal-rider': {
+    targetDb: ['Target RMS dBFS', -18, -36, -6, 0.1],
+    maxBoost: ['Max boost dB', 6, 0, 18, 0.1],
+    maxCut: ['Max cut dB', 9, 0, 24, 0.1],
+    floorDb: ['Noise floor dBFS', -54, -90, -38],
+    attack: ['Gain down ms', 40, 5, 500],
+    release: ['Gain up ms', 300, 20, 2000],
+    out, mix: wet,
+  },
+  'jd-doubler': {
+    delayMs: ['Delay ms', 16, 5, 45, 0.1],
+    spreadMs: ['Stereo offset ms', 9, 0, 25, 0.1],
+    driftMs: ['Drift ms', 1.5, 0, 4, 0.1],
+    rate: ['Rate Hz', 0.35, 0.05, 2, 0.05],
+    out, mix: ['Mix %', 30, 0, 100],
+  },
   'jd-multiband': {
     splitLow: ['Low split Hz', 250, 100, 800],
     splitHigh: ['High split Hz', 3000, 1200, 7500],
@@ -235,6 +254,16 @@ export const fields: Record<DeviceId, Record<string, Range>> = {
 };
 export const presets: Record<DeviceId, Record<string, Record<string, number>>> = {
   'jd-key': { Analyze: {} },
+  'jd-vocal-rider': {
+    'Steady Lead': {},
+    'Rap Control': { targetDb: -16, maxBoost: 4, maxCut: 12, attack: 15, release: 160 },
+    'Soft Backing': { targetDb: -24, maxBoost: 3, maxCut: 6, attack: 80, release: 500 },
+  },
+  'jd-doubler': {
+    'Natural Double': {},
+    'Wide Hook': { delayMs: 21, spreadMs: 16, driftMs: 2.4, rate: 0.25, mix: 42 },
+    'Tight Stack': { delayMs: 9, spreadMs: 5, driftMs: 0.6, rate: 0.55, mix: 24 },
+  },
   'jd-multiband': {
     'Gentle Balance': {},
     'Bass Control': { splitLow: 180, lowThreshold: -24, lowRatio: 4, midRatio: 1, highRatio: 1 },
@@ -410,7 +439,8 @@ export function validDevice(s: Device) {
 }
 export const automatable = (id: DeviceId, k: string) =>
   Object.hasOwn(fields[id], k) &&
-  ((id === 'jd-multiband' && /^(low|mid|high)(Threshold|Ratio|Gain)$/.test(k)) ||
+  ((id === 'jd-vocal-rider' && k === 'targetDb') ||
+   (id === 'jd-multiband' && /^(low|mid|high)(Threshold|Ratio|Gain)$/.test(k)) ||
    (id === 'jd-channel-strip' && ['lowGain', 'midGain', 'highGain', 'ratio'].includes(k)) ||
    (id === 'jd-transient' && (k === 'punch' || k === 'sustain')) ||
    (id === 'jd-dynamic-eq' && (k === 'rangeDb' || k === 'ratio')) ||
@@ -503,6 +533,7 @@ export function tailTime(rack: Device[], bpm: number) {
       const p = d.params;
       // After trimming group delay, unequal band gains can leave one more half kernel.
       if (d.id === 'jd-multiband') return t + 0.638 / p.splitLow;
+      if (d.id === 'jd-doubler') return t + (p.delayMs + p.spreadMs + p.driftMs + 1) / 1000;
       if (d.id === 'jd-space') return t + p.pre / 1000 + (p.mode === 5 ? 12 : p.decay);
       if (d.id === 'jd-echo')
         return (

@@ -1,8 +1,8 @@
 # DSP source registry
 
-Updated 20 December 2026. Twelve of 62 proposed devices have implementation notes. The other 50 entries in dsp-registry.json remain candidates. References document related mathematics. No source code, assets or dependencies were imported from them. The review does not grant permission to redistribute their content or certify commercial rights for the entire project. Check licenses separately before importing any implementation.
+Updated 20 December 2026. Fourteen of 62 proposed devices have implementation notes. The other 48 entries in dsp-registry.json remain candidates. References document related mathematics. No source code, assets or dependencies were imported from them. The review does not grant permission to redistribute their content or certify commercial rights for the entire project. Check licenses separately before importing any implementation.
 
-The local sources are src/suite/basicDSP.ts and src/suite/mixingDSP.ts. Shared processing uses Processor.run in src/suite/dsp.ts. See fields and presets in src/suite/spec.ts for allowed ranges. All twelve use linear wet interpolation y=x+(wet-x)*mix/100. Modulation advances by 2*pi*rate/sampleRate radians per frame, wrapping at 2*pi. The oscillator continues outside a selected range. A disabled device passes the input through. Saturator reports 15 samples of delay. Multiband reports a variable delay and filter tail as described below. Costs below describe operations, not benchmarks.
+The local sources are src/suite/basicDSP.ts, src/suite/mixingDSP.ts and src/suite/vocalDSP.ts. Shared processing uses Processor.run in src/suite/dsp.ts. See fields and presets in src/suite/spec.ts for allowed ranges. All fourteen use linear wet interpolation y=x+(wet-x)*mix/100. Modulation advances by 2*pi*rate/sampleRate radians per frame, wrapping at 2*pi. The oscillator continues outside a selected range. A disabled device passes the input through. Saturator reports 15 samples of delay. Multiband reports a variable delay and filter tail as described below. Costs below describe operations, not benchmarks.
 
 ## JD Clipper
 
@@ -89,6 +89,20 @@ Controls include splitLow, splitHigh, lowThreshold, lowRatio, lowGain, midThresh
 Controls include input, lowGain, midHz, midQ, midGain, highGain, threshold, ratio, knee, attack, release, out, mix. One ParametricEQ and one StereoCompressor per insert, state allocated on construction. Fixed 150 Hz and 8 kHz peaking sections with Q=1. Mid center and Q adjustable. No lookahead or limiting. Existing mixer settings remain independent.
 
 For Multiband see also [spectral inversion](https://dspguide.com/ch14/5.htm). This design supersedes the preliminary Linkwitz Riley candidate to preserve the original waveform at neutral settings after delay compensation. Channel Strip reuses the JD Compressor described above.
+
+## JD Vocal Rider
+
+[Csound manual contributors](https://csound.com/manual/opcodes/rms/) provides DSP background. Smooth each squared channel with coefficient 1-exp(-1/(0.04*Fs)). Divide target amplitude by the larger RMS, clamp the correction to the boost and cut bounds and smooth gain with coefficient 1-exp(-1000/(timeMs*Fs)). Return toward unity below the floor or after 15 ms of quiet.
+
+Controls include targetDb, maxBoost, maxCut, floorDb, attack, release, out, mix. Two power followers, shared square root, bounded gain and smoothing per stereo frame. No voice classification, instrumental reference or peak limiting. Loud background sound can affect the detector. Target, output and mix are automatable.
+
+## JD Doubler
+
+[Julius O. Smith III, Physical Audio Signal Processing](https://www.dsprelated.com/freebooks/pasp/Fractional_Delay_Filters.html) provides DSP background. Delay times in ms are base+drift*sin(phase) and base+offset-drift*sin(phase). Phase increments by 2*pi*rate/Fs per frame. Read both channels separately from the shared stereo ring. Tail budget is base+offset+drift+1 ms.
+
+Controls include delayMs, spreadMs, driftMs, rate, out, mix. Two interpolated reads and one shared sinusoid per stereo frame. Buffer allocated at construction. Synthetic double, no independent take. Mono summing can introduce comb filtering. Rate, output and mix are automatable. Selections exclude earlier audio and fade to dry at the end.
+
+Both vocal effects retain the dry path and use a five millisecond selection fade. See scripts/vocal-dsp.test.ts for signal tests.
 
 ## Reproduction
 
