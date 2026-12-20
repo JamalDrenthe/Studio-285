@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useDawStore } from '../store/useDawStore';
 import { dawAudioEngine } from '../audio/DawAudioEngine';
 import { StudioKnob } from '../components/shared/StudioKnob';
+import { Inspector, decodeCapture } from './Inspector';
 import { ControlLearn } from './ControlLearn';
 import {
   blank,
@@ -44,6 +45,10 @@ export function ProductionRack({ channelId }: { channelId: number }) {
   return (
     <details className="jd-rack">
       <summary>JD Suite · {rack.length}/16</summary>
+      <Inspector label="Analyze mix" capture={async()=>{
+        const s=useDawStore.getState();
+        return decodeCapture(await dawAudioEngine.renderMixExcerpt(s,Math.max(1,Math.floor(s.currentBar))));
+      }}/>
       <label>
         Route
         <select value={master ? 'master' : 'insert'} onChange={(e) => target(e.target.value === 'master')}>

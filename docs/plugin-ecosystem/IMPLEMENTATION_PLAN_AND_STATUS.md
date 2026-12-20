@@ -22,6 +22,9 @@ Compare full browser exports from both studios including routing and master. Che
 
 ## Work log
 
+Inspection. Eight analysis views plus pairwise Sample Match and rule based Mix Assistant share a cancellable FFT worker. Vocal reads the source or a mix, Production renders a mix excerpt. Captures limited to eight seconds. Loudness reports RMS only. References are measured overlays. No model or cloud service. Local 18 tests passed. Actions 217 passed typecheck and build.
+
+
 Production mixer inspector now edits shared inserts and master with the 16 slot guard. Indexed signal taps use linked track IDs and feed compressor input 2. Bounded messages update automatable Production parameters; routing and presets apply at playback restart. MIDI learn lasts while its control is mounted. Local tests passed 17 including keyed compression. Actions 216 passed typecheck and build. Browser and physical controls pending.
 
 

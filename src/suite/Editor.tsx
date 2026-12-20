@@ -21,6 +21,7 @@ import {
   type DeviceId,
 } from './spec';
 import { chains, draft, changes, position, range, type Request, type Draft, type Target } from './edit';
+import { Inspector } from './Inspector';
 import { ControlLearn } from './ControlLearn';
 import { Performance } from './Performance';
 import { Curve, Grid } from './Curves';
@@ -466,6 +467,11 @@ export function Editor(props: Props) {
       </header>
       <Catalog active={id} pick={launch} />
       <main>
+        <Inspector key={c?.id??'mix'} label={b?'Analyze source':'Analyze mix'} capture={async()=>{
+          if(b)return b;
+          await audio.init();
+          return (await mix(p,audio,{start:0,end:8},false,false)).b;
+        }}/>
         <div className="js-row">
           <h2>{names[id]}</h2>
           <span className="js-grow" />

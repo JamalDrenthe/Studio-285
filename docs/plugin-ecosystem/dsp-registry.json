@@ -1,5 +1,5 @@
 {
-  "status": "42 entries with implementation notes. See work log for limitations.",
+  "status": "42 insert implementations and 10 local analysis views with varying scope. See work log.",
   "count": 62,
   "devices": [
     {
@@ -692,66 +692,82 @@
     {
       "group": "Analysis",
       "name": "Spectrum",
-      "algorithm": "FFT",
+      "algorithm": "96 sine window FFT frames with 1024 samples, strongest channel.",
       "validation": "window,size; tone bins",
-      "status": "candidate; source/license unverified",
-      "runtime": "worker or telemetry"
+      "status": "offline analysis implemented; scope and limits in algorithm; UI validation pending",
+      "runtime": "inspect.worker.ts",
+      "source": "src/suite/inspect.ts and Inspector.tsx",
+      "license": "Original implementation with existing suite FFT."
     },
     {
       "group": "Analysis",
       "name": "Loudness",
-      "algorithm": "ITU BS.1770 candidate",
+      "algorithm": "Stereo unweighted RMS in dBFS. No LUFS claim.",
       "validation": "integration; reference vectors",
-      "status": "candidate; source/license unverified",
-      "runtime": "worker or telemetry"
+      "status": "offline analysis implemented; scope and limits in algorithm; UI validation pending",
+      "runtime": "inspect.worker.ts",
+      "source": "src/suite/inspect.ts and Inspector.tsx",
+      "license": "Original implementation with existing suite FFT."
     },
     {
       "group": "Analysis",
       "name": "Oscilloscope",
-      "algorithm": "sample capture",
+      "algorithm": "Up to 512 samples near maximum block energy.",
       "validation": "timebase; trigger",
-      "status": "candidate; source/license unverified",
-      "runtime": "worker or telemetry"
+      "status": "offline analysis implemented; scope and limits in algorithm; UI validation pending",
+      "runtime": "inspect.worker.ts",
+      "source": "src/suite/inspect.ts and Inspector.tsx",
+      "license": "Original implementation with existing suite FFT."
     },
     {
       "group": "Analysis",
       "name": "Vectorscope",
-      "algorithm": "stereo XY",
+      "algorithm": "Side versus mid trajectory near maximum block energy.",
       "validation": "scale; channel mapping",
-      "status": "candidate; source/license unverified",
-      "runtime": "worker or telemetry"
+      "status": "offline analysis implemented; scope and limits in algorithm; UI validation pending",
+      "runtime": "inspect.worker.ts",
+      "source": "src/suite/inspect.ts and Inspector.tsx",
+      "license": "Original implementation with existing suite FFT."
     },
     {
       "group": "Analysis",
       "name": "Phase Meter",
-      "algorithm": "normalized cross correlation",
+      "algorithm": "Normalized cross product over capture.",
       "validation": "window; correlated signals",
-      "status": "candidate; source/license unverified",
-      "runtime": "worker or telemetry"
+      "status": "offline analysis implemented; scope and limits in algorithm; UI validation pending",
+      "runtime": "inspect.worker.ts",
+      "source": "src/suite/inspect.ts and Inspector.tsx",
+      "license": "Original implementation with existing suite FFT."
     },
     {
       "group": "Analysis",
       "name": "Reference",
-      "algorithm": "level matched comparison",
+      "algorithm": "Overlay magnitude spectra with RMS offset. No audio switching.",
       "validation": "gain; alignment",
-      "status": "candidate; source/license unverified",
-      "runtime": "worker or telemetry"
+      "status": "offline analysis implemented; scope and limits in algorithm; UI validation pending",
+      "runtime": "inspect.worker.ts",
+      "source": "src/suite/inspect.ts and Inspector.tsx",
+      "license": "Original implementation with existing suite FFT."
     },
     {
       "group": "Analysis",
       "name": "Tuner",
-      "algorithm": "existing pitch analysis",
+      "algorithm": "Normalized autocorrelation peaks, A4 at 440 Hz.",
       "validation": "reference Hz; cents error",
-      "status": "candidate; source/license unverified",
-      "runtime": "worker or telemetry"
+      "status": "offline analysis implemented; scope and limits in algorithm; UI validation pending",
+      "runtime": "inspect.worker.ts",
+      "source": "src/suite/inspect.ts and Inspector.tsx",
+      "license": "Original implementation with existing suite FFT."
     },
     {
       "group": "Analysis",
       "name": "Spectrogram",
-      "algorithm": "STFT",
+      "algorithm": "96 time slices by 64 pooled frequency bands.",
       "validation": "window,hop; time frequency",
-      "status": "candidate; source/license unverified",
-      "runtime": "worker or telemetry"
+      "status": "offline analysis implemented; scope and limits in algorithm; UI validation pending",
+      "runtime": "inspect.worker.ts",
+      "source": "src/suite/inspect.ts and Inspector.tsx",
+      "license": "Original implementation with existing suite FFT."
     },
     {
       "group": "AI",
@@ -820,18 +836,22 @@
     {
       "group": "AI",
       "name": "Mix Assistant",
-      "algorithm": "rules or model",
+      "algorithm": "Rule based peak, phase and bass checks. No learned model.",
       "validation": "recommendations; reproducibility",
-      "status": "candidate; source/license unverified",
-      "runtime": "worker/model evaluation"
+      "status": "offline analysis implemented; scope and limits in algorithm; UI validation pending",
+      "runtime": "inspect.worker.ts",
+      "source": "src/suite/inspect.ts and Inspector.tsx",
+      "license": "Original implementation with existing suite FFT."
     },
     {
       "group": "AI",
       "name": "Sample Match",
-      "algorithm": "embedding or spectral features",
+      "algorithm": "Pairwise cosine similarity of FFT magnitude vectors. No database retrieval.",
       "validation": "query; retrieval precision",
-      "status": "candidate; source/license unverified",
-      "runtime": "worker/model evaluation"
+      "status": "offline analysis implemented; scope and limits in algorithm; UI validation pending",
+      "runtime": "inspect.worker.ts",
+      "source": "src/suite/inspect.ts and Inspector.tsx",
+      "license": "Original implementation with existing suite FFT."
     },
     {
       "group": "Legacy",

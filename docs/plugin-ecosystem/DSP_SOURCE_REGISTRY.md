@@ -162,3 +162,16 @@ Independent math in src/suite/creativeDSP.ts. No new dependencies, model weights
 * Dither. Seeded triangular dither at one quantization step peak amplitude before rounding. Use as final insert.
 
 Independent math in src/suite/masterDSP.ts. No new dependencies, model weights or third party code. Controls and presets in spec.ts.
+
+## Local inspection
+
+* Spectrum. 96 sine window FFT frames with 1024 samples, strongest channel.
+* Loudness. Stereo unweighted RMS in dBFS. No LUFS claim.
+* Oscilloscope. Up to 512 samples near maximum block energy.
+* Vectorscope. Side versus mid trajectory near maximum block energy.
+* Phase Meter. Normalized cross product over capture.
+* Reference. Overlay magnitude spectra with RMS offset. No audio switching.
+* Tuner. Normalized autocorrelation peaks, A4 at 440 Hz.
+* Spectrogram. 96 time slices by 64 pooled frequency bands.
+* Sample Match. Pairwise cosine similarity of FFT magnitude vectors. No database retrieval.
+* Mix Assistant. Rule based peak, phase and bass checks. No learned model.
