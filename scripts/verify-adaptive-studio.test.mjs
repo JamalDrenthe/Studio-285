@@ -156,6 +156,17 @@ test('Studio layout, controls and state survive viewport changes · ' + engine, 
       assert.equal(await floating.evaluate(e=>getComputedStyle(e).position),'fixed');
       await shell.getByRole('button',{name:'Pin '+pane,exact:true}).click();
       assert.equal(await position.isDisabled(),true);
+      const workspaceButton=shell.getByRole('button',{name:'Workspace',exact:true});
+      const switchPreset=async label=>{
+        await workspaceButton.click();
+        await palette.getByRole('button',{name:new RegExp(label+' workspace')}).click();
+      };
+      await switchPreset('Mix & Master');
+      if(!vocal)await shell.locator('details.jd-rack[open]').first().waitFor({timeout:5000});
+      else assert.equal(await position.inputValue(),'Default');
+      await switchPreset('Production');
+      await floating.waitFor({timeout:5000});
+      assert.equal(await position.isDisabled(),true);
       await page.setViewportSize({width:390,height:844});
       assert.notEqual(await floating.evaluate(e=>getComputedStyle(e).position),'fixed');
       await page.setViewportSize({width:1440,height:900});

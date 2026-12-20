@@ -105,3 +105,9 @@ dialog.jd-stack{margin:auto;position:fixed;inset:0;padding:16px;background:#111d
 .jd-stack :is(button:disabled,fieldset:disabled){opacity:.6}
 .jd-stack button.jd-member{display:block;width:calc(100% - 8px);min-height:44px;text-align:left;overflow-wrap:anywhere}
 .jd-stack button.jd-member[aria-pressed=true]{background:#153f42;border-color:#74efcf;color:#adffed}
+.jd-command.jd-command button.jd-workspace{display:block;max-width:min(28vw,170px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#9cead8;background:#102531}
+.jd-command :is(button,input):focus-visible,.jb :is(button,input,select,canvas):focus-visible,.jd-stack :is(button,input,select):focus-visible{outline:2px solid #78ffe2;outline-offset:-2px}
+@media (max-width:767px){
+ .jd-command.jd-command button.jd-workspace{padding-inline:4px}
+ .jb.jb :is(button,select,input[type="search"]),.jd-stack.jd-stack :is(button,select){min-height:44px}
+}

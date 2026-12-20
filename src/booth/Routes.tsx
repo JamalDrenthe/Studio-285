@@ -116,7 +116,7 @@ export function RoomRoute({ channelId }: { channelId: number }) {
   const level = row.jdAux?.[room.uid] ?? 0,
     pre = !!row.jdPreAux?.includes(room.uid);
   return (
-    <details>
+    <details data-room-route>
       <summary>
         Room · {level}% · {pre ? 'Pre' : 'Post'}
         {room.enabled ? '' : ' · Bypassed'}

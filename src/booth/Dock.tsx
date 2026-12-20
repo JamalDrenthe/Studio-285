@@ -1,3 +1,4 @@
+import {dockKey,useWorkspace} from './workspace';
 import { useEffect, useRef, useState } from 'react';
 import './dock.css';
 const positions = ['Default', 'Left', 'Right', 'Float', 'Rail'] as const;
@@ -19,7 +20,11 @@ function read(key: string): DockState {
   return initial;
 }
 export function Dock({ name }: { name: 'Browser' | 'Inspector' | 'Vocal racks' }) {
-  const key = 'jd.dock.' + name;
+  const preset=useWorkspace(s=>name==='Vocal racks'?s.vocal:s.production);
+  const key=dockKey(name,preset);
+  return <Panel key={key} storageKey={key} name={name}/>;
+}
+function Panel({storageKey:key,name}:{storageKey:string;name:string}){
   const [dock, set] = useState(() => read(key));
   const handle = useRef<HTMLDivElement>(null);
   const drag = useRef<{ x: number; y: number } | null>(null);

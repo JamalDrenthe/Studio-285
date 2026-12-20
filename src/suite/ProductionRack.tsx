@@ -1,3 +1,4 @@
+import {useWorkspace} from '../booth/workspace';
 import {insertKeys,sourceKey} from './detector';
 import { RoomRoute,openLane,useRackLocation } from '../booth/Routes';
 import { ResponsePanel } from './ResponsePanel';
@@ -40,6 +41,14 @@ export function ProductionRack({ channelId }: { channelId: number }) {
   const [master, target] = useState(false);
   const [error, warn] = useState('');
   const root=useRef<HTMLDetailsElement>(null);
+  const workspace=useWorkspace(s=>s.production);
+  useEffect(()=>{
+    if(workspace===3&&root.current){
+      root.current.open=true;
+      const room=root.current.querySelector<HTMLDetailsElement>('[data-room-route]');
+      if(room)room.open=true;
+    }
+  },[workspace,channelId]);
   const location=useRackLocation(s=>s.current);
   const project=useDawStore(s=>s.activeProjectId);
   useEffect(()=>{

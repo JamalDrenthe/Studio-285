@@ -1,3 +1,4 @@
+import {chooseWorkspace,dockKey,useWorkspace} from './workspace';
 import {catalog} from './catalog.js';
 import { useEffect, useRef, useState } from 'react';
 import { menus, workspaces } from '../i18n/en';
@@ -20,12 +21,17 @@ export function Commands({
   actions: Action[];
   name: string;
   layout: (index: number) => void;
-  mode: string;
+  mode: 'production'|'vocal';
 }) {
   const ref = useRef<HTMLDialogElement>(null),
     input = useRef<HTMLInputElement>(null);
   const [group, select] = useState(''),
     [query, search] = useState('');
+  const preset=useWorkspace(s=>s[mode]);
+  function switchLayout(index:number){
+    chooseWorkspace(mode,index);
+    layout(index);
+  }
   const key = 'jd.ui.' + mode;
   const [pro, set] = useState(() => {
     try {
@@ -53,9 +59,9 @@ export function Commands({
       'Window',
       'Reset panel positions',
       () => {
-        for (const panel of ['Browser', 'Inspector', 'Vocal racks']) {
+        for (const panel of mode==='vocal'?['Vocal racks']:['Browser','Inspector']) {
           try {
-            localStorage.removeItem('jd.dock.' + panel);
+            localStorage.removeItem(dockKey(panel,preset));
           } catch {}
         }
         window.dispatchEvent(new Event('jd-reset-docks'));
@@ -65,7 +71,7 @@ export function Commands({
     ['Mix', 'Studio Booth', () => booth(false)],
     ['Mix', 'Node Matrix', () => booth(true)],
     ['View', pro ? 'Switch to Simple' : 'Switch to Pro', toggle],
-    ...workspaces.map((w, i): Action => ['Window', w + ' workspace', () => layout(i)]),
+    ...workspaces.map((w, i): Action => ['Window', w + ' workspace', () => switchLayout(i)]),
     ['Help', 'Keyboard shortcuts', () => open('Shortcuts')],
     ['Help', 'Command palette', () => open(), 'Mod K'],
   ];
@@ -101,7 +107,7 @@ export function Commands({
   const results = entries.filter(([g, n, , ,]) =>
     query
       ? (g + ' ' + n).toLowerCase().includes(query.toLowerCase())
-      : !group || group === g || group === 'Shortcuts',
+      : group==='Workspace'?n.endsWith(' workspace'):!group || group === g || group === 'Shortcuts',
   );
   if(query.trim()){
     const needle=query.trim().toLowerCase();
@@ -129,6 +135,9 @@ export function Commands({
           </button>
         ))}
       <span>{name}</span>
+      <button className="jd-workspace" aria-label="Workspace" title={workspaces[preset]} onClick={()=>open('Workspace')}>
+        {workspaces[preset]} ▾
+      </button>
       <button aria-label="Command palette" onClick={() => open()}>
         ⌘ K
       </button>
