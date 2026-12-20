@@ -123,7 +123,7 @@ export const patterns = [
 ];
 export type Point = [number, number];
 export type Shape = 'linear' | 'smooth' | 'step';
-export type Lane = { block?:true; points: Point[]; shape: Shape; off?: boolean };
+export type Lane = { block?:true; anchor?:{clip:string;offset:number}; points: Point[]; shape: Shape; off?: boolean };
 export type Pattern = { name: string; color: string; time: Lane; volume: Lane };
 export type Noise = { rate: number; source: string; floor: number; power: number[] };
 export type Device = {
@@ -523,6 +523,7 @@ export function isDevice(x: { id: string }): x is Device {
 const between = (n: number, a: number, b: number) => Number.isFinite(n) && n >= a && n <= b;
 const lane = (l: Lane, min: number, max: number, limit: number) =>
   l &&
+  (l.anchor===undefined||(l.block===true&&l.anchor&&typeof l.anchor.clip==='string'&&l.anchor.clip.length>0&&l.anchor.clip.length<=256&&Number.isFinite(l.anchor.offset))) &&
   ['smooth', 'linear', 'step'].includes(l.shape) &&
   Array.isArray(l.points) &&
   l.points.length <= 1024 &&

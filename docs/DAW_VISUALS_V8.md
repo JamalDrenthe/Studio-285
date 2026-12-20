@@ -93,3 +93,7 @@ Added an insert editor for supported Mix parameters in both Booth hosts and the 
 ## Block operations
 
 The Playlist block overview now allows dragging the body or edges with 60 tick snapping. Arrow keys move the block and Alt or Shift adjusts an edge. Open the actions menu by channel name, keyboard or context click. Split inside the plateau, copy or duplicate, reorder the processing chain, remove the insert or return to whole track. The copy operation checks the target rack and detector dependencies. A pointer gesture commits once. Chromium verified dragging, undo, right click copy and undo. Unit tests check clamping and distinct split identities. This overview uses an independent beat ruler. Anchoring an effect to a moving clip remains separate work.
+
+## Clip anchors
+
+Added Follow clip to the Production block menu and Vocal Booth. Stored clip ids and offsets in ticks preserve placement through linked project conversion. A move onto another mixer insert or deletion detaches the block at its last position. Cross insert copies are detached. Tests covered clamping at zero, editing and restoring offsets, independent copies, JSON reload, a Production move to bar 3 and a return move to second 1 in Vocal at 120 BPM. The block is still a track insert affecting all overlapping audio in that interval. Clip source edits remain separate. GitHub run 50671681929 passed 324 executions including Firefox, WebKit and the existing emulator tests.

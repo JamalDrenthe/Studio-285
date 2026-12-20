@@ -69,3 +69,16 @@ test('Block movement preserves lengths, split keeps old uid and gives the second
   assert.equal(readBlock(pair[1].automation?.mix)?.start, 720);
   assert.throws(() => splitBlock(a, 260));
 });
+import { anchorBlock, followClip } from '../src/suite/effectBlock';
+test('Clip anchors preserve offsets across clamping, edits and JSON reload', () => {
+  const d = anchorBlock(placeBlock(device('jd-compressor'), block), 'take', 480);
+  assert.equal(followClip(d, 'other', 4000), d);
+  const clamped = followClip(d, 'take', 0);
+  assert.equal(readBlock(clamped.automation?.mix)?.start, 0);
+  const moved = followClip(JSON.parse(JSON.stringify(clamped)), 'take', 4800);
+  assert.equal(readBlock(moved.automation?.mix)?.start, 4560);
+  assert.ok(validRack([moved]));
+  const resized = placeBlock(moved, { ...block, start: 4700, end: 5800 });
+  assert.equal(readBlock(followClip(resized, 'take', 5000).automation?.mix)?.start, 4900);
+  assert.equal(followClip(d, 'take').automation?.mix?.anchor, undefined);
+});

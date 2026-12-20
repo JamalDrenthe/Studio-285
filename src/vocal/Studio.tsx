@@ -1,3 +1,4 @@
+import {followVocalClips} from './anchors';
 import {Dock} from "../booth/Dock";
 import {useFolded} from '../booth/Stacks';
 import {History as EditHistory} from '../booth/History';
@@ -392,7 +393,7 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
   }
   const error = (e: unknown) => message(e instanceof Error ? e.message : String(e));
   function change(next: Session, group = false, label?:string) {
-    next=syncFolders(next);
+    next=followVocalClips(current.current,syncFolders(next));
     if(label)editLabels.current.set(next,label);
     if(next.takeFolders?.some(f=>f.end>1200.0001)){
       message('Keep the full take folder within the 20 minute timeline.');return;

@@ -2,13 +2,17 @@ import { useRef, useState } from 'react';
 import { barTick } from '../tempo/projectTempo';
 import { useDawStore as store } from '../store/useDawStore';
 import { type Device, validRack, names } from '../suite/spec';
-import { type Block, moveBlock, placeBlock, splitBlock } from '../suite/effectBlock';
+import { type Block, anchorBlock, moveBlock, placeBlock, splitBlock } from '../suite/effectBlock';
 import { type MixerChannel } from '../types/daw';
 import { insertKeys } from '../suite/detector';
 import { openLane, openInsert } from './Routes';
 
 export function BlockRow({ ch, d, b, end }: { ch: MixerChannel; d: Device; b: Block; end: number }) {
   const channels = store((s) => s.mixerChannels);
+  const tracks = store((s) => s.playlistTracks);
+  const clips = store((s) => s.playlistClips).filter((c) =>
+    tracks.some((t) => t.id === c.trackId && t.mixerInsert === ch.id),
+  );
   const locked = store((s) => s.isPlaying || s.isRecording);
   const [preview, set] = useState<Block>();
   const [error, warn] = useState('');
@@ -18,7 +22,11 @@ export function BlockRow({ ch, d, b, end }: { ch: MixerChannel; d: Device; b: Bl
   );
   const dialog = useRef<HTMLDialogElement>(null);
   const row = preview ?? b;
-  function commit(action: 'move' | 'copy' | 'split' | 'remove' | 'whole' | 'up' | 'down', block?: Block) {
+  function commit(
+    action: 'anchor' | 'move' | 'copy' | 'split' | 'remove' | 'whole' | 'up' | 'down',
+    block?: Block,
+    clipId?: string,
+  ) {
     const s = store.getState(),
       list = ch.jdRack ?? [],
       index = list.indexOf(d);
@@ -27,10 +35,13 @@ export function BlockRow({ ch, d, b, end }: { ch: MixerChannel; d: Device; b: Bl
       const dest = action === 'copy' ? channels.find((c) => c.id === target) : ch;
       if (!dest) throw Error('Choose a destination.');
       const next = [...(dest.jdRack ?? [])];
-      if (action === 'copy') {
+      if (action === 'anchor') {
+        const clip = clips.find((c) => c.id === clipId);
+        next[index] = anchorBlock(d, clip?.id, clip ? barTick(clip.startBar) : 0);
+      } else if (action === 'copy') {
         if (d.sidechain && !insertKeys(channels, dest).has(d.sidechain))
           throw Error('This copy would create a detector loop.');
-        next.push({ ...d, uid: crypto.randomUUID() });
+        next.push({ ...anchorBlock(d), uid: crypto.randomUUID() });
       } else if (action === 'split')
         next.splice(index, 1, ...splitBlock(d, Math.round(barTick(s.currentBar))));
       else if (action === 'remove') next.splice(index, 1);
@@ -146,6 +157,24 @@ export function BlockRow({ ch, d, b, end }: { ch: MixerChannel; d: Device; b: Bl
           Edit Mix automation
         </button>
         <fieldset disabled={locked}>
+          <label>
+            Follow clip
+            <select
+              value={d.automation?.mix?.anchor?.clip ?? ''}
+              onChange={(e) => commit('anchor', undefined, e.target.value)}
+            >
+              <option value="">Fixed on timeline</option>
+              {clips.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name} · bar {c.startBar}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p>
+            Follows moves on the same mixer insert. Moving to a different insert or deleting the clip leaves
+            the block at its last position.
+          </p>
           <button onClick={() => commit('split')}>Split at playhead</button>
           <button onClick={() => commit('whole')}>Whole track</button>
           <button onClick={() => commit('up')}>Process later</button>

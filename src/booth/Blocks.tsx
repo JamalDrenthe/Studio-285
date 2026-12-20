@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { type Device, automatable } from '../suite/spec';
-import { type Block, defaultBlock, fits, placeBlock, readBlock } from '../suite/effectBlock';
+import { type Block, anchorBlock, defaultBlock, fits, placeBlock, readBlock } from '../suite/effectBlock';
 import { PPQN } from '../tempo/tempoMap';
 import { useDawStore } from '../store/useDawStore';
 import { BlockRow } from './BlockRow';
@@ -11,7 +11,9 @@ export function BlockEditor({
   apply,
   locked,
   duplicate,
+  clips,
 }: {
+  clips?: { id: string; name: string; tick: number }[];
   device: Device;
   apply: (d: Device) => void;
   locked: boolean;
@@ -28,6 +30,26 @@ export function BlockEditor({
   return (
     <details className="jd-block">
       <summary>{existing ? '◷ Effect block' : 'Effect block'}</summary>
+      {existing && clips && (
+        <label>
+          Follow clip
+          <select
+            disabled={locked}
+            value={device.automation?.mix?.anchor?.clip ?? ''}
+            onChange={(e) => {
+              const clip = clips.find((c) => c.id === e.target.value);
+              apply(anchorBlock(device, clip?.id, clip?.tick));
+            }}
+          >
+            <option value="">Fixed on timeline</option>
+            {clips.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name} · {(c.tick / PPQN).toFixed(2)} beats
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       <BlockForm
         key={device.uid + JSON.stringify(existing)}
         {...{ device, apply, existing, locked, duplicate }}

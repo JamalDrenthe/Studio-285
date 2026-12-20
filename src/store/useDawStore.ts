@@ -1,3 +1,4 @@
+import {followClip} from '../suite/effectBlock';
 import { clampBpm, DEFAULT_TIME_SIGNATURE, validateTempoAutomation, validateTimeSignature, type TempoAutomation, type TempoSegment, type TimeSignature } from '../tempo/tempoMap';
 import { barTick, fitAudio, getTempoMap, initClipTempo, normalizeProjectTempo, resetAudioStretch, sourceSeconds, stretchAudio, type StretchMode } from '../tempo/projectTempo';
 import { create } from 'zustand';
@@ -488,11 +489,17 @@ export const useDawStore = create<DawState>((set, get) => ({
     })),
   addPlaylistClip: (clip) => set((s) => ({ playlistClips: [...s.playlistClips, initClipTempo(clip,s.bpm)] })),
   movePlaylistClip: (clipId, trackId, startBar) =>
-    set((s) => ({
-      playlistClips: s.playlistClips.map((c) =>
-        c.id === clipId ? { ...c, trackId, startBar: Math.max(1, Math.round(startBar)) } : c
-      ),
-    })),
+    set(s=>{
+      const clip=s.playlistClips.find(c=>c.id===clipId),bar=Math.max(1,Math.round(startBar));
+      if(!clip||clip.trackId===trackId&&clip.startBar===bar)return {};
+      const source=s.playlistTracks.find(t=>t.id===clip.trackId)?.mixerInsert;
+      const dest=s.playlistTracks.find(t=>t.id===trackId)?.mixerInsert;
+      return {
+        playlistClips:s.playlistClips.map(c=>c===clip?{...c,trackId,startBar:bar}:c),
+        mixerChannels:s.mixerChannels.map(ch=>ch.id===source&&ch.jdRack?.some(d=>d.automation?.mix?.anchor?.clip===clipId)?
+          {...ch,jdRack:ch.jdRack.map(d=>followClip(d,clipId,source===dest?barTick(bar):undefined))}:ch)
+      };
+    }),
   resizePlaylistClip: (clipId, lengthBars) =>
     set((s) => ({
       playlistClips: s.playlistClips.map((c) =>
@@ -506,7 +513,9 @@ export const useDawStore = create<DawState>((set, get) => ({
       playlistClips: s.playlistClips.map((c) => (c.id === clipId ? { ...c, muted: !c.muted } : c)),
     })),
   deletePlaylistClip: (clipId) =>
-    set((s) => ({ playlistClips: s.playlistClips.filter((c) => c.id !== clipId) })),
+    set(s=>({playlistClips:s.playlistClips.filter(c=>c.id!==clipId),
+      mixerChannels:s.mixerChannels.map(ch=>ch.jdRack?.some(d=>d.automation?.mix?.anchor?.clip===clipId)?
+        {...ch,jdRack:ch.jdRack.map(d=>followClip(d,clipId))}:ch)})),
   updateAutomationPoint: (trackId, pointIndex, point) =>
     set((s) => ({
       playlistTracks: s.playlistTracks.map((t) => {

@@ -39,8 +39,12 @@ export function placeBlock(d: Device, block?: Block): Device {
   if (d.range || (d.automation?.mix && !readBlock(d.automation.mix)))
     throw Error('Existing range or Mix automation');
   const automation = { ...d.automation };
-  if (block) automation.mix = blockLane(block);
-  else delete automation.mix;
+  if (block) {
+    const old = readBlock(automation.mix),
+      anchor = automation.mix?.anchor;
+    automation.mix = blockLane(block);
+    if (anchor && old) automation.mix.anchor = { ...anchor, offset: anchor.offset + block.start - old.start };
+  } else delete automation.mix;
   return { ...d, automation: Object.keys(automation).length ? automation : undefined };
 }
 export function defaultBlock(d: Device, start = 0): Block {
@@ -63,4 +67,23 @@ export function splitBlock(d: Device, tick: number): Device[] {
     placeBlock(d, { ...b, end: tick, fall: fade }),
     { ...placeBlock(d, { ...b, start: tick, rise: fade }), uid: crypto.randomUUID() },
   ];
+}
+
+export function anchorBlock(d: Device, clip?: string, start = 0): Device {
+  const b = readBlock(d.automation?.mix);
+  if (!b) return d;
+  const mix = { ...d.automation!.mix };
+  if (clip) mix.anchor = { clip, offset: b.start - start };
+  else delete mix.anchor;
+  return { ...d, automation: { ...d.automation, mix } };
+}
+export function followClip(d: Device, clip: string, start?: number): Device {
+  const lane = d.automation?.mix;
+  if (lane?.anchor?.clip !== clip) return d;
+  const b = readBlock(lane);
+  if (!b) return d;
+  if (start === undefined) return anchorBlock(d);
+  const shifted = moveBlock(b, 'move', start + lane.anchor.offset - b.start);
+  // Preserve the original offset after clamping so the block returns when the clip moves back.
+  return { ...d, automation: { ...d.automation, mix: { ...blockLane(shifted), anchor: lane.anchor } } };
 }

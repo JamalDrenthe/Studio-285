@@ -1,3 +1,4 @@
+import {cycleGrid} from '../vocal/cycle';
 import {BlockEditor} from './Blocks';
 import {Transfer} from './Transfer';
 import {Program} from "./Program";
@@ -117,6 +118,7 @@ export default function Booth({
       draft && request.device?.id === id
         ? request.device
         : (rack.find((d) => d.id === id && d.uid === uid) ?? rack.find((d) => d.id === id));
+  const grid=p?cycleGrid(p):undefined;
   const [scope,measureOutput]=useState(false);
   const [comparison, storeA] = useState<Device>();
   const connected = new Set<string | null>(all.flat().map((d) => d.id));
@@ -502,6 +504,7 @@ export default function Booth({
                     </>
                   )}
                   {!master&&!draft&&<BlockEditor key={fx.uid} device={fx} locked={locked} apply={update}
+                    clips={p?.clips.filter(c=>c.track===p.tracks[slot]?.id).map(c=>({id:c.id,name:c.name,tick:Math.round(grid!.ticks(c.start))}))}
                     duplicate={next=>save([...rack,next],'Duplicate · '+names[next.id])}/>}
                   <button
                     disabled={locked}

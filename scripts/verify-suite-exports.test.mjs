@@ -253,6 +253,27 @@ test(
       for(const [a,b,t,u,x,y] of decoded){
         assert.ok(a===2&&b===2&&Math.abs(t-u)<.1&&x>0&&y>0&&Math.abs(20*Math.log10(x/y))<3,JSON.stringify(decoded))
       }
+      await page.evaluate(async()=>{
+        const {p,useDawStore}=window.fixture;
+        const {device}=await import('/src/suite/spec.ts');
+        const {vocalToProduction,productionToVocal}=await import('/src/vocal/sharedArrangement.ts');
+        const {anchorBlock,placeBlock,readBlock}=await import('/src/suite/effectBlock.ts');
+        const {followVocalClips}=await import('/src/vocal/anchors.ts');
+        const slot=anchorBlock(placeBlock(device('jd-compressor'),{start:120,end:640,rise:36,fall:36,mix:80}),p.clips[0].id);
+        const saved=useDawStore.getState();
+        const session={...p,tracks:[{...p.tracks[0],plugins:[slot]}]};
+        try{
+          const snapshot=vocalToProduction(session);
+          const clip=snapshot.playlistClips.find(c=>c.id===p.clips[0].id);
+          useDawStore.setState(snapshot);
+          useDawStore.getState().movePlaylistClip(clip.id,clip.trackId,3);
+          const returned=productionToVocal(JSON.parse(JSON.stringify(useDawStore.getState())),session);
+          const start=s=>readBlock(s.tracks[0].plugins[0].automation.mix).start;
+          if(start(returned)!==7800)throw Error('Playlist anchor did not follow clip');
+          const moved=followVocalClips(returned,{...returned,clips:returned.clips.map(c=>({...c,start:1}))});
+          if(start(moved)!==2040||start(returned)!==7800)throw Error('Vocal clip offset lost');
+        }finally{useDawStore.setState(saved,true)}
+      });
       const blockLevels=await page.evaluate(async()=>{
         const {audio,p,useDawStore}=window.fixture;
         const {device}=await import('/src/suite/spec.ts');
