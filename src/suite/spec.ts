@@ -21,11 +21,23 @@ export const names = {
   'jd-stereo': 'JD Stereo',
   'jd-tremolo': 'JD Tremolo',
   'jd-autopan': 'JD AutoPan',
+  'jd-breath': 'JD Breath Control',
+  'jd-declick': 'JD DeClick',
+  'jd-deplosive': 'JD DePlosive',
+  'jd-vocoder': 'JD Vocoder',
+  'jd-vocal-align': 'JD Vocal Align',
+  'jd-vocal-exciter': 'JD Vocal Exciter',
 } as const;
 export type DeviceId = keyof typeof names;
 export const deviceIds = Object.keys(names) as DeviceId[];
 export const groupById: Record<DeviceId, string> = {
   'jd-key': 'Analyze', 'jd-clean': 'Repair', 'jd-space': 'Space', 'jd-echo': 'Space',
+  'jd-breath': 'Vocal',
+  'jd-declick': 'Vocal',
+  'jd-deplosive': 'Vocal',
+  'jd-vocoder': 'Vocal',
+  'jd-vocal-align': 'Vocal',
+  'jd-vocal-exciter': 'Vocal',
   'jd-formant': 'Vocal', 'jd-vocal-transformer': 'Vocal',
   'jd-vocal-rider': 'Vocal', 'jd-doubler': 'Vocal',
   'jd-multiband': 'Dynamics', 'jd-channel-strip': 'Mixing',
@@ -108,6 +120,12 @@ const modulation = {
 };
 export const fields: Record<DeviceId, Record<string, Range>> = {
   'jd-key': {},
+  'jd-breath': { threshold: ['Quiet below dB',-24,-65,0], reduction: ['Reduction dB',12,0,36], brightness:['HF share %',50,10,95], mix: wet },
+  'jd-declick': { jump:['Spike level',0.25,0.01,1,0.01], mix: wet },
+  'jd-deplosive': { cutoff:['Low band Hz',140,60,300], threshold:['Trigger dB',-18,-60,0], reduction:['Reduction dB',14,0,36], mix: wet },
+  'jd-vocoder': { carrierHz:['Carrier Hz',110,50,440], mix: wet },
+  'jd-vocal-align': { offsetMs:['Manual delay ms',15,0,150,0.1], mix: wet },
+  'jd-vocal-exciter': { cutoff:['Focus Hz',4000,800,12000], drive:['Drive',3,1,12,0.1], amount:['Blend %',20,0,100], mix: wet },
   'jd-formant': { ...voiceFields },
   'jd-vocal-transformer': { transpose: ['Pitch semitones', 0, -12, 12, 0.1], ...voiceFields },
   'jd-vocal-rider': {
@@ -265,6 +283,12 @@ export const fields: Record<DeviceId, Record<string, Range>> = {
 };
 export const presets: Record<DeviceId, Record<string, Record<string, number>>> = {
   'jd-key': { Analyze: {} },
+  'jd-breath': { Default: {}, Gentle:{reduction:6} },
+  'jd-declick': { Default: {}, Sensitive:{jump:0.08} },
+  'jd-deplosive': { Default: {}, Soft:{reduction:7} },
+  'jd-vocoder': { Default: {}, Octave:{carrierHz:220} },
+  'jd-vocal-align': { Default: {}, Slap:{offsetMs:65} },
+  'jd-vocal-exciter': { Default: {}, Air:{amount:35} },
   'jd-formant': {
     'Warm Resonance': { formant: -2 },
     'Light Resonance': { formant: 2, strength: 75 },
@@ -532,6 +556,7 @@ export const active = (d: Device) => d.enabled && d.id !== 'jd-key';
 // Four cascaded box filters give approximately half amplitude at the split.
 export const splitSize = (rate: number, hz: number) => Math.max(2, Math.round(0.319 * rate / hz));
 export function latency(d: Device, rate: number) {
+  if (d.id === 'jd-declick') return active(d) ? 1 : 0;
   if (d.id === 'jd-formant') return active(d) ? 1024 : 0;
   if (d.id === 'jd-vocal-transformer') return active(d) ? 1024 + Math.round(0.02 * rate) : 0;
   if (d.id === 'jd-multiband') return active(d) ? 2 * (splitSize(rate, d.params.splitLow) - 1) : 0;
@@ -557,6 +582,7 @@ export function tailTime(rack: Device[], bpm: number, rate = 48000) {
       const p = d.params;
       // After trimming group delay, unequal band gains can leave one more half kernel.
       if (d.id === 'jd-multiband') return t + 0.638 / p.splitLow;
+      if (d.id === 'jd-vocal-align') return t + (p.offsetMs + 1) / 1000;
       if (d.id === 'jd-formant') return t + 1024 / rate;
       if (d.id === 'jd-vocal-transformer') return t + (1024 + Math.round(0.02 * rate)) / rate;
       if (d.id === 'jd-doubler') return t + (p.delayMs + p.spreadMs + p.driftMs + 1) / 1000;

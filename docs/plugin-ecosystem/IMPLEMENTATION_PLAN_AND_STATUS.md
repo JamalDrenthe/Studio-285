@@ -4,7 +4,7 @@ Updated 20 December 2026 on feature/jd-plugin-ecosystem. ChatGPT owns implementa
 
 ## Current state
 
-Sixteen of 62 additions are integrated on the development branch. Formant, Vocal Transformer, Vocal Rider, Doubler, Multiband, Channel Strip, Transient, Dynamic EQ, Gate, Saturator, Parametric EQ, Compressor, Clipper, Stereo, Tremolo and AutoPan use the existing suiteGraph, jd-suite-v1 AudioWorklet and Processor.run. The initial count of 13 existing tools still needs a deduplication audit before claiming 75 distinct tools. Preserve IDs, routing, serialization and the existing Firebase project. No paid infrastructure, merge or release authorized.
+Six new vocal processors follow the first sixteen. The baseline below records the original sixteen. Formant, Vocal Transformer, Vocal Rider, Doubler, Multiband, Channel Strip, Transient, Dynamic EQ, Gate, Saturator, Parametric EQ, Compressor, Clipper, Stereo, Tremolo and AutoPan use the existing suiteGraph, jd-suite-v1 AudioWorklet and Processor.run. The initial count of 13 existing tools still needs a deduplication audit before claiming 75 distinct tools. Preserve IDs, routing, serialization and the existing Firebase project. No paid infrastructure, merge or release authorized.
 
 ## Plan and remaining work for ChatGPT
 
@@ -21,6 +21,12 @@ Sixteen of 62 additions are integrated on the development branch. Formant, Vocal
 Compare full browser exports from both studios including routing and master. Check live playback against offline output, selection boundaries, persisted presets and direct Production controls. The new WAV test covers the shared processors and encoder in isolation from the browser mixers. Physical listening acceptance remains open.
 
 ## Work log
+
+Local verification with Node 24 and tsx passed 13 tests including the existing vocal suite. Standalone TypeScript check of dsp.ts passed.
+
+
+Vocal repair fixture. Breath Control, DeClick, DePlosive, Vocoder, manual Vocal Align and Vocal Exciter now use the shared Processor. Added isolated spike, step, preset, bypass, compensated dry and stereo response tests. Automatic alignment and real voice acceptance remain open.
+
 
 * 20 December 2026. Added JD Formant and JD Vocal Transformer with six presets and sample rate aware delay and tail compensation. Local Node 24 passed 44 of 44 tests in scripts/basic-dsp.test.ts, scripts/mixing-dsp.test.ts, scripts/vocal-dsp.test.ts and src/utils/sharedArrangement.test.ts with explicit local import extensions. Includes synthetic vowels, octave shifts, neutral reconstruction, tail bounds and sixteen insert linked WAV comparison. The rack test reaches the existing 16 slot cap. Split future test chains across tracks or fixtures. Chromium worklet test now covers sixteen devices. [Branch runs](https://github.com/JamalDrenthe/Studio-285/actions/workflows/studio.yml?query=branch%3Afeature%2Fjd-plugin-ecosystem) track this change. Direct Production editing, browser mixer export parity, real vocal evaluation and hardware listening remain open.
 * a7dce87. [Previous run](https://github.com/JamalDrenthe/Studio-285/actions/runs/50564887076) passed 262 tests. Added JD Vocal Rider and JD Doubler, six presets, five millisecond selection fades, automation and tail accounting. Local Node 24 passed 39 of 39 tests in scripts/basic-dsp.test.ts, scripts/mixing-dsp.test.ts, scripts/vocal-dsp.test.ts and src/utils/sharedArrangement.test.ts with explicit local import extensions. Includes stereo level steps, delay impulses, decorrelation and fourteen insert linked WAV comparison. Chromium worklet test now covers fourteen devices. [Branch runs](https://github.com/JamalDrenthe/Studio-285/actions/workflows/studio.yml?query=branch%3Afeature%2Fjd-plugin-ecosystem) track this change. Direct Production editing, browser mixer export parity and listening on physical equipment remain open.

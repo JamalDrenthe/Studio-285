@@ -1,3 +1,4 @@
+import { VocalRepair, repairIds } from './vocalRepair';
 import { VoiceShift } from './voiceShift';
 import { VocalRider, Doubler } from './vocalDSP';
 import { ParametricEQ, StereoCompressor, Saturator, Transient, DynamicEQ, Multiband, ChannelStrip } from './mixingDSP';
@@ -110,7 +111,7 @@ export class Processor {
   cleanGateOpen = true;
   private vocalStart = 0;
   private vocalEnd = 0;
-  private insert?: BasicEffect | ParametricEQ | StereoCompressor | Saturator | Transient | DynamicEQ | Multiband | ChannelStrip | VocalRider | Doubler | VoiceShift;
+  private insert?: VocalRepair | BasicEffect | ParametricEQ | StereoCompressor | Saturator | Transient | DynamicEQ | Multiband | ChannelStrip | VocalRider | Doubler | VoiceShift;
   private ring: Ring;
   private left: Peak;
   private right: Peak;
@@ -166,7 +167,7 @@ export class Processor {
     else if (d.id === 'jd-eq') this.insert = new ParametricEQ(rate);
     else if (d.id === 'jd-compressor') this.insert = new StereoCompressor(rate);
     const shifting = d.id === 'jd-formant' || d.id === 'jd-vocal-transformer';
-    if (d.range && (shifting || d.id === 'jd-vocal-rider' || d.id === 'jd-doubler')) {
+    if (d.range && (repairIds.has(d.id) || shifting || d.id === 'jd-vocal-rider' || d.id === 'jd-doubler')) {
       this.vocalStart = map.ticksToSeconds(d.range[0]);
       this.vocalEnd = map.ticksToSeconds(d.range[1]);
     }
@@ -182,11 +183,13 @@ export class Processor {
             ? rate * 24
             : d.id === 'jd-echo'
               ? rate * Math.max(4.1, delayMs(p, slow) * 0.001 + 0.05)
+              : d.id === 'jd-vocal-align' ? rate * 0.151
               : d.id === 'jd-doubler'
                 ? rate * (p.delayMs + p.spreadMs + p.driftMs) / 1000
                 : shifting ? Math.max(this.wait, 2 * Math.round(0.02 * rate)) : this.wait,
         ),
     );
+    if (repairIds.has(d.id)) this.insert = new VocalRepair(d.id, rate, this.ring);
     if (shifting && d.enabled) this.insert = new VoiceShift(rate, this.wait, this.ring);
     if (d.id === 'jd-doubler') this.insert = new Doubler(rate, this.ring);
     if (d.id === 'jd-clean') {
@@ -309,7 +312,7 @@ export class Processor {
     this.r = r;
     this.gr = 1;
     if (!d.enabled || d.id === 'jd-key' || seconds < -1e-8) return;
-    const controlTime = d.id === 'jd-multiband' || this.insert instanceof VoiceShift ? seconds - this.wait / rate : seconds;
+    const controlTime = d.id === 'jd-multiband' || this.insert instanceof VoiceShift || this.insert instanceof VocalRepair ? seconds - this.wait / rate : seconds;
     const t = this.map.secondsToTicks(Math.max(0, controlTime)) + 1e-8;
     if ((this.inc++ & 31) === 0) this.update(t);
     if (d.id === 'jd-grid' && d.automation?.pattern && !d.automation.pattern.off)
@@ -320,8 +323,8 @@ export class Processor {
       if (this.insert instanceof StereoCompressor && inside) this.gr = this.insert.reduction;
       if (this.vocalEnd && inside) {
         const fade = Math.max(0, Math.min(1, (controlTime - this.vocalStart) * 200, (this.vocalEnd - controlTime) * 200));
-        const dryL = this.insert instanceof VoiceShift ? this.insert.dryL : l;
-        const dryR = this.insert instanceof VoiceShift ? this.insert.dryR : r;
+        const dryL = this.insert instanceof VoiceShift || this.insert instanceof VocalRepair ? this.insert.dryL : l;
+        const dryR = this.insert instanceof VoiceShift || this.insert instanceof VocalRepair ? this.insert.dryR : r;
         this.l = dryL + fade * (this.insert.l - dryL);
         this.r = dryR + fade * (this.insert.r - dryR);
       } else {

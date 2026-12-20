@@ -121,3 +121,14 @@ Both effects use the existing sine window, FFT and 256 sample hop. The suite com
 ## Reproduction
 
 Run bun run lint, bun run build and npm test with the browser dependencies specified in .github/workflows/studio.yml. The numerical tests are in scripts/basic-dsp.test.ts and scripts/mixing-dsp.test.ts. The Chromium render checks both channels with scripts/verify-basic-worklet.test.mjs. The linked session test is in src/utils/sharedArrangement.test.ts. Check real hardware, export parity and audible discontinuities separately.
+
+## Vocal · vocalRepair.ts
+
+* Breath Control. Linked 10 ms power and 2.5 kHz high pass power ratio qualify quiet bright passages. Smooth attenuation over 5 and 60 ms. Heuristic, may affect fricatives.
+* DeClick. One sample lookahead. Replace isolated extrema with the mean of similar neighbors.
+* DePlosive. Linked low band peak triggers smooth subtraction of a one pole low pass.
+* Vocoder. Eight logarithmically spaced resonant bands modulate matching saw carrier bands with rectified envelopes.
+* Vocal Align. Manual positive time offset using fractional delay. No automatic reference alignment.
+* Vocal Exciter. Add scaled tanh of the high pass residual.
+
+Independent math in src/suite/vocalRepair.ts. No new dependencies, model weights or third party code. Controls and presets in spec.ts.
