@@ -22,6 +22,9 @@ Compare full browser exports from both studios including routing and master. Che
 
 ## Work log
 
+Chromium verification on 367d970. All 35 additional inserts in four fixtures retained their rack data and produced identical 48 kHz WAV bytes across routing adapters. Separate application tests rendered the same half second synthetic clip through VocalAudio.renderMix and DawAudioEngine.exportArrangementWav. Both 48 kHz Vocal and 44.1 kHz Production stereo files showed the expected power reduction with Filter and Linear Phase EQ enabled. Verified adding and bypassing Chorus in Production, switching to DeClick via keyboard in Vocal and running the analysis worker. Dialog width checked at 320, 768 and 1440. This does not establish parity of the two full mixers. Actions 214 and 216 passed.
+
+
 Added nine local signal processors including an approximate legacy selector. Added local AI Mix review entry in Production. Local 20 tests passed, including exact center plus sides reconstruction. Center extraction cannot distinguish a singer from other centered instruments. Learned separation, restoration and master model evaluation remain open.
 
 

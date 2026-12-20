@@ -1,0 +1,165 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { createServer } from 'vite';
+const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_CORE || 'playwright-core');
+
+test(
+  'Vocal and Production export a synthetic linked session with a compensated insert and master',
+  { timeout: 90000 },
+  async () => {
+    const server = await createServer({
+      configFile: false,
+      plugins: [
+        {
+          name: 'fixture-ui',
+          resolveId(id) {
+            if (id === '/fixture-ui.js') return id;
+          },
+          load(id) {
+            if (id === '/fixture-ui.js')
+              return "export {createElement} from 'react';export {createRoot} from 'react-dom/client'";
+          },
+        },
+      ],
+      server: { host: '127.0.0.1', port: 0, hmr: false },
+      optimizeDeps: {
+        include: ['react', 'react-dom/client', 'react/jsx-runtime', '@audio/dynamics-limiter'],
+        entries: [
+          'src/suite/Editor.tsx',
+          'src/vocal/audio.ts',
+          'src/audio/DawAudioEngine.ts',
+          'src/suite/ProductionRack.tsx',
+        ],
+      },
+    });
+    let browser;
+    try {
+      await server.listen();
+      const origin = 'http://127.0.0.1:' + server.httpServer.address().port;
+      browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ['--mute-audio'] });
+      const page = await browser.newPage();
+      await page.route('**/*', (route) => {
+        const url = route.request().url();
+        if (url === origin + '/fixture')
+          return route.fulfill({ contentType: 'text/html', body: '<main></main>' });
+        return url.startsWith(origin + '/') || url.startsWith('blob:') ? route.continue() : route.abort();
+      });
+      await page.goto(origin + '/fixture');
+      page.setDefaultTimeout(10000);
+      const output = await page.evaluate(async () => {
+        const { VocalAudio } = await import('/src/vocal/audio.ts');
+        const { session, track } = await import('/src/vocal/model.ts');
+        const { vocalToProduction } = await import('/src/vocal/sharedArrangement.ts');
+        const { device } = await import('/src/suite/spec.ts');
+        const { useDawStore } = await import('/src/store/useDawStore.ts');
+        const { dawAudioEngine } = await import('/src/audio/DawAudioEngine.ts');
+        const { encodeStereoWav } = await import('/src/audio/wavExport.ts');
+        const audio = new VocalAudio(),
+          p = session();
+        const t = track('Synthetic', 0, 'Flat');
+        p.tracks = [t];
+        p.bpm = 120;
+        p.clips = [
+          {
+            id: 'sample1',
+            asset: 'fixture',
+            track: t.id,
+            name: 'Fixture',
+            start: 0,
+            offset: 0,
+            length: 0.5,
+            fadeIn: 0,
+            fadeOut: 0,
+            trim: 0,
+            muted: false,
+          },
+        ];
+        const buffer = new AudioBuffer({ numberOfChannels: 2, length: 24000, sampleRate: 48000 });
+        for (let i = 0; i < 24000; i++) {
+          buffer.getChannelData(0)[i] = 0.22 * Math.sin((2 * Math.PI * 880 * i) / 48000);
+          buffer.getChannelData(1)[i] = 0.14 * Math.sin((2 * Math.PI * 660 * i) / 48000);
+        }
+        audio.assets.set('fixture', buffer);
+        const result = [];
+        for (const enabled of [false, true]) {
+          const filter = device('jd-filter');
+          filter.params.frequency = 125;
+          filter.enabled = enabled;
+          const eq = device('jd-linear-eq');
+          eq.enabled = enabled;
+          t.plugins = [filter];
+          p.suite = { v: 1, master: [eq], returns: [] };
+          const snapshot = vocalToProduction(p);
+          useDawStore.setState(snapshot);
+          dawAudioEngine.decodedAssets.set(snapshot.playlistClips[0].audioAssetId, buffer);
+          const vocal = encodeStereoWav(await audio.renderMix(p, 0));
+          const production = await dawAudioEngine.exportArrangementWav();
+          for (const blob of [vocal, production]) {
+            const v = new DataView(await blob.arrayBuffer());
+            let power = 0;
+            for (let i = 44; i < v.byteLength; i += 2) power += v.getInt16(i, true) ** 2;
+            result.push({ rate: v.getUint32(24, true), channels: v.getUint16(22, true), power });
+          }
+        }
+        window.fixture = { p, audio, useDawStore };
+        return result;
+      });
+      assert.deepEqual(
+        output.map((x) => x.rate),
+        [48000, 44100, 48000, 44100],
+      );
+      assert.ok(output.every((x) => x.channels === 2 && x.power > 0));
+      for (const i of [0, 1]) assert.ok(output[i + 2].power < output[i].power * 0.5, JSON.stringify(output));
+      await page.evaluate(async () => {
+        const { ProductionRack } = await import('/src/suite/ProductionRack.tsx');
+        const { Editor } = await import('/src/suite/Editor.tsx');
+        const { createElement, createRoot } = await import('/fixture-ui.js');
+        const { p, audio, useDawStore } = window.fixture;
+        const root = createRoot(document.querySelector('main'));
+        const channelId = useDawStore.getState().playlistTracks[0].mixerInsert;
+        root.render(createElement(ProductionRack, { channelId }));
+        window.showVocal = () =>
+          root.render(
+            createElement(Editor, {
+              p,
+              t: p.tracks[0],
+              audio,
+              c: p.clips[0],
+              request: { id: 'jd-breath' },
+              close: () => root.unmount(),
+              apply: () => {},
+              seek: () => {},
+            }),
+          );
+      });
+      await page.setViewportSize({ width: 320, height: 560 });
+      await page.locator('.jd-rack > summary').press('Enter');
+      await page.getByLabel('Add JD effect').selectOption('jd-chorus');
+      await page.locator('.jd-rack summary').filter({ hasText: 'JD Chorus' }).click();
+      await page.getByRole('button', { name: 'Bypass', exact: true }).last().click();
+      assert.match(
+        await page.locator('.jd-rack summary').filter({ hasText: 'JD Chorus' }).innerText(),
+        /Off/,
+      );
+      await page.evaluate(() => window.showVocal());
+      const dialog = page.getByRole('dialog', { name: 'JD Suite' });
+      await dialog.waitFor();
+      await dialog.locator('.jd-device-choice').filter({ hasText: 'JD DeClick' }).press('Enter');
+      await dialog.getByRole('heading', { name: 'JD DeClick' }).waitFor();
+      await dialog.locator('.jd-analysis summary').click();
+      await dialog.getByRole('button', { name: /Analyze source/ }).click();
+      await dialog.locator('.jd-analysis figcaption').waitFor();
+      for (const width of [320, 768, 1440]) {
+        await page.setViewportSize({ width, height: 700 });
+        assert.ok(
+          await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+          'dialog overflow ' + width,
+        );
+      }
+    } finally {
+      await browser?.close();
+      await server.close();
+    }
+  },
+);
