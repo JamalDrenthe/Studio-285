@@ -2,70 +2,80 @@
 
 Updated 20 December 2026 on feature/jd-plugin-ecosystem. ChatGPT owns implementation, verification, Git updates and follow up on failed checks. See [JDot scope](JDOT_HANDOVER.md) for conditional physical device checks only.
 
-## Current state
+## Actuele stand
 
-Six new vocal processors follow the first sixteen. The baseline below records the original sixteen. Formant, Vocal Transformer, Vocal Rider, Doubler, Multiband, Channel Strip, Transient, Dynamic EQ, Gate, Saturator, Parametric EQ, Compressor, Clipper, Stereo, Tremolo and AutoPan use the existing suiteGraph, jd-suite-v1 AudioWorklet and Processor.run. The initial count of 13 existing tools still needs a deduplication audit before claiming 75 distinct tools. Preserve IDs, routing, serialization and the existing Firebase project. No paid infrastructure, merge or release authorized.
+Het register beschrijft alle 62 planregels. Er zijn 51 extra invoegbare effecten, tien analysefuncties en één bestaande lokale mixfunctie met bediening in beide studios. Deze aantallen beschrijven bereik. Er zijn geen 62 onafhankelijk gevalideerde producten. De 35 nieuwe effecten na ef997c8 gebruiken dezelfde jd-suite-v1 processor. De zes oorspronkelijke apparaten blijven beschikbaar. De racklimiet blijft 16 inclusief klassieke zangslots. Er zijn maximaal twee gedeelde returns.
 
-## Plan and remaining work for ChatGPT
+| Onderdeel | Aangetoond | Nog te toetsen of ontwikkelen |
+| --- | --- | --- |
+| Mixing, zang en creatief | Presets, twee kanalen, automatisering en gecompenseerde droge paden in gescheiden testgroepen. Vocal Align meet één verschuiving. | Luisterkwaliteit op echte zang, foutdetectie bij adem en plofklanken, uitlijning bij tempoverschil. |
+| Mastering | Zeven bewerkingen en een lokale RMS regelaar. Symmetrische FIR impuls en sampleplafond getest. | Master AI is een lokale regelaar. Geen getraind masteringmodel. Gebruik PeakGuard voor de bestaande true peak route. |
+| Analyse | Tien weergaven inclusief Sample Match en Mix Assistant. LUFS meet maximaal acht seconden. | Geen volledige programmameting of gecertificeerde meter. Reference vergelijkt spectra. |
+| AI en herstel | Lokale faderreview, RNNoise voor spraak, harmonische en percussieve bestanden, lokale regelaars en benaderingen. | Geen bewezen afzonderlijke zang, bas en drums uit muziek. Geen gevalideerd model voor DeReverb, DeClip of AI EQ. |
+| Legacy | Vier expliciet benaderde instellingen in één slot. | Vergelijk met de oorspronkelijke offline verwerking en echte opnames. |
+| Integratie | Toetsenbord, gesimuleerde MIDI CC, een actieve AudioContext, sidechain, opslag en WAV uitvoer getest. | MIDI koppelingen gelden tijdens de geopende bediening. Wijzigingen in routing en vertraging vereisen herstart van het afspelen. |
 
-1. Complete [the audit](AUDIO_ENGINE_AUDIT.md). Trace the Production picker and inspect existing breath and click processing before adding controls.
-2. Maintain [the source notes](DSP_SOURCE_REGISTRY.md) and [machine readable registry](dsp-registry.json). Sixteen entries have formulas and reference notes. Research the remaining 46, including license and commercial reuse checks before importing code.
-3. Extend the [shared framework](PLUGIN_ARCHITECTURE.md). Direct Production editing, live parameter updates, MIDI learn and sidechain support remain open. Reuse existing validation, presets, automation, telemetry and latency handling.
-4. Reuse StudioKnob and existing visualizers. Implement responsive controls and test keyboard, touch emulation, zoom, focus and narrow layouts. Verify current design guidance before UI changes.
-5. Continue the vocal package with Breath Control and DeClick after checking reuse and sources. Track each device separately through implementation, integration, testing and listening acceptance.
-6. Run locked installation, lint, build, numerical and browser tests through available environments and GitHub Actions. Check preview, offline and realtime routing, actual browser exports, storage, transitions, latency, tails and performance. Own WASM builds and model validation where applicable. A missing local dependency alone does not transfer a task.
-7. Push each coherent change to the feature branch. Record changed scope, evidence, limitations and next work here. Verify the remote SHA and inspect the matching Actions run. Fix failures and rerun. Keep [the handover](JDOT_HANDOVER.md) limited to demonstrated access gaps. Jamal decides sound acceptance and release.
+## Gebruik en hervatplek
 
-## Next verification
+Open in Vocal Studio een JD effect. Kies in Production de mixer, een insert en de Inspector, daarna JD Suite. Kies Insert of Master. Gebruik Analysis voor een bron of mixfragment en Offline repair & stems voor lokale bestanden. De worker schrijft twee WAV bestanden en verandert de oorspronkelijke opname niet.
 
-Compare full browser exports from both studios including routing and master. Check live playback against offline output, selection boundaries, persisted presets and direct Production controls. The new WAV test covers the shared processors and encoder in isolation from the browser mixers. Physical listening acceptance remains open.
+1. Begin in src/suite/repairKernels.ts en scripts/repair-worker.test.ts met een gelicentieerde evaluatieset van zang, instrumenten en droge en ruimtelijke opnames. Meet lekkage en behoud van zang voordat een instrumentmodel of isolatie als gereed geldt. De huidige scheiding gebruikt mediaanfilters. RNNoise is gericht op spraak.
+2. Vergelijk de vier benaderingen in src/suite/adaptiveDSP.ts met src/audio/presets/legacyVocal.ts. Controleer echte zang op foutpositieven en artefacten. Leg per effect criteria en luisterresultaten vast in dsp-registry.json.
+3. Herhaal de volledige CI en profielmetingen bij iedere processorwijziging. Test de uitgebreide exportfixture ook op andere browsers. Alleen fysieke metingen staan in JDOT_HANDOVER.md. Geen productiepublicatie of wijziging van Firebase.
+
+## Commitoverzicht vanaf ef997c8
+
+| Commit | Wijziging |
+| --- | --- |
+| a9fbd89 | Zangherstel en vocoder |
+| ca24de7 | Dertien creatieve effecten |
+| 6a138b4 | Mastering en oplossing voor de typefout in run 215 |
+| 3cf5455 | Production rack, MIDI en sidechain |
+| 24378ff | Analyseworker en visuele weergaven |
+| 367d970 | Lokale herstelprocessors en Legacy |
+| 38d828b | Browserexport en vergelijking van beide routes |
+| ad1c7e3 | LUFS met dubbele drempel |
+| 626d961 | Referentiegestuurde uitlijning |
+| 6d453c8 | Klassieke slots en vloeiende parameterwijzigingen |
+| f02153c | Herstel van run 223 en live synchronisatie |
+| 1fa10f9 | RNNoise en harmonische scheiding |
+| 4f49941 | Lokale mixreview en rangschikking van samples |
+| f5478bc | Automatisering, realtimecontrole en MIDI test |
 
 ## Work log
 
-Production now reuses the automation curve editor. Added keyboard point creation and value changes for both editors. Chromium confirmed MIDI CC mapping with synthetic events, ignored a different CC, edited a lane by keyboard, and measured the output of a running AudioContext before and after a wet control update. Local 60 tests passed. No physical MIDI device involved.
+QA op f5478bc. Alle 61 lokale tests geslaagd met Node 24, waaronder beide Chromium tests. Controle op parametergrenzen bij 24, 44,1, 48 en 96 kHz toegevoegd. De vier groepen bleven binnen de limiet. De profielmetingen en het ontdubbelde register staan in AUDIO_ENGINE_AUDIT.md. Run 224 is geslaagd na herstel van 223. Laatste CI resultaten zijn zichtbaar bij de branch op GitHub.
 
+
+Production now reuses the automation curve editor. Added keyboard point creation and value changes for both editors. Chromium confirmed MIDI CC mapping with synthetic events, ignored a different CC, edited a lane by keyboard, and measured the output of a running AudioContext before and after a wet control update. Local 60 tests passed. No physical MIDI device involved.
 
 Both studios now offer the local mix planner. Vocal fader review does not modify the project until applied. Sample Match supports ranked multi-file retrieval. Chromium checked a known sample against itself and displayed the Vocal mix proposal. Local 60 tests passed. Actions 221 and 222 succeeded.
 
-
 Offline repair and stems. Added cancellable local RNNoise file processing and harmonic versus percussive separation in both studios. Model binary matched upstream package and includes the binary notice. Browser test verified speech WAV length and harmonic export availability. Node tests checked reset, length, noise reduction and sinusoid versus impulse separation. Local 60 tests passed, including Chromium. Actions 220 passed.
-
 
 Fixed Actions 223 diagnostics for the control parameter binding and optional linked track. The Vocal graph now synchronizes changed eligible parameters when updating an existing session. Added processed mix capture in Vocal and a Chromium test feeding the compressor key from a different track and changing the wet level during suspended rendering. Local 58 tests passed. Focused TypeScript checks with strict null checks passed after the corrections.
 
-
 Linked rack safety. Classic vocal processors retain their original positions and reserve slots within the Production cap. Saved projects validate the reservation. Additional automatable controls receive smoothed updates. Added browser route switching and regression coverage for mixed classic and suite slots. Local 58 tests passed. Actions 219 passed.
-
 
 Vocal Align. Added a cancellable reference comparison in both studios with explicit application of the suggested offset. Negative shifts use delayed dry compensation. Test includes offsets in both directions, silence rejection and advance impulse placement. Local 57 checks passed including both Chromium export fixtures. Actions 217 and 218 succeeded.
 
-
 Loudness follow up. Added gated stereo LUFS for the captured interval and calibration checks at 44.1, 48 and 96 kHz. Both analysis tests passed locally. Reviewed ITU, EBU, RBJ and DSP reference material and recorded links. Eight second capture is not full programme measurement.
-
 
 Chromium verification on 367d970. All 35 additional inserts in four fixtures retained their rack data and produced identical 48 kHz WAV bytes across routing adapters. Separate application tests rendered the same half second synthetic clip through VocalAudio.renderMix and DawAudioEngine.exportArrangementWav. Both 48 kHz Vocal and 44.1 kHz Production stereo files showed the expected power reduction with Filter and Linear Phase EQ enabled. Verified adding and bypassing Chorus in Production, switching to DeClick via keyboard in Vocal and running the analysis worker. Dialog width checked at 320, 768 and 1440. This does not establish parity of the two full mixers. Actions 214 and 216 passed.
 
-
 Added nine local signal processors including an approximate legacy selector. Added local AI Mix review entry in Production. Local 20 tests passed, including exact center plus sides reconstruction. Center extraction cannot distinguish a singer from other centered instruments. Learned separation, restoration and master model evaluation remain open.
-
 
 Inspection. Eight analysis views plus pairwise Sample Match and rule based Mix Assistant share a cancellable FFT worker. Vocal reads the source or a mix, Production renders a mix excerpt. Captures limited to eight seconds. Loudness reports RMS only. References are measured overlays. No model or cloud service. Local 18 tests passed. Actions 217 passed typecheck and build.
 
-
 Production mixer inspector now edits shared inserts and master with the 16 slot guard. Indexed signal taps use linked track IDs and feed compressor input 2. Bounded messages update automatable Production parameters; routing and presets apply at playback restart. MIDI learn lasts while its control is mounted. Local tests passed 17 including keyed compression. Actions 216 passed typecheck and build. Browser and physical controls pending.
-
 
 Actions 215 reported TS2367 in the creative fixture. Removed the unreachable breath stimulus from nonvocal fixtures. Added seven mastering processors including reuse of mixingDSP for EQ and compression. Local 16 tests passed including linear phase symmetry, ceiling and dither checks. Master AI requires separate evaluation.
 
-
 Creative group. Added 13 explicit processors and a separate rack fixture covering two presets per device, compensated dry timing, stereo response and bypass at three sample rates. Local run passed 14 tests and the DSP typecheck. Worklet, performance, musical quality and full export still require validation. Vocal commit a9fbd89 verified on GitHub, Actions 214 started.
-
 
 Local verification with Node 24 and tsx passed 13 tests including the existing vocal suite. Standalone TypeScript check of dsp.ts passed.
 
-
 Vocal repair fixture. Breath Control, DeClick, DePlosive, Vocoder, manual Vocal Align and Vocal Exciter now use the shared Processor. Added isolated spike, step, preset, bypass, compensated dry and stereo response tests. Automatic alignment and real voice acceptance remain open.
-
 
 * 20 December 2026. Added JD Formant and JD Vocal Transformer with six presets and sample rate aware delay and tail compensation. Local Node 24 passed 44 of 44 tests in scripts/basic-dsp.test.ts, scripts/mixing-dsp.test.ts, scripts/vocal-dsp.test.ts and src/utils/sharedArrangement.test.ts with explicit local import extensions. Includes synthetic vowels, octave shifts, neutral reconstruction, tail bounds and sixteen insert linked WAV comparison. The rack test reaches the existing 16 slot cap. Split future test chains across tracks or fixtures. Chromium worklet test now covers sixteen devices. [Branch runs](https://github.com/JamalDrenthe/Studio-285/actions/workflows/studio.yml?query=branch%3Afeature%2Fjd-plugin-ecosystem) track this change. Direct Production editing, browser mixer export parity, real vocal evaluation and hardware listening remain open.
 * a7dce87. [Previous run](https://github.com/JamalDrenthe/Studio-285/actions/runs/50564887076) passed 262 tests. Added JD Vocal Rider and JD Doubler, six presets, five millisecond selection fades, automation and tail accounting. Local Node 24 passed 39 of 39 tests in scripts/basic-dsp.test.ts, scripts/mixing-dsp.test.ts, scripts/vocal-dsp.test.ts and src/utils/sharedArrangement.test.ts with explicit local import extensions. Includes stereo level steps, delay impulses, decorrelation and fourteen insert linked WAV comparison. Chromium worklet test now covers fourteen devices. [Branch runs](https://github.com/JamalDrenthe/Studio-285/actions/workflows/studio.yml?query=branch%3Afeature%2Fjd-plugin-ecosystem) track this change. Direct Production editing, browser mixer export parity and listening on physical equipment remain open.

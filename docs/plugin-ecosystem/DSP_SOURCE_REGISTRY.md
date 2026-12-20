@@ -1,6 +1,6 @@
 # DSP source registry
 
-Updated 20 December 2026. Sixteen of 62 proposed devices have implementation notes. The other 46 entries in dsp-registry.json remain candidates. References document related mathematics. No source code, assets or dependencies were imported from them. The review does not grant permission to redistribute their content or certify commercial rights for the entire project. Check licenses separately before importing any implementation.
+Updated 20 December 2026. All 62 planned entries have scope notes in dsp-registry.json. The first section describes the initial sixteen. Later sections document the additional processors, workers and limitations. References document related mathematics. The new file repair worker uses an existing WASM package with its redistribution notice. No model downloads are performed at runtime beyond loading the packaged asset. The review does not grant permission to redistribute their content or certify commercial rights for the entire project. Check licenses separately before importing any implementation.
 
 The local sources are src/suite/basicDSP.ts, src/suite/mixingDSP.ts, src/suite/vocalDSP.ts and src/suite/voiceShift.ts. Shared processing uses Processor.run in src/suite/dsp.ts. See fields and presets in src/suite/spec.ts for allowed ranges. All sixteen use linear wet interpolation y=x+(wet-x)*mix/100. Modulation advances by 2*pi*rate/sampleRate radians per frame, wrapping at 2*pi. The oscillator continues outside a selected range. A disabled device passes the input through. Saturator reports 15 samples of delay. Multiband reports a variable delay and filter tail as described below. Costs below describe operations, not benchmarks.
 
@@ -166,7 +166,7 @@ Independent math in src/suite/masterDSP.ts. No new dependencies, model weights o
 ## Local inspection
 
 * Spectrum. 96 sine window FFT frames with 1024 samples, strongest channel.
-* Loudness. Stereo unweighted RMS in dBFS. No LUFS claim.
+* Loudness. Stereo RMS and gated LUFS for the measured interval. See the follow up review.
 * Oscilloscope. Up to 512 samples near maximum block energy.
 * Vectorscope. Side versus mid trajectory near maximum block energy.
 * Phase Meter. Normalized cross product over capture.

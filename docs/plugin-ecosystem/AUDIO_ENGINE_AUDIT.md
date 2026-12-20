@@ -49,3 +49,20 @@ The live Tune X worklet uses two interpolated taps and a formant filter. The off
 ## Repair and Production trace
 
 Inspected public/worklets/vocal.js, src/vocal/audio.ts and model.ts. No independent Breath Control or DeClick slot was found. The existing suite Denoise gate does not interpolate isolated samples. PluginCatalog delegates to Catalog. MixerInspector currently edits native controls. sharedArrangement maps jdRack and jdSuite into dawRouting. Preserve separate classic slots.
+
+## Catalog reconciliation and export verification
+
+The initial six suite IDs were Key, Clean, Space, Echo, Grid and Guard. PluginCatalog has four classic track IDs and four clip actions. Tune X occurs in both. The union is 13 identifiers, including actions. There are now 57 IDs in spec.ts including the six originals. Adding the seven classic or clip IDs gives 64 distinct catalog identifiers. Ten inspection views and the existing mix planner are not additional insert IDs. A headline of 75 independent plug-ins would be misleading.
+
+ProductionRack updates MixerChannel.jdRack or the master in channel zero. jdClassicSlots reserves linked classic positions. jdSourceId links external keys to the same track across the two routing adapters. Both route builders use suiteGraph. VocalAudio.renderMix renders at 48 kHz. DawAudioEngine.exportArrangementWav renders at 44.1 kHz. Compare output level and timing across full mixers, not raw bytes at different sample rates. scripts/verify-extension-routing.test.mjs separately compares routing adapters at an identical 48 kHz with the same master. scripts/verify-suite-exports.test.mjs exercises actual exports, the shared live processor, MIDI and controls in Chromium.
+
+## Processor timing on the development host
+
+Run node --import tsx scripts/profile-suite-extensions.ts. Node 24, one warmup, median of three single second CPU loops in milliseconds of wall time. One processor group at a time. This does not measure browser callback deadlines or hardware round trips.
+
+| Group | Slots | 44.1 kHz | 48 kHz | 96 kHz |
+| --- | --- | --- | --- | --- |
+| Vocal | 6 | 31 | 37 | 74 |
+| Creative | 13 | 71 | 85 | 174 |
+| Mastering | 7 | 70 | 80 | 153 |
+| Local DSP and legacy | 9 | 50 | 54 | 112 |
