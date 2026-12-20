@@ -22,6 +22,7 @@ import {
 } from './spec';
 import { chains, draft, changes, position, range, type Request, type Draft, type Target } from './edit';
 import { Inspector } from './Inspector';
+import { AutoBalance } from './AutoBalance';
 import { OfflineRepair } from './OfflineRepair';
 import { AlignControl } from './AlignControl';
 import { ControlLearn } from './ControlLearn';
@@ -478,6 +479,7 @@ export function Editor(props: Props) {
       </header>
       <Catalog active={id} pick={launch} />
       <main>
+        <AutoBalance key={p.id} project={p} assets={audio.assets} apply={commit}/>
         <OfflineRepair/>
       <Inspector key={c?.id??'mix'} label={b?'Analyze source':'Analyze mix'} capture={async()=>{
           if(b)return b;

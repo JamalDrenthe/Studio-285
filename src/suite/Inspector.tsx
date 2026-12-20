@@ -17,10 +17,19 @@ export async function decodeCapture(blob: Blob) {
   const decoder = new OfflineAudioContext(2, 1, 48000);
   return decoder.decodeAudioData(await blob.arrayBuffer());
 }
-export function Inspector({ capture, label,processed }: { capture: () => Promise<AudioBuffer>; label: string; processed?:()=>Promise<AudioBuffer> }) {
+export function Inspector({
+  capture,
+  label,
+  processed,
+}: {
+  capture: () => Promise<AudioBuffer>;
+  label: string;
+  processed?: () => Promise<AudioBuffer>;
+}) {
   const [mode, choose] = useState(modes[0]),
     [data, set] = useState<Reading>(),
     [ref, compare] = useState<Reading>();
+  const [matches, rank] = useState<{ name: string; score: number }[]>([]);
   const [status, notify] = useState('');
   const job = useRef<Worker | null>(null),
     token = useRef(0);
@@ -30,14 +39,50 @@ export function Inspector({ capture, label,processed }: { capture: () => Promise
     job.current = null;
   }
   useEffect(() => () => cancel(), []);
-  const [reading,describe]=useState('');
-  async function run(file?: File,after=false) {
+  const [reading, describe] = useState('');
+  async function find(files: File[]) {
+    if (!data || !files.length) return;
+    cancel();
+    rank([]);
+    const version = token.current;
+    const scores: { name: string; score: number }[] = [];
+    const worker = (job.current = new Worker(new URL('./inspect.worker.ts', import.meta.url), {
+      type: 'module',
+    }));
+    for (const file of files.slice(0, 24)) {
+      notify('Comparing ' + file.name);
+      try {
+        if (file.size > 32 * 1024 * 1024) continue;
+        const buffer = await decodeCapture(file);
+        if (version !== token.current) return;
+        const rate = buffer.sampleRate,
+          left = buffer.getChannelData(0).slice(0, rate * 8),
+          right = buffer.getChannelData(buffer.numberOfChannels > 1 ? 1 : 0).slice(0, rate * 8);
+        const score = await new Promise<number>((resolve, reject) => {
+          worker.onmessage = (e) => resolve(similarity(data, e.data));
+          worker.onerror = () => reject(Error('Comparison unavailable'));
+          worker.postMessage({ left, right, rate }, [left.buffer, right.buffer]);
+        });
+        if (version !== token.current) return;
+        scores.push({ name: file.name, score });
+        rank([...scores].sort((a, b) => b.score - a.score));
+      } catch {
+        if (version !== token.current) return;
+      }
+    }
+    if (version === token.current) {
+      notify(scores.length + ' of ' + files.length + ' compared');
+      cancel();
+    }
+  }
+  async function run(file?: File, after = false) {
     cancel();
     const version = token.current;
+    if (!file) rank([]);
     notify('Reading…');
     try {
       if (file && file.size > 32 * 1024 * 1024) throw Error('Reference limit 32 MB');
-      const buffer = await (file ? decodeCapture(file) : after&&processed ? processed() : capture());
+      const buffer = await (file ? decodeCapture(file) : after && processed ? processed() : capture());
       if (version !== token.current) return;
       const rate = buffer.sampleRate,
         left = buffer.getChannelData(0).slice(0, rate * 8),
@@ -48,7 +93,7 @@ export function Inspector({ capture, label,processed }: { capture: () => Promise
       w.onmessage = (e) => {
         if (version !== token.current) return;
         (file ? compare : set)(e.data);
-        if(!file)describe(after?'Processed mix':label.replace('Analyze ',''));
+        if (!file) describe(after ? 'Processed mix' : label.replace('Analyze ', ''));
         notify('');
         cancel();
       };
@@ -66,7 +111,15 @@ export function Inspector({ capture, label,processed }: { capture: () => Promise
   return (
     <details className="jd-analysis">
       <summary>Analysis · {mode}</summary>
-      <select aria-label="Analysis view" value={mode} onChange={(e) => choose(e.target.value)}>
+      <select
+        aria-label="Analysis view"
+        value={mode}
+        onChange={(e) => {
+          cancel();
+          notify('');
+          choose(e.target.value);
+        }}
+      >
         {modes.map((m) => (
           <option key={m}>{m}</option>
         ))}
@@ -74,8 +127,12 @@ export function Inspector({ capture, label,processed }: { capture: () => Promise
       <button type="button" onClick={() => run()}>
         {label} · up to 8 s
       </button>
-      {processed&&<button type="button" onClick={()=>run(undefined,true)}>Analyze processed mix</button>}
-      {reading&&<p>Last capture · {reading}</p>}
+      {processed && (
+        <button type="button" onClick={() => run(undefined, true)}>
+          Analyze processed mix
+        </button>
+      )}
+      {reading && <p>Last capture · {reading}</p>}
       {status && (
         <button
           type="button"
@@ -103,6 +160,29 @@ export function Inspector({ capture, label,processed }: { capture: () => Promise
             }}
           />
         </label>
+      )}
+      {mode === 'Sample Match' && data && (
+        <>
+          <label>
+            Rank samples · up to 24 files
+            <input
+              type="file"
+              accept="audio/*"
+              multiple
+              onChange={(e) => {
+                void find(Array.from(e.target.files ?? []));
+                e.target.value = '';
+              }}
+            />
+          </label>
+          <ol>
+            {matches.map(({ name, score }, i) => (
+              <li key={i}>
+                {name} · {(100 * score).toFixed(1)}%
+              </li>
+            ))}
+          </ol>
+        </>
       )}
       {data && <Display d={data} reference={ref} mode={mode} />}
     </details>

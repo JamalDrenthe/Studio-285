@@ -133,30 +133,43 @@ test(
             }),
           );
       });
-      const response=await page.evaluate(async()=>{
-        const {suiteGraph,prepareSuite}=await import('/src/suite/graph.ts');
-        const {device}=await import('/src/suite/spec.ts');
-        const compressor=device('jd-compressor');
-        compressor.sidechain='key';
-        Object.assign(compressor.params,{threshold:-36,ratio:8,attack:1});
-        const routing={tracks:[[compressor],[]],sources:['signal','key'],aux:[{},{}],tempo:{bpm:120}};
-        const ctx=new OfflineAudioContext(2,48000,48000);
-        await prepareSuite(ctx,routing);
-        const graph=suiteGraph(ctx,routing,0,0);
-        const src=ctx.createConstantSource(),key=ctx.createConstantSource();
-        src.offset.value=.1;key.offset.value=1;
-        graph.insert(src,0).connect(ctx.destination);graph.insert(key,1);
-        src.start();key.start();
-        const paused=ctx.suspend(.4),render=ctx.startRendering();
+      const response = await page.evaluate(async () => {
+        const { suiteGraph, prepareSuite } = await import('/src/suite/graph.ts');
+        const { device } = await import('/src/suite/spec.ts');
+        const compressor = device('jd-compressor');
+        compressor.sidechain = 'key';
+        Object.assign(compressor.params, { threshold: -36, ratio: 8, attack: 1 });
+        const routing = {
+          tracks: [[compressor], []],
+          sources: ['signal', 'key'],
+          aux: [{}, {}],
+          tempo: { bpm: 120 },
+        };
+        const ctx = new OfflineAudioContext(2, 48000, 48000);
+        await prepareSuite(ctx, routing);
+        const graph = suiteGraph(ctx, routing, 0, 0);
+        const src = ctx.createConstantSource(),
+          key = ctx.createConstantSource();
+        src.offset.value = 0.1;
+        key.offset.value = 1;
+        graph.insert(src, 0).connect(ctx.destination);
+        graph.insert(key, 1);
+        src.start();
+        key.start();
+        const paused = ctx.suspend(0.4),
+          render = ctx.startRendering();
         await paused;
-        compressor.params.mix=0;
+        compressor.params.mix = 0;
         graph.syncParameters(routing);
         await ctx.resume();
-        const buffer=await render;
+        const buffer = await render;
         graph.close();
-        return [buffer.getChannelData(0)[12000],buffer.getChannelData(0)[42000]];
+        return [buffer.getChannelData(0)[12000], buffer.getChannelData(0)[42000]];
       });
-      assert.ok(response[0]>0 && response[0]<0.01 && Math.abs(response[1]-.1)<1e-5,JSON.stringify(response));
+      assert.ok(
+        response[0] > 0 && response[0] < 0.01 && Math.abs(response[1] - 0.1) < 1e-5,
+        JSON.stringify(response),
+      );
       await page.setViewportSize({ width: 320, height: 560 });
       await page.locator('.jd-rack > summary').press('Enter');
       await page.getByLabel('Add JD effect').selectOption('jd-chorus');
@@ -168,21 +181,23 @@ test(
       );
       await page.getByLabel('Add JD effect').selectOption('jd-vocal-align');
       await page.locator('.jd-rack summary').filter({ hasText: 'JD Vocal Align' }).click();
-      await page.getByLabel('Route', {exact:true}).selectOption('master');
+      await page.getByLabel('Route', { exact: true }).selectOption('master');
       await page.getByLabel('Add JD effect').selectOption('jd-dither');
-      await page.getByLabel('Route', {exact:true}).selectOption('insert');
-      await page.locator('.jd-rack summary').filter({hasText:'JD Vocal Align'}).waitFor();
-      await page.getByText('Offline repair & stems',{exact:true}).click();
-      const fixture=await page.evaluate(async()=>{
-        const {encodeStereoWav}=await import('/src/audio/wavExport.ts');
-        return Array.from(new Uint8Array(await encodeStereoWav(window.fixture.audio.assets.get('fixture')).arrayBuffer()));
+      await page.getByLabel('Route', { exact: true }).selectOption('insert');
+      await page.locator('.jd-rack summary').filter({ hasText: 'JD Vocal Align' }).waitFor();
+      await page.getByText('Offline repair & stems', { exact: true }).click();
+      const fixture = await page.evaluate(async () => {
+        const { encodeStereoWav } = await import('/src/audio/wavExport.ts');
+        return Array.from(
+          new Uint8Array(await encodeStereoWav(window.fixture.audio.assets.get('fixture')).arrayBuffer()),
+        );
       });
-      const file={name:'fixture.wav',mimeType:'audio/wav',buffer:Buffer.from(fixture)};
+      const file = { name: 'fixture.wav', mimeType: 'audio/wav', buffer: Buffer.from(fixture) };
       await page.getByLabel('Process local audio').setInputFiles(file);
-      const main=page.getByRole('link',{name:'Main WAV'});
+      const main = page.getByRole('link', { name: 'Main WAV' });
       await main.waitFor();
-      const size=await main.evaluate(async link=>(await (await fetch(link.href)).blob()).size);
-      assert.equal(size,44+24000*4);
+      const size = await main.evaluate(async (link) => (await (await fetch(link.href)).blob()).size);
+      assert.equal(size, 44 + 24000 * 4);
       await page.getByLabel('Offline processing').selectOption('harmonic');
       await page.getByLabel('Process local audio').setInputFiles(file);
       await page.locator('a[download="harmonic.wav"]').waitFor();
@@ -191,10 +206,16 @@ test(
       await dialog.waitFor();
       await dialog.locator('.jd-device-choice').filter({ hasText: 'JD DeClick' }).press('Enter');
       await dialog.getByRole('heading', { name: 'JD DeClick' }).waitFor();
-      await dialog.getByText('Analysis · Spectrum',{exact:true}).click();
+      await dialog.getByText('Analysis · Spectrum', { exact: true }).click();
       await dialog.getByRole('button', { name: /Analyze source/ }).click();
       await dialog.locator('.jd-analysis figcaption').waitFor();
-      await dialog.getByRole('button',{name:'Analyze processed mix'}).click();
+      await dialog.getByLabel('Analysis view').selectOption('Sample Match');
+      await dialog.getByLabel(/Rank samples/).setInputFiles([file]);
+      await dialog.getByText('fixture.wav · 100.0%').waitFor();
+      await dialog.getByText('AI Mix · local balance').click();
+      await dialog.getByRole('button', { name: 'Review balance' }).click();
+      await dialog.getByRole('button', { name: 'Apply faders only' }).waitFor();
+      await dialog.getByRole('button', { name: 'Analyze processed mix' }).click();
       await dialog.getByText('Last capture · Processed mix').waitFor();
       for (const width of [320, 768, 1440]) {
         await page.setViewportSize({ width, height: 700 });

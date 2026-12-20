@@ -785,11 +785,11 @@
     {
       "group": "AI",
       "name": "AI Mix",
-      "algorithm": "Existing localMixPlan via startAiMix(undefined,true) from Production",
+      "algorithm": "Existing localMixPlan for review before application. Vocal measures raw clip RMS and peak, Production uses its existing sources.",
       "validation": "stems; blind comparison",
       "status": "local review integration; no external model tested",
-      "runtime": "Production UI",
-      "source": "src/components/ai/MixCopilot.tsx and src/utils/aiMixPlan.ts",
+      "runtime": "Vocal and Production UI",
+      "source": "src/suite/AutoBalance.tsx and src/components/ai/MixCopilot.tsx via src/utils/aiMixPlan.ts",
       "license": "Existing project sources"
     },
     {
@@ -895,7 +895,7 @@
     {
       "group": "AI",
       "name": "Sample Match",
-      "algorithm": "Pairwise cosine similarity of FFT magnitude vectors. No database retrieval.",
+      "algorithm": "Cosine similarity across magnitude spectra. Order up to 24 user selected local samples against the latest capture.",
       "validation": "query; retrieval precision",
       "status": "offline analysis implemented; scope and limits in algorithm; UI validation pending",
       "runtime": "inspect.worker.ts",

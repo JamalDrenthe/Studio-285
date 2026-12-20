@@ -22,6 +22,9 @@ Compare full browser exports from both studios including routing and master. Che
 
 ## Work log
 
+Both studios now offer the local mix planner. Vocal fader review does not modify the project until applied. Sample Match supports ranked multi-file retrieval. Chromium checked a known sample against itself and displayed the Vocal mix proposal. Local 60 tests passed. Actions 221 and 222 succeeded.
+
+
 Offline repair and stems. Added cancellable local RNNoise file processing and harmonic versus percussive separation in both studios. Model binary matched upstream package and includes the binary notice. Browser test verified speech WAV length and harmonic export availability. Node tests checked reset, length, noise reduction and sinusoid versus impulse separation. Local 60 tests passed, including Chromium. Actions 220 passed.
 
 
