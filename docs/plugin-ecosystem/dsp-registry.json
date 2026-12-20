@@ -1,5 +1,5 @@
 {
-  "status": "35 entries with implementation notes. See work log for limitations.",
+  "status": "42 entries with implementation notes. See work log for limitations.",
   "count": 62,
   "devices": [
     {
@@ -600,58 +600,86 @@
     {
       "group": "Mastering",
       "name": "Master EQ",
-      "algorithm": "RBJ cascade",
+      "algorithm": "Three shared parametric bands with mastering defaults.",
       "validation": "frequency,Q,gain; response",
-      "status": "candidate; source/license unverified",
-      "runtime": "shared suite DSP or existing processor"
+      "status": "implementation on feature branch; browser and listening acceptance tracked separately",
+      "runtime": "jd-suite-v1",
+      "id": "jd-master-eq",
+      "formula": "Three shared parametric bands with mastering defaults.",
+      "source": "src/suite/masterDSP.ts",
+      "license": "Original project implementation. No external code or model imported."
     },
     {
       "group": "Mastering",
       "name": "Linear Phase EQ",
-      "algorithm": "symmetric FIR",
+      "algorithm": "Symmetric 127 tap Hann windowed sinc with complementary high band and 63 samples group delay.",
       "validation": "frequency,gain; latency",
-      "status": "candidate; source/license unverified",
-      "runtime": "shared suite DSP or existing processor"
+      "status": "implementation on feature branch; browser and listening acceptance tracked separately",
+      "runtime": "jd-suite-v1",
+      "id": "jd-linear-eq",
+      "formula": "Symmetric 127 tap Hann windowed sinc with complementary high band and 63 samples group delay.",
+      "source": "src/suite/masterDSP.ts",
+      "license": "Original project implementation. No external code or model imported."
     },
     {
       "group": "Mastering",
       "name": "Master Compressor",
-      "algorithm": "linked envelope",
+      "algorithm": "Shared linked stereo compressor with slower attack and low ratio.",
       "validation": "threshold,ratio; stereo link",
-      "status": "candidate; source/license unverified",
-      "runtime": "shared suite DSP or existing processor"
+      "status": "implementation on feature branch; browser and listening acceptance tracked separately",
+      "runtime": "jd-suite-v1",
+      "id": "jd-master-comp",
+      "formula": "Shared linked stereo compressor with slower attack and low ratio.",
+      "source": "src/suite/masterDSP.ts",
+      "license": "Original project implementation. No external code or model imported."
     },
     {
       "group": "Mastering",
       "name": "Maximizer",
-      "algorithm": "existing PeakGuard",
+      "algorithm": "Instantaneous linked sample ceiling with exponential recovery. No true peak guarantee.",
       "validation": "ceiling,release; true peak",
-      "status": "candidate; source/license unverified",
-      "runtime": "shared suite DSP or existing processor"
+      "status": "implementation on feature branch; browser and listening acceptance tracked separately",
+      "runtime": "jd-suite-v1",
+      "id": "jd-maximizer",
+      "formula": "Instantaneous linked sample ceiling with exponential recovery. No true peak guarantee.",
+      "source": "src/suite/masterDSP.ts",
+      "license": "Original project implementation. No external code or model imported."
     },
     {
       "group": "Mastering",
       "name": "Multiband Stereo",
-      "algorithm": "crossover + mid side",
+      "algorithm": "Split the side signal into complementary bands and scale independently before reconstruction.",
       "validation": "width,crossover; recombination",
-      "status": "candidate; source/license unverified",
-      "runtime": "shared suite DSP or existing processor"
+      "status": "implementation on feature branch; browser and listening acceptance tracked separately",
+      "runtime": "jd-suite-v1",
+      "id": "jd-band-width",
+      "formula": "Split the side signal into complementary bands and scale independently before reconstruction.",
+      "source": "src/suite/masterDSP.ts",
+      "license": "Original project implementation. No external code or model imported."
     },
     {
       "group": "Mastering",
       "name": "Harmonic Exciter",
-      "algorithm": "band limited waveshaping",
+      "algorithm": "Add a saturating high band residual with linear component removed.",
       "validation": "drive,frequency; aliasing",
-      "status": "candidate; source/license unverified",
-      "runtime": "shared suite DSP or existing processor"
+      "status": "implementation on feature branch; browser and listening acceptance tracked separately",
+      "runtime": "jd-suite-v1",
+      "id": "jd-harmonics",
+      "formula": "Add a saturating high band residual with linear component removed.",
+      "source": "src/suite/masterDSP.ts",
+      "license": "Original project implementation. No external code or model imported."
     },
     {
       "group": "Mastering",
       "name": "Dither",
-      "algorithm": "TPDF noise",
+      "algorithm": "Seeded triangular dither at one quantization step peak amplitude before rounding. Use as final insert.",
       "validation": "bit depth; distribution",
-      "status": "candidate; source/license unverified",
-      "runtime": "shared suite DSP or existing processor"
+      "status": "implementation on feature branch; browser and listening acceptance tracked separately",
+      "runtime": "jd-suite-v1",
+      "id": "jd-dither",
+      "formula": "Seeded triangular dither at one quantization step peak amplitude before rounding. Use as final insert.",
+      "source": "src/suite/masterDSP.ts",
+      "license": "Original project implementation. No external code or model imported."
     },
     {
       "group": "Mastering",

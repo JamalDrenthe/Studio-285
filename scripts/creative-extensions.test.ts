@@ -32,13 +32,7 @@ test('creative rack roundtrip, bypass, finite stereo and signal response', () =>
         const ref = new Processor(dry, rate, map);
         let delta = 0;
         const signal = (i: number) =>
-          i < 0
-            ? 0
-            : i === 300
-              ? 1
-              : id === 'jd-breath'
-                ? 0.02 * (i % 2 ? 1 : -1)
-                : 0.42 * Math.sin(i * 0.015) + 0.1 * Math.sin(i * 1.1);
+          i < 0 ? 0 : i === 300 ? 1 : 0.42 * Math.sin(i * 0.015) + 0.1 * Math.sin(i * 1.1);
         for (let i = 0; i < 12000; i++) {
           const l = signal(i),
             r = -0.3 * l;

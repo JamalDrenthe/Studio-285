@@ -150,3 +150,15 @@ Independent math in src/suite/vocalRepair.ts. No new dependencies, model weights
 * LoFi. Low pass after sample hold quantization.
 
 Independent math in src/suite/creativeDSP.ts. No new dependencies, model weights or third party code. Controls and presets in spec.ts.
+
+## Mastering · masterDSP.ts
+
+* Master EQ. Three shared parametric bands with mastering defaults.
+* Linear Phase EQ. Symmetric 127 tap Hann windowed sinc with complementary high band and 63 samples group delay.
+* Master Compressor. Shared linked stereo compressor with slower attack and low ratio.
+* Maximizer. Instantaneous linked sample ceiling with exponential recovery. No true peak guarantee.
+* Multiband Stereo. Split the side signal into complementary bands and scale independently before reconstruction.
+* Harmonic Exciter. Add a saturating high band residual with linear component removed.
+* Dither. Seeded triangular dither at one quantization step peak amplitude before rounding. Use as final insert.
+
+Independent math in src/suite/masterDSP.ts. No new dependencies, model weights or third party code. Controls and presets in spec.ts.
