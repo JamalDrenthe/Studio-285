@@ -22,6 +22,7 @@ import {
 } from './spec';
 import { chains, draft, changes, position, range, type Request, type Draft, type Target } from './edit';
 import { Inspector } from './Inspector';
+import { AlignControl } from './AlignControl';
 import { ControlLearn } from './ControlLearn';
 import { Performance } from './Performance';
 import { Curve, Grid } from './Curves';
@@ -745,7 +746,8 @@ export function Editor(props: Props) {
                 {p.tracks.map(track=><option key={track.id} value={track.id}>{track.name}</option>)}
               </select>
             </label>}
-            <ControlLearn key={d.uid} d={d} change={change}/>
+            {d.id==='jd-vocal-align'&&<AlignControl source={b} apply={value=>change('offsetMs',value)}/>}
+                <ControlLearn key={d.uid} d={d} change={change}/>
             <div className="js-controls">
               {Object.entries(fields[id])
                 .filter(([k]) => visible(d, k, target))

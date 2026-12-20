@@ -22,6 +22,9 @@ Compare full browser exports from both studios including routing and master. Che
 
 ## Work log
 
+Vocal Align. Added a cancellable reference comparison in both studios with explicit application of the suggested offset. Negative shifts use delayed dry compensation. Test includes offsets in both directions, silence rejection and advance impulse placement. Local 57 checks passed including both Chromium export fixtures. Actions 217 and 218 succeeded.
+
+
 Loudness follow up. Added gated stereo LUFS for the captured interval and calibration checks at 44.1, 48 and 96 kHz. Both analysis tests passed locally. Reviewed ITU, EBU, RBJ and DSP reference material and recorded links. Eight second capture is not full programme measurement.
 
 

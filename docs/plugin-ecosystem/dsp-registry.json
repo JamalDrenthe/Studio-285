@@ -382,13 +382,13 @@
     {
       "group": "Vocal",
       "name": "Vocal Align",
-      "algorithm": "Manual positive time offset using fractional delay. No automatic reference alignment.",
+      "algorithm": "Correlate positive energy changes in 1 ms bins across the first eight seconds. Reject weak and ambiguous peaks. Apply one reviewed shift within 150 ms in either direction. A negative offset reserves rack latency for the advance.",
       "validation": "reference,range; alignment error",
       "status": "implementation on feature branch; browser and listening acceptance tracked separately",
       "runtime": "jd-suite-v1",
       "id": "jd-vocal-align",
-      "formula": "Manual positive time offset using fractional delay. No automatic reference alignment.",
-      "source": "src/suite/vocalRepair.ts",
+      "formula": "Correlate positive energy changes in 1 ms bins across the first eight seconds. Reject weak and ambiguous peaks. Apply one reviewed shift within 150 ms in either direction. A negative offset reserves rack latency for the advance.",
+      "source": "src/suite/alignment.ts and src/suite/vocalRepair.ts",
       "license": "Original project implementation. No external code or model imported."
     },
     {

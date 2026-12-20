@@ -4,6 +4,7 @@ import { useDawStore } from '../store/useDawStore';
 import { dawAudioEngine } from '../audio/DawAudioEngine';
 import { StudioKnob } from '../components/shared/StudioKnob';
 import { Inspector, decodeCapture } from './Inspector';
+import { AlignControl } from './AlignControl';
 import { ControlLearn } from './ControlLearn';
 import {
   blank,
@@ -149,6 +150,7 @@ export function ProductionRack({ channelId }: { channelId: number }) {
                     </select>
                   </label>
                 )}
+                {d.id==='jd-vocal-align'&&<AlignControl apply={value=>change('offsetMs',value)}/>}
                 <ControlLearn d={d} change={change} />
                 <div className="jd-dials">
                   {Object.entries(fields[d.id]).map(([k, [label, init, min, max, step, options]]) =>

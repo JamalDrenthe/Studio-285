@@ -85,9 +85,15 @@ export class VocalRepair {
         y = spike(b.read(b.r, 2), this.dryR, r, p.jump);
         break;
       case 'jd-vocal-align':
-        b.put(inside ? l : 0, inside ? r : 0);
-        x = b.read(b.l, (p.offsetMs * this.rate) / 1000);
-        y = b.read(b.r, (p.offsetMs * this.rate) / 1000);
+        b.put(l,r);
+        if (p.offsetMs < 0) {
+          const wait=Math.round(-p.offsetMs*this.rate/1000);
+          this.dryL=b.read(b.l,wait);
+          this.dryR=b.read(b.r,wait);
+        } else {
+          x = b.read(b.l, (p.offsetMs * this.rate) / 1000);
+          y = b.read(b.r, (p.offsetMs * this.rate) / 1000);
+        }
         break;
       case 'jd-vocoder': {
         this.phase = (this.phase + p.carrierHz / this.rate) % 1;

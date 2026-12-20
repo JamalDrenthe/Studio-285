@@ -207,3 +207,5 @@ Reference mathematics only. No external code, text or assets included. The stere
 * https://www.w3.org/TR/audio-eq-cookbook/
 * https://www.dsprelated.com/freebooks/sasp/Overlap_Add_OLA_STFT_Processing.html
 * https://www.dsprelated.com/freebooks/sasp/Filtering_Windowing_Ideal_Hilbert_Transform.html
+
+Vocal Align now supports both offset directions. Correlate positive energy changes in 1 ms bins across the first eight seconds. Reject weak and ambiguous peaks. Apply one reviewed shift within 150 ms in either direction. A negative offset reserves rack latency for the advance. The alignment worker compares first channels and works on file starts. It does not time warp individual syllables.

@@ -25,7 +25,7 @@ export const names = {
   'jd-declick': 'JD DeClick',
   'jd-deplosive': 'JD DePlosive',
   'jd-vocoder': 'JD Vocoder',
-  'jd-vocal-align': 'JD Vocal Align · Manual',
+  'jd-vocal-align': 'JD Vocal Align',
   'jd-vocal-exciter': 'JD Vocal Exciter',
   'jd-chorus': 'JD Chorus',
   'jd-flanger': 'JD Flanger',
@@ -183,7 +183,7 @@ export const fields: Record<DeviceId, Record<string, Range>> = {
   'jd-declick': { jump:['Spike level',0.25,0.01,1,0.01], mix: wet },
   'jd-deplosive': { cutoff:['Low band Hz',140,60,300], threshold:['Trigger dB',-18,-60,0], reduction:['Reduction dB',14,0,36], mix: wet },
   'jd-vocoder': { carrierHz:['Carrier Hz',110,50,440], mix: wet },
-  'jd-vocal-align': { offsetMs:['Manual delay ms',15,0,150,0.1], mix: wet },
+  'jd-vocal-align': { offsetMs:['Offset ms',15,-150,150,0.1], mix: wet },
   'jd-vocal-exciter': { cutoff:['Focus Hz',4000,800,12000], drive:['Drive',3,1,12,0.1], amount:['Blend %',20,0,100], mix: wet },
   'jd-chorus': { rate:['Speed Hz',0.5,0.05,12,0.05], depth:['Depth %',65,0,100], mix: wet },
   'jd-flanger': { rate:['Speed Hz',0.5,0.05,12,0.05], depth:['Depth %',65,0,100], mix: wet },
@@ -678,6 +678,7 @@ export const active = (d: Device) => d.enabled && d.id !== 'jd-key';
 // Four cascaded box filters give approximately half amplitude at the split.
 export const splitSize = (rate: number, hz: number) => Math.max(2, Math.round(0.319 * rate / hz));
 export function latency(d: Device, rate: number) {
+  if (d.id === 'jd-vocal-align') return active(d) ? Math.max(0, Math.round(-d.params.offsetMs * rate / 1000)) : 0;
   if (d.id === 'jd-linear-eq') return active(d) ? 63 : 0;
   if (d.id === 'jd-shift') return active(d) ? 31 : 0;
   if (d.id === 'jd-declick') return active(d) ? 1 : 0;
@@ -712,7 +713,7 @@ export function tailTime(rack: Device[], bpm: number, rate = 48000) {
       if (d.id === 'jd-linear-eq') return t + 63 / rate;
       if (d.id === 'jd-shift') return t + 31 / rate;
       if (['jd-chorus','jd-flanger','jd-vibrato','jd-phaser','jd-lofi','jd-filter','jd-crusher'].includes(d.id)) return t + 0.1;
-      if (d.id === 'jd-vocal-align') return t + (p.offsetMs + 1) / 1000;
+      if (d.id === 'jd-vocal-align') return t + (Math.max(0,p.offsetMs) + 1) / 1000;
       if (d.id === 'jd-formant') return t + 1024 / rate;
       if (d.id === 'jd-vocal-transformer') return t + (1024 + Math.round(0.02 * rate)) / rate;
       if (d.id === 'jd-doubler') return t + (p.delayMs + p.spreadMs + p.driftMs + 1) / 1000;

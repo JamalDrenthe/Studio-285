@@ -60,14 +60,33 @@ test('DeClick interpolates a spike and leaves a sustained step intact', () => {
   assert.deepEqual(samples, [0, 0, 0, 0, 0, 0, 1, 1]);
 });
 
-test('external compressor key and bounded live control',()=>{
- const d=device('jd-compressor');d.sidechain='voice';
- assert.ok(validRack([d]));
- const fx=new Processor(d,48000,map);
- assert.equal(fx.setParameter('mix',101),false);
- assert.equal(fx.setParameter('attack',10),false);
- assert.equal(fx.setParameter('threshold',-30),true);
- for(let i=0;i<24000;i++)fx.run(0.01,-0.01,i/48000,1,1);
- assert.ok(fx.l>0&&fx.l<0.005);
- assert.equal(fx.r,-fx.l);
+test('external compressor key and bounded live control', () => {
+  const d = device('jd-compressor');
+  d.sidechain = 'voice';
+  assert.ok(validRack([d]));
+  const fx = new Processor(d, 48000, map);
+  assert.equal(fx.setParameter('mix', 101), false);
+  assert.equal(fx.setParameter('attack', 10), false);
+  assert.equal(fx.setParameter('threshold', -30), true);
+  for (let i = 0; i < 24000; i++) fx.run(0.01, -0.01, i / 48000, 1, 1);
+  assert.ok(fx.l > 0 && fx.l < 0.005);
+  assert.equal(fx.r, -fx.l);
+});
+
+import { estimateOffset } from '../src/suite/alignment';
+test('reference onset offset, ambiguous silence and compensated advance', () => {
+  const source = new Float32Array(48000),
+    ref = source.slice();
+  assert.equal(estimateOffset(source, ref, 48000), null);
+  for (const i of [8000, 9240, 23002, 28013, 39000]) source[i] = ref[i + 48 * 23] = 1;
+  assert.equal(estimateOffset(source, ref, 48000), 23);
+  assert.equal(estimateOffset(ref, source, 48000), -23);
+  const d = device('jd-vocal-align');
+  d.params.offsetMs = -23;
+  assert.equal(latency(d, 48000), 1104);
+  const fx = new Processor(d, 48000, map);
+  for (let i = 0; i < ref.length; i++) {
+    fx.run(ref[i], 0, i / 48000);
+    if (i >= 1104) assert.equal(fx.l, source[i - 1104]);
+  }
 });
