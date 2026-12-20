@@ -56,3 +56,16 @@ test('instrumental fit recovers the centered tone and rejects mismatched referen
     /sync/,
   );
 });
+
+test('instrumental fit compensates signed offsets without wrapping edges', () => {
+  let seed = 41;
+  const x = Float32Array.from(
+    { length: 24000 },
+    () => (seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5,
+  );
+  for (const delay of [-480, -1, 48, 480]) {
+    const shifted = x.map((_, i) => x[i - delay] ?? 0);
+    const [out] = subtractBacking([x, x], [shifted, shifted]);
+    assert.ok(out.every((v, i) => Math.abs(v - (i + delay < 0 || i + delay >= x.length ? x[i] : 0)) < 1e-6));
+  }
+});

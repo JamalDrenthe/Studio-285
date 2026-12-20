@@ -93,3 +93,7 @@ Run `node --import tsx scripts/measure-stems.mjs /path/to/AlbertKader_Whiptails`
 | Wet | Center | −3.94 | −2.35 | 55.92 |
 
 One recording with controlled remixes. Same source reference is an ideal cancellation test. Unknown mastering, timing drift, vocal correlation with backing and centered instruments can cause leakage. Wet is an effects stem, not a measured room response. No evidence of independent instrument identification or general vocal extraction.
+
+### Time offset stress test
+
+The final five score columns of measure-stems.mjs use backing delays of 0, 1, 12, 48 and 240 samples at 48 kHz. Before correction a 48 sample offset reduced the four subtraction scores to 0.24, −3.91, 0.29 and −3.82 dB respectively. With compensation they were 51.95, 44.20, 96.04 and 55.92 dB. The worker searches up to 480 samples in either direction, checks the candidate over the entire input and uses zero padding at missing edges. The synthetic regression covers both signs at the search limit. No tempo correction, drift tracking, or guarantee for repeating passages. Keep the two exports aligned and of identical duration.

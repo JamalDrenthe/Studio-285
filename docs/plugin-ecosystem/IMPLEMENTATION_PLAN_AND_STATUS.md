@@ -47,6 +47,8 @@ Open in Vocal Studio een JD effect. Kies in Production de mixer, een insert en d
 
 ## Work log
 
+Na 00a70c4. Automatische correctie van een kleine vaste verschuiving in Subtract instrumental. Vijf lokale tests geslaagd, inclusief beide grenzen van 10 ms. Controle op vier mixen met vijf verschuivingen per mix. Zie AUDIO_ENGINE_AUDIT.md.
+
 Na 0397aef. Offline repair & stems heeft in beide studios Stereo center en Subtract instrumental. Kies bij de tweede optie eerst de exact gelijklopende instrumentale versie en daarna de volledige mix. Vier lokale tests geslaagd. Zie AUDIO_ENGINE_AUDIT.md voor de vier gecontroleerde metingen op Whiptails. Geen modelherkenning. Dezelfde gedeelde audioketen en racklimiet blijven gelden.
 
 Stemmeter en analyse. Bij 880 Hz gaf de oude meting 872,7 Hz aan. Na verwijdering van de gemiddelde waarde en interpolatie van de correlatiepiek tonen beide studios 880,0 Hz. Voor zes zuivere tonen van 55 tot 1500 Hz op 44,1, 48 en 96 kHz bleef de afwijking onder één cent. Beide editors tekenden alle tien analyseweergaven op een synthetisch signaal. De browser controleerde ook het referentiebestand en de vensterbreedte op 320 pixels bij 200 procent tekstgrootte. Lokaal 63 tests geslaagd. Runs 227 en 228 geslaagd.

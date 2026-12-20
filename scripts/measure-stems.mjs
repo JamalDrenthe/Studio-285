@@ -45,7 +45,18 @@ for (const name of ['11_Vox_Dry', '12_Vox_Wet']) {
     console.log(
       name,
       centered ? 'shared bass and synth' : 'panned bass and synth',
-      ...[average(mix), stereoCenter(...mix), average(subtractBacking(mix, reference))].map(score),
+      ...[
+        average(mix),
+        stereoCenter(...mix),
+        ...[0, 1, 12, 48, 240].map((n) =>
+          average(
+            subtractBacking(
+              mix,
+              reference.map((x) => x.map((_, i) => x[i - n] ?? 0)),
+            ),
+          ),
+        ),
+      ].map(score),
     );
   }
 }

@@ -146,19 +146,47 @@ export function subtractBacking(mix: Float32Array[], backing: Float32Array[]) {
     [...mix, ...backing].some((x) => x.length !== mix[0].length)
   )
     throw Error('Use an instrumental with the same start and length as the mix');
-  let xy = 0,
-    xx = 0,
-    yy = 0;
-  for (let ch = 0; ch < 2; ch++) {
-    for (let i = 0; i < mix[ch].length; i++) {
-      const x = mix[ch][i],
-        y = backing[ch][i];
-      xy += x * y;
-      xx += x * x;
-      yy += y * y;
+  // Search at most 10 ms at the worker's fixed 48 kHz rate. Sample evenly
+  // distributed frames, then verify the candidate against the entire recording.
+  const length = mix[0].length;
+  const radius = Math.min(480, Math.floor(length / 8));
+  function fit(offset: number, indices?: Int32Array) {
+    let xy = 0,
+      xx = 0,
+      yy = 0;
+    for (let ch = 0; ch < 2; ch++) {
+      const a = mix[ch],
+        b = backing[ch];
+      for (let j = 0; j < (indices ? indices.length : length); j++) {
+        const i = indices ? indices[j] : j;
+        const x = a[i],
+          y = b[i + offset] ?? 0;
+        xy += x * y;
+        xx += x * x;
+        yy += y * y;
+      }
+    }
+    return { offset, gain: yy ? xy / yy : 0, score: xx && yy ? xy / Math.sqrt(xx * yy) : 0 };
+  }
+  let best = fit(0);
+  if (best.score < 0.999999 && radius) {
+    const span = length - 2 * radius;
+    const count = Math.min(span, 8192);
+    // Deterministic jitter avoids locking the probe stride to periodic signals.
+    const probes = Int32Array.from(
+      { length: count },
+      (_, i) => radius + Math.floor(((i + ((i * 0.61803398875) % 1)) * span) / count),
+    );
+    let candidate = fit(0, probes);
+    for (let lag = -radius; lag <= radius; lag++) {
+      const current = fit(lag, probes);
+      if (Math.abs(current.score) > Math.abs(candidate.score) + 1e-8) candidate = current;
+    }
+    if (candidate.offset) {
+      const checked = fit(candidate.offset);
+      if (checked.score > Math.abs(best.score) + 1e-5) best = checked;
     }
   }
-  if (!(xy > 0.15 * Math.sqrt(xx * yy))) throw Error('Backing too different, silent or out of sync');
-  const gain = xy / yy;
-  return mix.map((x, ch) => x.map((v, i) => v - gain * backing[ch][i]));
+  if (!(best.score > 0.15)) throw Error('Backing too different, silent or out of sync');
+  return mix.map((x, ch) => x.map((v, i) => v - best.gain * (backing[ch][i + best.offset] ?? 0)));
 }
