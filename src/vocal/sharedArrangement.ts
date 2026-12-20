@@ -1,3 +1,5 @@
+import {sourceKey} from '../suite/detector';
+import type {Device} from '../suite/spec';
 import {isDevice} from '../suite/spec'
 import { audioMode, barTick, clipRefBpm, getTempoMap, gridBar, lengthFromTick, offsetSeconds, sourceSeconds } from '../tempo/projectTempo';
 import { clampBpm } from '../tempo/tempoMap';
@@ -126,12 +128,27 @@ export function productionToVocal(p: DawProjectSnapshot, original: Session, name
       if(plugins.length>16)throw Error('Remove an insert before linking. Maximum 16 slots including classic vocal effects.');
     }
     return {
-      productionId:t.id,
+      productionId:t.id,source:strip&&sourceKey(strip),
       vocal:{...prev,...(strip?.jdRack?{plugins,aux:strip.jdAux,preAux:strip.jdPreAux}:{}), name:t.name, color:t.color, mute:t.muted || !!strip?.muted, solo:t.solo || !!strip?.solo,
         volume:clamp(strip?.volumeDb ?? 0,-60,10), pan:clamp((strip?.pan ?? 0)*100,-100,100),
         bus:current ? current.bus : t.category === 'vocal' ? 'Vocals' : 'Music'},
     };
   });
+  // Native Production inserts initially use insert:N. Vocal tracks use stable project ids.
+  const aliases=new Map<string,string[]>();
+  for(const {source,vocal} of rows){
+    if(source)aliases.set(source,[...aliases.get(source)??[],vocal.id]);
+  }
+  function remap(d:Device){
+    const matches=d.sidechain&&aliases.get(d.sidechain);
+    return matches&&matches.length===1&&matches[0]!==d.sidechain?{...d,sidechain:matches[0]}:d;
+  }
+  const baseSuite=p.mixerChannels[0]?.jdSuite??original.suite;
+  const suite=baseSuite&&{...baseSuite,master:baseSuite.master.map(remap),returns:baseSuite.returns.map(remap),
+    ...(baseSuite.stacks?{stacks:baseSuite.stacks.map(stack=>({...stack,
+      members:Array.from(new Set(stack.members.flatMap(key=>aliases.get(key)??[key])))
+    }))}:{})};
+  for(const {vocal} of rows)if(vocal.plugins)vocal.plugins=vocal.plugins.map(slot=>isDevice(slot)?remap(slot):slot);
   const map = new Map(rows.map(t=>[t.productionId,t.vocal.id]));
   const score=getTempoMap(p);
   function transferClip(c: PlaylistClip): Clip {
@@ -144,7 +161,7 @@ export function productionToVocal(p: DawProjectSnapshot, original: Session, name
       trim:c.audioTrimDb ?? originalClip?.trim ?? 0,fadeIn:c.audioFadeInSeconds ?? originalClip?.fadeIn ?? 0,
       fadeOut:c.audioFadeOutSeconds ?? originalClip?.fadeOut ?? 0,muted:!!c.muted };
   }
-  return syncFolders({...original,name,suite:p.mixerChannels[0]?.jdSuite??original.suite,pitchKey:p.pitchKey??original.pitchKey,bpm:p.bpm,productionTempo:{tempoAutomation:p.tempoAutomation,tempoMap:score.toJSON(),
+  return syncFolders({...original,name,suite,pitchKey:p.pitchKey??original.pitchKey,bpm:p.bpm,productionTempo:{tempoAutomation:p.tempoAutomation,tempoMap:score.toJSON(),
     timeSignature:p.timeSignature,metronomeEnabled:p.metronomeEnabled},tracks:rows.length ? rows.map(t=>t.vocal) : [track('Lead Vocal',0)],
     clips:clips.map(transferClip), master:{...original.master,level:clamp(p.masterVolumeDb,-60,10)}});
 }

@@ -1,3 +1,4 @@
+import {insertKeys,sourceKey} from './detector';
 import { RoomRoute,openLane,useRackLocation } from '../booth/Routes';
 import { ResponsePanel } from './ResponsePanel';
 import { startAiMix } from '../components/ai/copilotEvents';
@@ -65,6 +66,7 @@ export function ProductionRack({ channelId }: { channelId: number }) {
   const ch = channels[index];
   if (!ch) return null;
   const suite = ch.jdSuite ?? blank();
+  const allowedKeys=insertKeys(channels,ch);
   const rack = master ? suite.master : (ch.jdRack ?? []);
   const reserved = master ? 0 : (ch.jdClassicSlots ?? 0);
   function save(next: Device[]) {
@@ -194,7 +196,7 @@ export function ProductionRack({ channelId }: { channelId: number }) {
                       onChange={(e) => update({ sidechain: e.target.value || undefined })}
                     >
                       <option value="">Internal</option>
-                      {channels.filter(c=>master||c.id!==channelId).map((c) => (
+                      {channels.filter(c=>master||allowedKeys.has(sourceKey(c))).map((c) => (
                         <option key={c.id} value={c.jdSourceId ?? 'insert:' + c.id}>
                           {c.name}
                         </option>
