@@ -1,3 +1,4 @@
+import {Commands} from '../booth/Commands';
 import {Host} from "../booth/Host";
 import {Editor as SuiteEditor} from '../suite/Editor'
 import {rackAction,type Request as SuiteRequest} from '../suite/edit'
@@ -140,6 +141,7 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
   const pluginOpener = useRef<HTMLElement | null>(null);
   const chromeMenu = useRef<HTMLDivElement>(null);
   const menuToggle = useRef<HTMLButtonElement>(null);
+  const [autoVisible,showAuto] = useState(true);
   const [mixerVisible, setMixerVisible] = useState(true);
   const mixerToggle = useRef<HTMLButtonElement>(null);
   const mixerHeading = useRef<HTMLHeadingElement>(null);
@@ -1159,6 +1161,25 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
   }
   return (
     <div className="v-studio" style={tint(t.color)}>
+      <Commands name={p.name} mode="vocal" layout={i=>{
+        setMixerVisible([0,2,3].includes(i));setMasterVisible(i===3);showAuto(i!==5);
+        setHiddenRackFor(i===5?t.id:'');
+      }} actions={[
+        ['File','Open session',showFiles,'Mod O',running||locked?'Stop transport':undefined],
+        ['File','Save session',write,'Mod S',locked?'Busy':undefined],
+        ['Edit','Undo',()=>undo(),'Mod Z',running||locked||!history.current.length?'Unavailable':undefined],
+        ['Edit','Redo',()=>undo(true),'Mod Shift Z',running||locked||!future.current.length?'Unavailable':undefined],
+        ['Track','JD Instrument',()=>instantiateVocalInstrument('jd-electrik-piano'),undefined,running||locked?'Stop transport':undefined],
+        ['Clip','Split at playhead',split,'S',running||locked||!src?'Select clip and stop':undefined],
+        ['Clip','Waveform editor',()=>showEditor(true),'E',running||locked||!src?'Select clip and stop':undefined],
+        ['Mix','Mixer rack',()=>setMixerVisible(v=>!v),'X'],
+        ['Mix','Master rack',()=>setMasterVisible(v=>!v)],
+        ['View','Plugin browser',()=>openPluginCatalog(menuToggle.current),'B',running||locked?'Stop transport':undefined],
+        ['View','Track inserts',()=>setHiddenRackFor(rackVisible?t.id:''),'I',!t.plugins?.length?'No inserts':undefined],
+        ['View','Volume automation',()=>{setMixerVisible(true);showAuto(v=>!v)},'A'],
+        ['Window','Production',()=>void run(switchMode),undefined,running||locked?'Stop transport':undefined],
+        ['Help','Session tools',()=>tools(true),undefined,running||locked?'Stop transport':undefined]
+      ]}/>
       <Host vocal={{p,selected:t.id,audio,locked:running||locked||!!monitorId,change}} />
       <PluginCatalog onSuite={req=>{pluginCatalog.current?.close();suite(req)}} panel={pluginCatalog} track={t} onPick={pickStudioPlugin} onClip={pickClipPlugin}
         clipUnavailable={!c || !src ? 'Selecteer eerst een audioclip om deze effecten te openen.' : locked || running ? 'Stop de opname of wacht tot de bewerking klaar is.' : ''} onDismiss={finishPluginCatalog} />
@@ -1813,7 +1834,7 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
                     Export solo stem
                   </button>
                 </section>
-                <section>
+                <section hidden={!autoVisible}>
                   <h4>Volume automation</h4>
                   <Range param={['Gain dB', 0, -36, 10, 0.5]} value={autoDb} set={level} />
                   <button

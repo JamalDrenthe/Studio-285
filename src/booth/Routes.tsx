@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useDawStore as useStore } from '../store/useDawStore';
 import { device, blank, names, fields, validRack, automatable, type Lane } from '../suite/spec';
 import { Curve } from '../suite/Curves';
@@ -16,6 +16,11 @@ export function PlaylistLane() {
     s.playlistClips.reduce((v, c) => Math.max(v, barTick(c.startBar + c.lengthBars)), barTick(2)),
   );
   const [closed, close] = useState(false);
+  useEffect(()=>{
+    const toggle=()=>close(v=>!v);
+    window.addEventListener('jd-lane-toggle',toggle);
+    return ()=>window.removeEventListener('jd-lane-toggle',toggle)
+  },[]);
   const [undo, setUndo] = useState<Lane[]>([]);
   if (!address || address.project !== project || closed) return null;
   const { channel, uid, key } = address;

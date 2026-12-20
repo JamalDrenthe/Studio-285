@@ -13,3 +13,7 @@ Imported from Visuals 160a5c3 without demo playback. Chromium exercised 189 scen
 ## Studio integration
 
 Lazy dialog in both workspaces. Scene controls are marked Visual or Rack. Direct scene links cover EQ, parts of Dynamic EQ and Compressor. Other inserts expose real parameters separately. Flow uses the project, Radial and Mesh are catalog views. Cymatics uses existing master, track and Vocal bus or input nodes. No microphone request. Added browser checks for silence, explicit design preview, Denoise lookup, insert, threshold edit, undo, removal and layout at 320, 768 and 1440. Chromium passed these in both modes. Build passed. Local fallback Canvas observed. Native GPU, performance and hardware remain unverified. No live release.
+
+## Navigation
+
+Added Simple and Pro menus in both studios, search across commands, compact menu, workspace layout actions and shortcuts. Reused the existing project, undo, export and panel actions. Local production build and four Chromium tests passed, including Ctrl K to Node Matrix and Escape in both shells, viewport sweep and linked WAV tests. These are first layout presets. Floating, moving and pinning panes, full localization and physical device checks remain open.

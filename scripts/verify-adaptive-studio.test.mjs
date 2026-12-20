@@ -38,6 +38,13 @@ test('Studio layout, controls and state survive viewport changes · ' + engine, 
       const primary = shell.getByRole('button', {name: vocal ? 'Record' : 'Play arrangement', exact: true});
       const workspace = vocal ? page.locator('.v-lanes') : shell.locator('main');
       await primary.waitFor();
+      await page.keyboard.press("Control+k");
+      const palette=page.getByRole("dialog",{name:"Studio commands"});
+      await palette.getByRole("searchbox").fill("Node Matrix");
+      await palette.getByRole("searchbox").press("Enter");
+      await page.locator("dialog.jb .jb-map").waitFor({timeout:8000});
+      await page.keyboard.press("Escape");
+      await page.locator("dialog.jb").waitFor({state:"detached",timeout:4000});
       await menu.press('Space');
       await shell.getByRole('button',{name:'Studio Booth',exact:true}).click();
       const booth=page.locator('dialog.jb');
