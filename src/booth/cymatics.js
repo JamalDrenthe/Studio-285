@@ -156,11 +156,11 @@ vec3 studioPalette(float t, float spectralCenter) {
 vec3 render2DCymatics(vec2 uvCentered) {
   vec2 p = uvCentered / max(0.45, u_params.z * 0.84);
   float mask = (u_shape == 0)
-    ? smoothstep(1.02, 0.995, length(p))
-    : smoothstep(1.02, 0.995, max(abs(p.x), abs(p.y)));
+    ? 1.0 - smoothstep(0.995, 1.02, length(p))
+    : 1.0 - smoothstep(0.995, 1.02, max(abs(p.x), abs(p.y)));
   float rim = (u_shape == 0)
-    ? smoothstep(0.018, 0.0, abs(length(p) - 1.0))
-    : smoothstep(0.018, 0.0, abs(max(abs(p.x), abs(p.y)) - 1.0));
+    ? 1.0 - smoothstep(0.0, 0.018, abs(length(p) - 1.0))
+    : 1.0 - smoothstep(0.0, 0.018, abs(max(abs(p.x), abs(p.y)) - 1.0));
 
   if (mask <= 0.001) {
     return vec3(0.025, 0.038, 0.065) + rim * vec3(0.14, 0.34, 0.48);
@@ -323,8 +323,8 @@ void main() {
 
 export function tap(source){
  const ctx=source.context;
- let masterAnalyser,leftAnalyser,rightAnalyser,splitter,wAcc=0;
- let freqBuf,timeBuf,leftBuf,rightBuf;
+ let leftAnalyser,rightAnalyser,splitter,wAcc=0;
+ let freqBuf,rightSpectrum,leftBuf,rightBuf;
  const smoothState={
   rms:0,dbFS:-96,subBass:0,lowMid:0,highMid:0,air:0,spectralCentroid:.3,stereoCoherence:1,wCoordinate:0,
   peaks:[
@@ -334,37 +334,31 @@ export function tap(source){
    {frequencyHz:554,amplitude:0,midiNote:73,noteName:'C#5',centsOffset:0,modeN:7.4,modeM:4.6,modeP:4.1}
   ]
  };
-  masterAnalyser=ctx.createAnalyser();
-  masterAnalyser.fftSize=4096;masterAnalyser.smoothingTimeConstant=.65;
-  masterAnalyser.minDecibels=-95;masterAnalyser.maxDecibels=-6;
+  // Keep the channel spectra independent. Summing to mono would erase an inverted pair.
   splitter=ctx.createChannelSplitter(2);
   leftAnalyser=ctx.createAnalyser();rightAnalyser=ctx.createAnalyser();
-  leftAnalyser.fftSize=1024;rightAnalyser.fftSize=1024;
+  for(const analyser of [leftAnalyser,rightAnalyser]){
+    analyser.fftSize=4096;analyser.smoothingTimeConstant=.65;
+    analyser.minDecibels=-95;analyser.maxDecibels=-6;
+  }
   splitter.connect(leftAnalyser,0);splitter.connect(rightAnalyser,1);
-  freqBuf=new Float32Array(masterAnalyser.frequencyBinCount);
-  timeBuf=new Float32Array(masterAnalyser.fftSize);
+  freqBuf=new Float32Array(leftAnalyser.frequencyBinCount);
+  rightSpectrum=new Float32Array(rightAnalyser.frequencyBinCount);
   leftBuf=new Float32Array(leftAnalyser.fftSize);
   rightBuf=new Float32Array(rightAnalyser.fftSize);
-
- source.connect(masterAnalyser);source.connect(splitter);
+  source.connect(splitter);
  function sampleLive(dt,wOffset){
-  masterAnalyser.getFloatFrequencyData(freqBuf);
-  masterAnalyser.getFloatTimeDomainData(timeBuf);
-
-  let sumSq=0;
-  for(let i=0;i<timeBuf.length;i++)sumSq+=timeBuf[i]*timeBuf[i];
-  const rawRms=Math.sqrt(sumSq/timeBuf.length);
+  leftAnalyser.getFloatTimeDomainData(leftBuf);
+  rightAnalyser.getFloatTimeDomainData(rightBuf);
+  let dot=0,mL=0,mR=0;
+  for(let i=0;i<leftBuf.length;i++){const l=leftBuf[i],r=rightBuf[i];dot+=l*r;mL+=l*l;mR+=r*r;}
+  const den=Math.sqrt(mL*mR);
+  const stereoCorr=den>1e-6?clamp(dot/den,-1,1):0;
+  const rawRms=Math.sqrt((mL+mR)/(2*leftBuf.length));
   const dbFS=rawRms>1e-5?Math.max(-96,20*Math.log10(rawRms)):-96;
-
-  let stereoCorr=1;
-  if(leftAnalyser&&rightAnalyser){
-   leftAnalyser.getFloatTimeDomainData(leftBuf);
-   rightAnalyser.getFloatTimeDomainData(rightBuf);
-   let dot=0,mL=0,mR=0;
-   for(let i=0;i<leftBuf.length;i++){const l=leftBuf[i],r=rightBuf[i];dot+=l*r;mL+=l*l;mR+=r*r;}
-   const den=Math.sqrt(mL*mR);
-   stereoCorr=den>1e-6?clamp(dot/den,-1,1):1;
-  }
+  leftAnalyser.getFloatFrequencyData(freqBuf);
+  rightAnalyser.getFloatFrequencyData(rightSpectrum);
+  for(let i=0;i<freqBuf.length;i++)freqBuf[i]=Math.max(freqBuf[i],rightSpectrum[i]);
 
   const nyq=ctx.sampleRate*.5, bins=freqBuf.length, hzBin=nyq/bins;
   const band=(lo,hi)=>{
@@ -401,7 +395,7 @@ export function tap(source){
   s.rms=sm(s.rms,Math.min(1,rawRms*2.4));
   s.dbFS=dbFS;s.subBass=sm(s.subBass,sub);s.lowMid=sm(s.lowMid,low);s.highMid=sm(s.highMid,mid);s.air=sm(s.air,air);
   s.spectralCentroid=sm(s.spectralCentroid,rawC);
-  s.stereoCoherence=s.stereoCoherence+(stereoCorr-s.stereoCoherence)*.15;
+  s.stereoCoherence=stereoCorr;
 
   for(let i=0;i<4;i++){
    const tg=picked[i], pk=s.peaks[i];
@@ -409,7 +403,7 @@ export function tap(source){
     const mEx=69+12*Math.log2(tg.freq/440), mRd=Math.round(mEx);
     const oct=Math.floor(mRd/12)-1;
     const pOct=Math.max(0,Math.log2(tg.freq/45));
-    pk.frequencyHz=pk.amplitude===0?tg.freq:pk.frequencyHz+(tg.freq-pk.frequencyHz)*.22;
+    pk.frequencyHz=tg.freq;
     pk.amplitude=sm(pk.amplitude,tg.amp);
     pk.midiNote=mRd;pk.noteName=CYMATIC_NOTE_NAMES[((mRd%12)+12)%12]+oct;
     pk.centsOffset=Math.round((mEx-mRd)*100);
@@ -417,7 +411,7 @@ export function tap(source){
     pk.modeM=pk.modeM+(clamp(1.0+pOct*1.05,1,9)-pk.modeM)*.12;
     pk.modeP=pk.modeP+(clamp(1.0+((pOct*1.3+i)%6),1,8)-pk.modeP)*.12;
    }else{
-    pk.amplitude=sm(pk.amplitude,0);
+    pk.amplitude=sm(pk.amplitude,0);pk.noteName="";
    }
   }
   wAcc+=dt*(.35+s.rms*1.4)*.75;
@@ -427,10 +421,8 @@ export function tap(source){
  }
 
  return {sampleLive, close(){
-   for(const node of [masterAnalyser,splitter]){
-     try{source.disconnect(node)}catch{}
-     node.disconnect();
-   }
+   try{source.disconnect(splitter)}catch{}
+   splitter.disconnect();
  }};
 }
 function createCymaticGLRenderer(canvas){

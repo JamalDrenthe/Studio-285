@@ -1273,8 +1273,8 @@ function createRenderer(canvas){
    q.restore();
 
    const centsStr=(dom.centsOffset>=0?'+':'')+dom.centsOffset+'¢';
-   label(dom.noteName||'A3',cardX+10,cardY+22,'#ffffff','left',compact?15:18,'700');
-   label(`${(dom.frequencyHz||220).toFixed(1)} Hz  ${centsStr}`,cardX+cardW-10,cardY+20,ink,'right',compact?8.5:9.5,'600');
+   label(dom.noteName||'—',cardX+10,cardY+22,'#ffffff','left',compact?15:18,'700');
+   label(dom.noteName?`${dom.frequencyHz.toFixed(1)} Hz  ${centsStr}`:"No peak",cardX+cardW-10,cardY+20,ink,'right',compact?8.5:9.5,'600');
    label(`MODES  N ${dom.modeN.toFixed(1)} · M ${dom.modeM.toFixed(1)} · P ${dom.modeP.toFixed(1)}`,cardX+10,cardY+42,muted,'left',compact?8:9,'600');
    label(`LVL ${(f.dbFS??-18).toFixed(1)} dB  ·  COH ${(f.stereoCoherence??1).toFixed(2)}`,cardX+10,cardY+58,'#dceaff','left',compact?8:9,'500');
    const shapeTag=shape.toUpperCase(), medTag=med.toUpperCase(), modeTag=is4?(fdMode==='spacetime-tunnel'?'4D TUNNEL':'4D HYPER'):is3?'3D CHAMBER':'2D PLATE';

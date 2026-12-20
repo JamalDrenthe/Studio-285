@@ -33,3 +33,7 @@ Guided track preset, Air and Space use a draft over existing Vocal controls. Pre
 ## Track stacks
 
 Track stacks in command search. Visual folders preserve the signal path. Summing groups share a gain stage per existing destination after the fader. Sends remain independent. Production groups inserts, including all tracks sharing one insert. Suite stores membership and gain, folding is UI only. Seven checks passed locally including collapse, expand, ungroup, invalid membership and a linked three track comparison measuring 12 dB attenuation within 0.2 dB in both WAV exports. Native unlinked insert migration, arbitrary MIDI routing and physical transport checks not certified.
+
+## Stereo and graphics regression
+
+The tap reads two 4096 sample windows, combining channel energies without destructive mono summation. Chromium test with a 440 Hz tone at amplitude 0.5 checked A4, frequency within 2 Hz, level within 0.25 dB of minus 9.03 dBFS, correlation below minus 0.99 and above 0.99, then silence. Added fold and visual bypass. Corrected reversed smoothstep edges and kept the WebGL capability probe separate from the renderer canvas. Three consecutive software WebGL tests passed including fallback, recovery and PNG.

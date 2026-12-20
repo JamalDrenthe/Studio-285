@@ -20,7 +20,7 @@ test('Cymatics WebGL2 renders, survives context loss and exports PNG', { timeout
     const dialog = page.locator('dialog.jb');
     await dialog.getByLabel('Input', { exact: true }).selectOption('Design preview');
     const layer = dialog.locator('.jb-stage canvas').first();
-    if (!(await layer.evaluate((c) => !!c.getContext('webgl2')))) {
+    if (!(await page.evaluate(() => !!document.createElement('canvas').getContext('webgl2')))) {
       t.skip('WebGL2 unavailable');
       return;
     }
@@ -44,6 +44,15 @@ test('Cymatics WebGL2 renders, survives context loss and exports PNG', { timeout
         name + ' visible field',
       );
     }
+    const toggle = async (name) => dialog.getByRole('button', { name, exact: true }).click();
+    await toggle('Fold scene');
+    await layer.waitFor({state:'hidden',timeout:3000});
+    await toggle('Expand scene');
+    await layer.waitFor();
+    await toggle('Visual bypass');
+    await layer.waitFor({state:'hidden',timeout:3000});
+    await toggle('Visual bypass');
+    await layer.waitFor();
     const download = page.waitForEvent('download');
     await dialog.getByRole('button', { name: 'PNG', exact: true }).click();
     const file = await download;

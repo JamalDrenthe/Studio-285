@@ -19,7 +19,10 @@ test('63 visual designs draw at all three dimensions and a stereo tap leaves out
       bundle: true,
     })
   ).outputFiles[0].text;
-  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM_PATH,
+    args: ['--autoplay-policy=no-user-gesture-required', '--mute-audio'],
+  });
   try {
     const page = await browser.newPage();
     await page.setContent('<canvas width="600" height="400"></canvas>');
@@ -63,6 +66,41 @@ test('63 visual designs draw at all three dimensions and a stereo tap leaves out
           }
         }
       if (catalog.length !== 63) errors.push('catalog size');
+      const live = new AudioContext({ sampleRate: 48000 });
+      await live.resume();
+      const tone = live.createOscillator(),
+        pair = live.createChannelMerger(2),
+        left = live.createGain(),
+        right = live.createGain();
+      tone.frequency.value = 440;
+      left.gain.value = 0.5;
+      right.gain.value = -0.5;
+      tone.connect(left).connect(pair, 0, 0);
+      tone.connect(right).connect(pair, 0, 1);
+      const muted = live.createGain();
+      muted.gain.value = 0;
+      pair.connect(muted).connect(live.destination);
+      const scope = tap(pair);
+      tone.start();
+      const advance = async () => {
+        const end = live.currentTime + 0.17;
+        for (let i = 0; i < 100 && live.currentTime < end; i++) await new Promise((r) => setTimeout(r, 10));
+        return scope.sampleLive(0.03, 0);
+      };
+      const inverse = await advance();
+      if (
+        inverse.stereoCoherence > -0.99 ||
+        Math.abs(inverse.dbFS + 9.03) > 0.25 ||
+        Math.abs(inverse.peaks[0].frequencyHz - 440) > 2 ||
+        inverse.peaks[0].noteName !== 'A4'
+      )
+        errors.push('inverted stereo ' + JSON.stringify(inverse));
+      right.gain.value = 0.5;
+      if ((await advance()).stereoCoherence < 0.99) errors.push('in phase');
+      tone.stop();
+      if ((await advance()).dbFS !== -96) errors.push('silence');
+      scope.close();
+      await live.close();
       async function render(tapped) {
         const ctx = new OfflineAudioContext(2, 8192, 48000);
         const src = ctx.createOscillator();

@@ -19,15 +19,33 @@ export function Stage(props: {
     hud = useRef<HTMLOutputElement>(null);
   const [paused, pause] = useState(() => matchMedia('(prefers-reduced-motion: reduce)').matches),
     [camera, move] = useState(home),
-    [off, bypass] = useState(false);
+    [folded, fold] = useState(false),
+    [bypassed, bypass] = useState(false);
+  const off = folded || bypassed;
   const latest = useRef({ ...props, paused, camera }),
     dirty = useRef(true);
   useEffect(() => {
     latest.current = { ...props, paused, camera };
     dirty.current = true;
+  }, [
+    props.index,
+    props.mode,
+    props.shape,
+    props.medium,
+    props.four,
+    props.preview,
+    props.values.join(','),
+    paused,
+    camera,
+  ]);
+  useEffect(() => {
+    latest.current.source = props.source;
   });
   useEffect(() => {
-    if (off) return;
+    if (off) {
+      base.current!.style.visibility = 'hidden';
+      return;
+    }
     const canvas = top.current!,
       glCanvas = base.current!,
       r = createRenderer(canvas);
@@ -122,7 +140,9 @@ export function Stage(props: {
           live.dbFS.toFixed(1) +
           ' dBFS RMS · L/R ' +
           live.stereoCoherence.toFixed(2) +
-          (peak && peak.amplitude > 0.001 ? ' · ' + peak.frequencyHz.toFixed(1) + ' Hz ' + peak.noteName : '')
+          (peak?.noteName && peak.amplitude > 0.001
+            ? ' · ' + peak.frequencyHz.toFixed(1) + ' Hz ' + peak.noteName
+            : '')
         : 'DESIGN PREVIEW · ' + s.axis.join(' / ');
       r.draw(s, f, state, mode === '4d' ? build4DSlices(s, values, state.time, 'Vocal', false, 0) : null);
       canvas.dataset.drawn = s.id;
@@ -160,8 +180,8 @@ export function Stage(props: {
   }
   return (
     <>
-      <div className="jb-stage">
-        <canvas ref={base} style={{ visibility: 'hidden' }} />
+      <div className="jb-stage" hidden={folded}>
+        <canvas ref={base} hidden={off} style={{ visibility: 'hidden' }} />
         <canvas
           ref={top}
           aria-label="Orbit scene with arrow keys"
@@ -187,7 +207,10 @@ export function Stage(props: {
       </div>
       <div className="jb-row">
         <button onClick={() => pause(!paused)}>{paused ? 'Resume' : 'Pause'}</button>
-        <button aria-pressed={off} onClick={() => bypass(!off)}>
+        <button aria-expanded={!folded} onClick={() => fold(!folded)}>
+          {folded ? 'Expand scene' : 'Fold scene'}
+        </button>
+        <button aria-pressed={bypassed} onClick={() => bypass(!bypassed)}>
           Visual bypass
         </button>
         <button onClick={() => move(home)}>Reset view</button>
