@@ -22,6 +22,9 @@ Compare full browser exports from both studios including routing and master. Che
 
 ## Work log
 
+Linked rack safety. Classic vocal processors retain their original positions and reserve slots within the Production cap. Saved projects validate the reservation. Additional automatable controls receive smoothed updates. Added browser route switching and regression coverage for mixed classic and suite slots. Local 58 tests passed. Actions 219 passed.
+
+
 Vocal Align. Added a cancellable reference comparison in both studios with explicit application of the suggested offset. Negative shifts use delayed dry compensation. Test includes offsets in both directions, silence rejection and advance impulse placement. Local 57 checks passed including both Chromium export fixtures. Actions 217 and 218 succeeded.
 
 

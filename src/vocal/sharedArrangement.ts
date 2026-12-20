@@ -94,7 +94,7 @@ export function vocalToProduction(session: Session, previous?: DawProjectSnapsho
         ...ch, muted:false, solo:false, routedToMaster:true, reverbWet:0, delayWet:0,
         activeBadges:[], fxSlots:ch.fxSlots.map(slot=>({...slot, enabled:false})),
       };
-      return { ...dry, jdSourceId:t.id, jdRack:t.plugins?.filter(isDevice),jdBypass:t.mix.bypass,jdAux:t.aux,name:t.name, color:t.color, volumeDb:t.volume, pan:t.pan / 100, muted:false, solo:false };
+      return { ...dry, jdSourceId:t.id, jdClassicSlots:t.plugins?.filter(s=>!isDevice(s)).length??0, jdRack:t.plugins?.filter(isDevice),jdBypass:t.mix.bypass,jdAux:t.aux,name:t.name, color:t.color, volumeDb:t.volume, pan:t.pan / 100, muted:false, solo:false };
     }),
   };
 }
@@ -115,9 +115,19 @@ export function productionToVocal(p: DawProjectSnapshot, original: Session, name
     const current = t.vocalTrackId && oldTracks.get(t.vocalTrackId);
     const prev = current || {...track(t.name,i,'Flat'), id:t.vocalTrackId ?? 'prod-'+original.id+'-'+t.id};
     const strip = p.mixerChannels.find(ch=>ch.id===t.mixerInsert);
+    const plugins: NonNullable<Track['plugins']> = [];
+    if (strip?.jdRack) {
+      let index=0;
+      for(const slot of current?.plugins??[]){
+        if(!isDevice(slot))plugins.push(slot);
+        else if(index<strip.jdRack.length)plugins.push(strip.jdRack[index++]);
+      }
+      plugins.push(...strip.jdRack.slice(index));
+      if(plugins.length>16)throw Error('Remove an insert before linking. Maximum 16 slots including classic vocal effects.');
+    }
     return {
       productionId:t.id,
-      vocal:{...prev,...(strip?.jdRack?{plugins:[...('plugins' in prev?prev.plugins?.filter(s=>!isDevice(s))??[]:[]),...strip.jdRack],aux:strip.jdAux}:{}), name:t.name, color:t.color, mute:t.muted || !!strip?.muted, solo:t.solo || !!strip?.solo,
+      vocal:{...prev,...(strip?.jdRack?{plugins,aux:strip.jdAux}:{}), name:t.name, color:t.color, mute:t.muted || !!strip?.muted, solo:t.solo || !!strip?.solo,
         volume:clamp(strip?.volumeDb ?? 0,-60,10), pan:clamp((strip?.pan ?? 0)*100,-100,100),
         bus:current ? current.bus : t.category === 'vocal' ? 'Vocals' : 'Music'},
     };

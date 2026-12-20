@@ -217,13 +217,16 @@ export class Processor {
     this.gridStart = d.range?.[0] ?? 0;
     this.update(0);
   }
+  private liveKeys:string[]=[];
+  private liveTargets:Record<string,number>={};
   setParameter(key: string, value: number) {
-    const { id, params, automation } = this.d;
+    const { id, automation } = this.d;
     if (!automatable(id,key) || !Number.isFinite(value) || key === 'pattern' ||
         (automation?.[key] && !automation[key].off) || (key==='ceiling' && params.detector)) return false;
     const [, , min, max] = fields[id][key];
     if (value < min || value > max) return false;
-    params[key] = value;
+    if (!Object.hasOwn(this.liveTargets,key)) this.liveKeys.push(key);
+    this.liveTargets[key]=value;
     return true;
   }
   setPatterns(points: [number, number][]) {
@@ -234,6 +237,10 @@ export class Processor {
   private update(tick: number) {
     const { d, rate } = this,
       p = d.params;
+    for(let i=0;i<this.liveKeys.length;i++){
+      const k=this.liveKeys[i];
+      p[k]+=(this.liveTargets[k]-p[k])*Math.min(1,32/(0.005*rate));
+    }
     for (let j = 0; j < this.automation.length; j++) {
       const k = this.automation[j],
         v = valueAt(d.automation![k], tick, p[k]);

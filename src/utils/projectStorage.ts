@@ -134,6 +134,8 @@ function isValidSnapshot(candidate: unknown): candidate is DawProjectSnapshot {
     (s.tempoMap===undefined||!!validateTempoSegments(s.tempoMap)) &&
     (s.timeSignature===undefined||!!validateTimeSignature(s.timeSignature)) &&
     Array.isArray(s.mixerChannels) && s.mixerChannels.every(ch=>ch&&(ch.jdRack===undefined||validRack(ch.jdRack))&&
+      (ch.jdSourceId===undefined||(typeof ch.jdSourceId==='string'&&ch.jdSourceId.length>0&&ch.jdSourceId.length<=128))&&
+      (ch.jdClassicSlots===undefined||(Number.isInteger(ch.jdClassicSlots)&&ch.jdClassicSlots>=0&&ch.jdClassicSlots+(ch.jdRack?.length??0)<=16))&&
       (ch.jdSuite===undefined||validSuite(ch.jdSuite))&&(ch.jdAux===undefined||ch.jdAux&&Object.values(ch.jdAux).every(x=>Number.isFinite(x)&&x>=0&&x<=100))) &&
     Array.isArray(s.playlistTracks) &&
     Array.isArray(s.playlistClips) &&

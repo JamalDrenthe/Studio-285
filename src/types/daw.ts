@@ -153,6 +153,7 @@ export interface SpatialCoords {
 }
 
 export interface MixerChannel {
+  jdClassicSlots?: number;
   jdSourceId?: string;
   jdBypass?:boolean;
   jdRack?:import('../suite/spec').Device[];

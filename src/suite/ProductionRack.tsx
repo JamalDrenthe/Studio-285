@@ -30,9 +30,10 @@ export function ProductionRack({ channelId }: { channelId: number }) {
   if (!ch) return null;
   const suite = ch.jdSuite ?? blank();
   const rack = master ? suite.master : (ch.jdRack ?? []);
+  const reserved=master?0:ch.jdClassicSlots??0;
   function save(next: Device[]) {
     const updated = { ...suite, master: next };
-    if (!validRack(next) || (master && !validSuite(updated))) {
+    if (reserved+next.length>16 || !validRack(next) || (master && !validSuite(updated))) {
       warn('Check rack limits or parameter values');
       return false;
     }
@@ -46,7 +47,7 @@ export function ProductionRack({ channelId }: { channelId: number }) {
   }
   return (
     <details className="jd-rack">
-      <summary>JD Suite · {rack.length}/16</summary>
+      <summary>JD Suite · {reserved+rack.length}/16</summary>
       <button type="button" onClick={()=>startAiMix(undefined,true)}>AI Mix · local review</button>
       <Inspector label="Analyze mix" capture={async()=>{
         const s=useDawStore.getState();
@@ -54,16 +55,17 @@ export function ProductionRack({ channelId }: { channelId: number }) {
       }}/>
       <label>
         Route
-        <select value={master ? 'master' : 'insert'} onChange={(e) => target(e.target.value === 'master')}>
+        <select aria-label="Route" value={master ? 'master' : 'insert'} onChange={(e) => target(e.target.value === 'master')}>
           <option value="insert">Insert {channelId}</option>
           <option value="master">Master</option>
         </select>
       </label>
+      {reserved>0&&<p>{reserved} classic Vocal slots reserved</p>}
       {!master && ch.jdBypass && <p>Track bypass active</p>}
       <select
         aria-label="Add JD effect"
         value=""
-        disabled={rack.length >= 16}
+        disabled={reserved+rack.length >= 16}
         onChange={(e) => {
           if (e.target.value) save([...rack, device(e.target.value as DeviceId)]);
         }}
@@ -84,7 +86,7 @@ export function ProductionRack({ channelId }: { channelId: number }) {
             </option>
           ))}
       </select>
-      <p>Restart playback after routing, preset or bypass changes.</p>
+      <p>Restart playback for routing, presets, bypass and controls without automation support.</p>
       {error && <p role="alert">{error}</p>}
       {rack.map((d, i) => {
         const update = (patch: Partial<Device>) =>

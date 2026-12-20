@@ -144,3 +144,16 @@ test('linked insert presets retain stereo PCM through the editor WAV encoder', a
     assert.deepEqual(saved, source);
   }
 });
+
+test('linked classic slots preserve order and reserve space under the 16 slot cap',()=>{
+  const p=example();
+  const classic={id:'vocal-de-esser',enabled:true} as const;
+  const a=device('jd-declick'),b=device('jd-breath');
+  p.tracks[0].plugins=[a,classic,b];
+  const snap=vocalToProduction(p);
+  const channel=snap.mixerChannels.find(ch=>ch.jdSourceId===p.tracks[0].id)!;
+  assert.equal(channel.jdClassicSlots,1);
+  assert.deepEqual(productionToVocal(snap,p).tracks[0].plugins,[a,classic,b]);
+  channel.jdRack=Array.from({length:16},()=>device('jd-filter'));
+  assert.throws(()=>productionToVocal(snap,p),/16 slots/);
+});

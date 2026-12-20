@@ -142,6 +142,12 @@ test(
         await page.locator('.jd-rack summary').filter({ hasText: 'JD Chorus' }).innerText(),
         /Off/,
       );
+      await page.getByLabel('Add JD effect').selectOption('jd-vocal-align');
+      await page.locator('.jd-rack summary').filter({ hasText: 'JD Vocal Align' }).click();
+      await page.getByLabel('Route', {exact:true}).selectOption('master');
+      await page.getByLabel('Add JD effect').selectOption('jd-dither');
+      await page.getByLabel('Route', {exact:true}).selectOption('insert');
+      await page.locator('.jd-rack summary').filter({hasText:'JD Vocal Align'}).waitFor();
       await page.evaluate(() => window.showVocal());
       const dialog = page.getByRole('dialog', { name: 'JD Suite' });
       await dialog.waitFor();

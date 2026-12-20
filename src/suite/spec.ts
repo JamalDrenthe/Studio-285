@@ -613,7 +613,9 @@ export const automatable = (id: DeviceId, k: string) =>
    (id === 'jd-transient' && (k === 'punch' || k === 'sustain')) ||
    (id === 'jd-dynamic-eq' && (k === 'rangeDb' || k === 'ratio')) ||
    (['jd-master-eq','jd-linear-eq','jd-eq'].includes(id) && ['lowGain', 'midGain', 'highGain'].includes(k)) ||
-   (id === 'jd-compressor' && k === 'ratio') ||
+   (['jd-smart','jd-auto-master'].includes(id) && k==='targetDb') ||
+   (['jd-filter','jd-ring','jd-band-width','jd-harmonics'].includes(id) && k==='frequency') ||
+   (['jd-master-comp','jd-compressor'].includes(id) && k === 'ratio') ||
    ((id === 'jd-clipper' || id === 'jd-saturator') && k === 'drive') ||
    (id === 'jd-stereo' && k === 'width') ||
    k === 'rate' || [
