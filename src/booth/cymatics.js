@@ -144,12 +144,12 @@ mat3 rotationMatrix(float pitch, float yaw) {
   return ry * rx;
 }
 
-vec3 studioPalette(float t, float centroid) {
+vec3 studioPalette(float t, float spectralCenter) {
   vec3 deep = vec3(0.03, 0.06, 0.11);
   vec3 cyan = vec3(0.16, 0.78, 0.96);
   vec3 emerald = vec3(0.18, 0.92, 0.68);
   vec3 amber = vec3(0.98, 0.66, 0.22);
-  vec3 mid = mix(cyan, emerald, clamp(centroid, 0.0, 1.0));
+  vec3 mid = mix(cyan, emerald, clamp(spectralCenter, 0.0, 1.0));
   return mix(deep, mix(mid, amber, smoothstep(0.55, 1.0, t)), clamp(t, 0.0, 1.0));
 }
 
@@ -294,7 +294,7 @@ vec3 renderVolumetric3DAnd4D(vec2 uvCentered, bool is4D) {
   float fresnel = pow(1.0 - abs(dot(hitNormal, -rd)), 3.5);
   vec3 rimGlow = fresnel * vec3(0.20, 0.62, 0.86) * 0.45;
 
-  return mix(bg, accumCol, accumAlpha) + rimGlow;
+  return bg * (1.0 - accumAlpha) + accumCol + rimGlow;
 }
 
 void main() {

@@ -126,6 +126,7 @@ export function Stage(props: {
         : 'DESIGN PREVIEW · ' + s.axis.join(' / ');
       r.draw(s, f, state, mode === '4d' ? build4DSlices(s, values, state.time, 'Vocal', false, 0) : null);
       canvas.dataset.drawn = s.id;
+      canvas.dataset.dimension = mode;
       canvas.dataset.backend = state.cymaticGLReady ? 'webgl' : 'canvas';
     }
     raf = requestAnimationFrame(draw);
