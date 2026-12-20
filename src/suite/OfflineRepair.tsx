@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 export function OfflineRepair() {
+  const [strength, setStrength] = useState(25);
   const [mode, choose] = useState('speech'),
     [status, message] = useState('');
   const [result, set] = useState<{ main: string; rest: string; name: string }>();
@@ -52,7 +53,7 @@ export function OfflineRepair() {
           cancel();
         }
       };
-      w.postMessage({ left, right, mode }, [left.buffer, right.buffer]);
+      w.postMessage({ left, right, mode, strength }, [left.buffer, right.buffer]);
     } catch (e) {
       if (v === version.current) message(String(e));
     }
@@ -78,6 +79,23 @@ export function OfflineRepair() {
         Local file · 90 s max. Speech enhancement can remove music. The split separates sustained and
         transient sound.
       </p>
+      {mode === 'speech' && (
+        <label>
+          Noise reduction mix · {strength}%
+          <input
+            type="range"
+            min={0}
+            max={100}
+            value={strength}
+            onChange={(e) => {
+              cancel();
+              set(undefined);
+              message('');
+              setStrength(Number(e.target.value));
+            }}
+          />
+        </label>
+      )}
       <label>
         Process local audio
         <input
@@ -86,6 +104,7 @@ export function OfflineRepair() {
           onChange={(e) => {
             const f = e.target.files?.[0];
             if (f) void run(f);
+            e.target.value = '';
             e.target.value = '';
           }}
         />

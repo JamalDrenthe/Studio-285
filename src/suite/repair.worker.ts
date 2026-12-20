@@ -13,7 +13,14 @@ self.onmessage = async ({ data }) => {
       if (mode === 'voice') {
         const mono = denoise(left.map((x, i) => (x + right[i]) / 2));
         main = [mono, mono];
-      } else main = [denoise(left), denoise(right)];
+      } else {
+        const amount = Math.max(0, Math.min(1, data.strength / 100));
+        main = [left, right].map((source) => {
+          const wet = denoise(source);
+          for (let i = 0; i < wet.length; i++) wet[i] = source[i] + amount * (wet[i] - source[i]);
+          return wet;
+        });
+      }
     }
     const rest = [left, right].map((x, ch) => x.map((v, i) => v - main[ch][i]));
     let peak = 1;

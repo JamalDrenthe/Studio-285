@@ -66,3 +66,16 @@ Run node --import tsx scripts/profile-suite-extensions.ts. Node 24, one warmup, 
 | Creative | 13 | 71 | 85 | 174 |
 | Mastering | 7 | 70 | 80 | 153 |
 | Local DSP and legacy after FIR update | 9 | 58 | 65 | 128 |
+
+## Speech repair strength
+
+Run node --import tsx scripts/measure-speech-repair.mjs on a host with FFmpeg and the flite filter. This optional development check generates one synthetic utterance and deterministic additive noise. It measures scale invariant signal to distortion ratio against clean synthesized speech. Higher is better for this signal. The example is not evidence about real singers or music.
+
+| Input SNR | Dry | 25% | 50% | 75% | 100% |
+| --- | --- | --- | --- | --- | --- |
+| 0 | 0.01 | 1.96 | 4.37 | 7.07 | 8.62 |
+| 5 | 4.99 | 7.07 | 9.53 | 11.90 | 12.42 |
+| 10 | 10.01 | 11.97 | 13.82 | 14.70 | 13.84 |
+| 20 | 20.01 | 20.77 | 19.35 | 17.04 | 14.82 |
+
+Chose a conservative 25% initial stereo repair blend because full suppression damaged the cleaner test. This control does not affect the separate center extraction or harmonic separation modes.

@@ -41,8 +41,13 @@ Open in Vocal Studio een JD effect. Kies in Production de mixer, een insert en d
 | 1fa10f9 | RNNoise en harmonische scheiding |
 | 4f49941 | Lokale mixreview en rangschikking van samples |
 | f5478bc | Automatisering, realtimecontrole en MIDI test |
+| 8e25982 | Profielmetingen, grenzen en actualisering van het plan |
+| 9c3205e | Gecompenseerde Legacy verwerking en vergelijking met de offline bron |
 
 ## Work log
+
+Spraakherstel. Een reproduceerbare test op 6,6 seconden synthetische spraak toonde schade bij volledige onderdrukking op relatief schoon geluid. De nieuwe regelaar start op 25 procent. Zie AUDIO_ENGINE_AUDIT.md voor de vier ruisniveaus en alle meetwaarden. Chromium controleerde de regelaar en WAV export. Alle 62 gerichte tests geslaagd. Runs 225 en 226 geslaagd.
+
 
 Legacy vervolg na 8e25982. Heavy & Wide corrigeert nu de frequentierespons. Alle vier gelabelde benaderingen bij volledige sterkte vergeleken met de bestaande JD offline keten op 44,1 en 48 kHz. De maximale absolute afwijking bleef onder 0,00001 op de stereotest. Lokaal 62 tests geslaagd. De vorige versies 6d453c8 en ca24de7 hadden typefouten die in f02153c en 6a138b4 zijn opgelost. Beide herstelruns zijn geslaagd.
 

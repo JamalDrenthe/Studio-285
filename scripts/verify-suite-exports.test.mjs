@@ -275,6 +275,10 @@ test(
         );
       });
       const file = { name: 'fixture.wav', mimeType: 'audio/wav', buffer: Buffer.from(fixture) };
+      const amount = page.getByRole('slider', { name: /Noise reduction mix/ });
+      assert.equal(await amount.inputValue(), '25');
+      await amount.press('ArrowRight');
+      assert.equal(await amount.inputValue(), '26');
       await page.getByLabel('Process local audio').setInputFiles(file);
       const main = page.getByRole('link', { name: 'Main WAV' });
       await main.waitFor();
