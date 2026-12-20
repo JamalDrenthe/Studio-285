@@ -108,14 +108,14 @@ test('JD instruments can be selected and record MIDI in Vocal Studio and Product
     await page.evaluate(()=>window.finishFixtureMic());
     await page.waitForFunction(()=>window.fixtureTracksStopped===1);
     await page.setViewportSize({width:320,height:780});
-    await btn('Kwintencirkel').click();
-    const wheel=tools.getByRole('group',{name:'Kwintencirkel 12 toonsoorten'});
+    await btn('Circle of fifths').click();
+    const wheel=tools.getByRole('group',{name:'Circle of fifths with 12 keys'});
     await wheel.waitFor();
     const widths=await tools.evaluate(el=>({visible:el.clientWidth,content:el.scrollWidth}));
     assert.ok(widths.content<=widths.visible+1,'harmony tools fit handheld screens');
     await wheel.getByRole('button',{name:/G Major/}).focus();
     await page.keyboard.press('Enter');
-    await tools.getByRole('heading',{name:/Kwintencirkel.*G Major/}).waitFor();
+    await tools.getByRole('heading',{name:/Circle of fifths.*G Major/}).waitFor();
     assert.deepEqual(errors,[]);
   } finally {await browser?.close();await server.close();}
 });

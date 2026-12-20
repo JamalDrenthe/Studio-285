@@ -10,6 +10,8 @@ declare function registerProcessor(name: string, c: typeof AudioWorkletProcessor
 class SuiteNode extends AudioWorkletProcessor {
   fx: Processor;
   origin: number;
+  private positions: {frame:number;origin:number;map?:TempoMap}[]=[];
+  private cursor=0;
   done = false;
   stamp = 0;
   peak = 0;
@@ -23,6 +25,8 @@ class SuiteNode extends AudioWorkletProcessor {
   pos = 0;
   delay: number;
   // Non-invasive telemetry accumulators (never affect audio output)
+  compressorMeter = false;
+  minimumGain = 1;
   tCount = 0;
   tDryPeak = 0;
   tOutPeak = 0;
@@ -38,6 +42,7 @@ class SuiteNode extends AudioWorkletProcessor {
     const { d, bpm, segments, origin, beat, beats, telemetry } = options.processorOptions;
     this.origin = origin;
     this.fx = new Processor(d, sampleRate, new TempoMap(bpm, segments), beat, beats);
+    this.compressorMeter = telemetry === true && (d.id === 'jd-compressor' || d.id === 'jd-master-comp');
     this.measurement = d.id === 'jd-guard';
     this.telemetry =
       telemetry === true && (d.id === 'jd-space' || d.id === 'jd-echo' || d.id === 'jd-clean' || d.id === 'jd-grid');
@@ -46,6 +51,15 @@ class SuiteNode extends AudioWorkletProcessor {
     this.reference = new Float32Array(this.delay + 1);
     this.port.onmessage = (e) => {
       if (e.data === 'dispose') this.done = true;
+      else if(e.data?.position){
+        const {frame,origin,tempo}=e.data.position;
+        if(!Number.isSafeInteger(frame)||!Number.isFinite(origin))return;
+        // A new transport edit supersedes any future wraps scheduled during lookahead.
+        this.positions=this.positions.slice(this.cursor).filter(p=>p.frame<frame);
+        this.cursor=0;
+        this.positions.push({frame,origin,map:tempo&&new TempoMap(tempo.bpm,tempo.segments)});
+        if(e.data.position.ack)this.port.postMessage({scheduledFrame:frame});
+      }
       else if (typeof e.data?.parameter === 'string') this.fx.setParameter(e.data.parameter, e.data.value);
       else if (e.data?.patterns) this.fx.setPatterns(e.data.patterns);
     };
@@ -58,12 +72,25 @@ class SuiteNode extends AudioWorkletProcessor {
       fx = this.fx,
       id = fx.d.id;
     for (let i = 0; i < out[0].length; i++) {
+      while(this.cursor<this.positions.length&&currentFrame+i>=this.positions[this.cursor].frame){
+        const position=this.positions[this.cursor++];
+        this.origin=position.origin;
+        if(position.map)fx.retime(position.map);
+      }
       const l = a[0]?.[i] ?? 0,
         r = a[1]?.[i] ?? l,
         t = (currentFrame + i) / sampleRate + this.origin;
       fx.run(l, r, t, w?.[0]?.[i], w?.[1]?.[i]);
       out[0][i] = fx.l;
       out[1][i] = fx.r;
+      if (this.compressorMeter && t >= 0) {
+        this.minimumGain = Math.min(this.minimumGain,fx.gr);
+        if (++this.tCount >= sampleRate / 30) {
+          this.port.postMessage({ reductionDb: -20*Math.log10(Math.max(1e-6,this.minimumGain)), t });
+          this.tCount = 0;
+          this.minimumGain = 1;
+        }
+      }
       if (this.telemetry && t >= 0) {
         const dryAbs = Math.max(Math.abs(l), Math.abs(r));
         const outAbs = Math.max(Math.abs(fx.l), Math.abs(fx.r));
@@ -153,7 +180,12 @@ class SuiteNode extends AudioWorkletProcessor {
     if (this.measurement) {
       const gain = 10 ** (fx.d.params.input / 20);
       for (let i = 0; i < out[0].length; i++) {
-        const l = a[0]?.[i] ?? 0,
+        while(this.cursor<this.positions.length&&currentFrame+i>=this.positions[this.cursor].frame){
+        const position=this.positions[this.cursor++];
+        this.origin=position.origin;
+        if(position.map)fx.retime(position.map);
+      }
+      const l = a[0]?.[i] ?? 0,
           r = a[1]?.[i] ?? l,
           t = (currentFrame + i - this.delay) / sampleRate + this.origin;
         this.reference[this.pos] = Math.max(Math.abs(l), Math.abs(r)) * gain;

@@ -1,3 +1,4 @@
+import { uiEn } from '../i18n/en';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Compass, Mic, MicOff, Volume2, X } from 'lucide-react';
 import { createInstrumentInstance } from './catalog';
@@ -242,7 +243,7 @@ export const StudioToolsModal: React.FC<StudioToolsModalProps> = ({
     osc.connect(g).connect(dest);
     osc.start(t);
     osc.stop(t + 0.9);
-    setStatusMsg(`Referentietoon ${hz.toFixed(1)} Hz afgespeeld.`);
+    setStatusMsg(`${uiEn.referencePlayed} ${hz.toFixed(1)} Hz.`);
   };
 
   const auditionChord = async (rootSemi: number, intervals: number[], label: string) => {
@@ -299,11 +300,11 @@ export const StudioToolsModal: React.FC<StudioToolsModalProps> = ({
             aria-pressed={tab === 'fifths'}
             onClick={() => { stopTuner(); setTab('fifths'); }}
           >
-            <Compass size={14} /> Kwintencirkel
+            <Compass size={14} /> {uiEn.fifths}
           </button>
         </div>
         <button type="button" className="jdi-btn" onClick={onClose} aria-label="Sluit hulpmiddelen">
-          <X size={15} /> Sluiten
+          <X size={15} /> {uiEn.close}
         </button>
       </header>
 
@@ -401,7 +402,7 @@ export const StudioToolsModal: React.FC<StudioToolsModalProps> = ({
                   {tunerReading
                     ? `${cents >= 0 ? '+' : ''}${cents} cents · ${tunerReading.hz.toFixed(1)} Hz (A4=${a4} Hz)`
                     : micActive
-                      ? 'Geen signaal · speel of zing een toon'
+                      ? uiEn.noPitch
                       : 'Tuner in rust · klik Start Microfoon'}
                 </div>
               </div>
@@ -410,10 +411,10 @@ export const StudioToolsModal: React.FC<StudioToolsModalProps> = ({
         )}
 
         {tab === 'fifths' && (
-          <section className="jdi-panel" aria-label="JD Kwintencirkel voor toonsoorten en akkoorden">
+          <section className="jdi-panel" aria-label={uiEn.fifthsHelp}>
             <div className="jdi-row">
               <div>
-                <h2 style={{ margin: 0, fontSize: 19, color: '#38bdf8' }}>JD Kwintencirkel · {activeKeyName}</h2>
+                <h2 style={{ margin: 0, fontSize: 19, color: '#38bdf8' }}>{uiEn.fifthsTitle} · {activeKeyName}</h2>
                 <small style={{ color: '#94a3b8' }}>
                   Kies een toonsoort op de cirkel, luister diatonische akkoorden voor en stel direct in als projecttoonsoort.
                 </small>
@@ -445,7 +446,7 @@ export const StudioToolsModal: React.FC<StudioToolsModalProps> = ({
                         root: selectedRoot,
                         mode: selectedMode,
                         allowed: selectedMode === 'major' ? [0, 2, 4, 5, 7, 9, 11] : [0, 2, 3, 5, 7, 8, 10],
-                        source: 'JD Kwintencirkel',
+                        source: uiEn.fifthsTitle,
                         locked: false,
                       });
                       setStatusMsg(`Projecttoonsoort ingesteld op ${activeKeyName}.`);
@@ -458,7 +459,7 @@ export const StudioToolsModal: React.FC<StudioToolsModalProps> = ({
             </div>
 
             <div className="jdi-fifths-layout">
-              <svg viewBox="0 0 280 280" style={{ width: '100%', maxWidth: 280, margin: 'auto' }} role="group" aria-label="Kwintencirkel 12 toonsoorten">
+              <svg viewBox="0 0 280 280" style={{ width: '100%', maxWidth: 280, margin: 'auto' }} role="group" aria-label={uiEn.fifthsKeys}>
                 <circle cx="140" cy="140" r="122" fill="rgba(15,23,42,0.75)" stroke="rgba(148,163,184,0.22)" strokeWidth="1.5" />
                 <circle cx="140" cy="140" r="78" fill="rgba(10,16,28,0.85)" stroke="rgba(148,163,184,0.18)" strokeWidth="1" />
                 {fifthsItems.map((item, idx) => {
@@ -565,7 +566,7 @@ export const StudioToolsModal: React.FC<StudioToolsModalProps> = ({
           {statusMsg}
         </span>
         <button type="button" className="jdi-btn is-primary" onClick={onClose}>
-          Sluiten
+          {uiEn.close}
         </button>
       </footer>
     </dialog>

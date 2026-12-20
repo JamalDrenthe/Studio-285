@@ -1,0 +1,12 @@
+.jd-block,.jd-block-list{background:#0b1626;color:#d4e4ff;padding:6px;border:1px solid #2d455d;border-radius:6px;font:12px system-ui}
+.jd-block summary,.jd-block-list summary{cursor:pointer;color:#79e8cf}
+.jd-block fieldset{min-width:0;margin:0;padding:5px;border:none}
+.jd-block.jd-block label{display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin:5px 0}
+.jd-block.jd-block input[type=number]{width:68px;background:#152b44;font:12px monospace;padding:4px}
+.jd-block.jd-block input[type=range]{flex:1;min-width:64px;accent-color:#69f2ce}
+.jd-block-list{flex:none;max-height:24dvh;overflow:auto}
+.jd-block-list>div{display:grid;grid-template-columns: minmax(75px,25%) 1fr;gap:6px;margin-block:4px}
+.jd-block-list button{color:#dce7ff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}
+.jd-block-track{background:repeating-linear-gradient(90deg,#17324c,#17324c 1px,#0d1d32 1px,#0d1d32 12.5%);position:relative;height:32px;overflow:hidden}
+.jd-block-track>*{height:100%;position:absolute;top:0;background:#19595a;border-inline:1px solid #6be4ce;border-radius:4px;color:#dcfffa}
+.jd-block-list .jd-block-track>button{border-inline:4px solid #65d8c6;min-width:8px}.jd-block-list dialog button{white-space:normal;overflow-wrap:anywhere}

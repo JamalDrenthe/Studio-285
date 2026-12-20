@@ -24,7 +24,7 @@ test('JD Tune X close is visible in narrow layouts, preserves settings, and stil
       await page.setViewportSize(viewport);
       const dialog=await open();
       if(viewport.width===667)await dialog.getByRole('button',{name:'Vergroten',exact:true}).click();
-      const close=dialog.getByRole('button',{name:'Sluiten',exact:true});
+      const close=dialog.getByRole('button',{name:'Close',exact:true});
       const box=await close.boundingBox();
       assert.ok(box&&box.height>=44&&box.width>=44&&box.x>=0&&box.y>=0&&box.x+box.width<=viewport.width&&box.y+box.height<=viewport.height);
       const preset=dialog.getByRole('combobox',{name:'Preset',exact:true});

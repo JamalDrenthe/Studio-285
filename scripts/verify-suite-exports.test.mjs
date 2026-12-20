@@ -18,13 +18,13 @@ test(
           },
           load(id) {
             if (id === '/fixture-ui.js')
-              return "export {createElement} from 'react';export {createRoot} from 'react-dom/client'";
+              return "export {unzipSync} from 'fflate';export {createElement} from 'react';export {createRoot} from 'react-dom/client'";
           },
         },
       ],
       server: { host: '127.0.0.1', port: 0, hmr: false },
       optimizeDeps: {
-        include: ['react', 'react-dom/client', 'react/jsx-runtime', '@audio/dynamics-limiter'],
+        include: ['react', 'react-dom/client', 'react/jsx-runtime', '@audio/dynamics-limiter','@breezystack/lamejs','fflate'],
         entries: [
           'src/suite/Editor.tsx',
           'src/vocal/audio.ts',
@@ -49,6 +49,65 @@ test(
         return url.startsWith(origin + '/') || url.startsWith('blob:') ? route.continue() : route.abort();
       });
       await page.goto(origin + '/fixture');
+      const windows=await page.evaluate(async()=>{
+        const {device}=await import('/src/suite/spec.ts');
+        const {suiteGraph,prepareSuite}=await import('/src/suite/graph.ts');
+        const {TempoMap}=await import('/src/tempo/tempoMap.ts');
+        const comp=device('jd-compressor');
+        Object.assign(comp.params,{threshold:-36,ratio:1,attack:1,mix:100,out:0});
+        comp.automation={ratio:{shape:'step',points:[[0,1],[480,10]]}};
+        const ctx=new OfflineAudioContext(2,48000,48000);
+        const routing={tempo:{bpm:120},tracks:[[comp]],aux:[{}]};
+        await prepareSuite(ctx,routing);
+        const rack=suiteGraph(ctx,routing,0,.3);
+        const input=ctx.createConstantSource();input.offset.value=.5;
+        rack.insert(input,0).connect(ctx.destination);input.start();
+        // Seek past tick 480, wrap to zero at 100 ms and again at 500 ms.
+        const port=rack.controls.get(comp.uid).port;
+        const queued=new Promise((resolve,reject)=>{
+          const timeout=setTimeout(()=>reject(Error('Worklet clock was not queued')),3000);
+          port.onmessage=({data})=>{if(data.scheduledFrame===24000){clearTimeout(timeout);resolve()}};
+        });
+        rack.reposition(.1,0);
+        rack.reposition(.5,0,new TempoMap(60));
+        const paused=ctx.suspend(.02),rendered=ctx.startRendering();
+        await paused;await queued;await ctx.resume();
+        const samples=(await rendered).getChannelData(0);
+        rack.close();
+        return [.08,.17,.32,.4,.48,.56,.81,.97].map(at=>samples[Math.round(at*48000)]);
+      });
+      for(const [i,x] of windows.entries())
+        assert.ok([0,3,4].includes(i)?x>0&&x<.05:Math.abs(x-.5)<.001,JSON.stringify(windows));
+      const routeCheck = await page.evaluate(async () => {
+        const { device } = await import('/src/suite/spec.ts');
+        const { prepareSuite, suiteGraph } = await import('/src/suite/graph.ts');
+        const room=device('jd-space'),comp=device('jd-compressor');
+        comp.sidechain='lead';
+        async function render(pre, detector) {
+          const ctx=new OfflineAudioContext(2,48000,48000);
+          const routing={tempo:{bpm:120},sources:['lead','music'],tracks:[[],[comp]],
+            suite:{v:1,master:[],returns:detector?[]:[room]},aux:[{[room.uid]:40},{}],preAux:[pre?[room.uid]:[],[]]};
+          await prepareSuite(ctx,routing);
+          const graph=suiteGraph(ctx,routing,0,0);
+          const lead=ctx.createOscillator(),music=ctx.createOscillator();
+          const source=graph.insert(lead,0),post=ctx.createGain();
+          post.gain.value=0;
+          source.connect(post);
+          graph.send(post,0,source);
+          graph.returns(ctx.destination);
+          if(detector){
+            const level=ctx.createGain();level.gain.value=0.01;
+            music.connect(level);graph.insert(level,1).connect(ctx.destination);music.start();
+          }
+          if(detector!==2)lead.start();
+          const data=(await ctx.startRendering()).getChannelData(0);
+          graph.close();
+          return data.slice(12000).reduce((a,v)=>a+v*v,0);
+        }
+        return [await render(false,0),await render(true,0),await render(false,1),await render(false,2)];
+      });
+      assert.equal(routeCheck[0],0);
+      assert.ok(routeCheck[1]>0 && routeCheck[2]<routeCheck[3]*.9,JSON.stringify(routeCheck));
       const measured = await page.evaluate(async () => {
         const { device } = await import('/src/suite/spec.ts');
         const { Processor } = await import('/src/suite/dsp.ts');
@@ -177,6 +236,207 @@ test(
         [48000, 44100, 48000, 44100],
       );
       assert.ok(output.every((x) => x.channels === 2 && x.power > 0));
+      const decoded=await page.evaluate(async()=>{
+        const {audio,p}=window.fixture;
+        const {encodeStudioMp3}=await import('/src/utils/studioFileExport.ts');
+        const {dawAudioEngine}=await import('/src/audio/DawAudioEngine.ts');
+        const output=[];
+        for(const wav of [await audio.export(p),await dawAudioEngine.exportArrangementWav()]){
+          const mp3=await encodeStudioMp3(wav);
+          const decoder=new OfflineAudioContext(2,1,48000);
+          const a=await decoder.decodeAudioData(await wav.arrayBuffer()),b=await decoder.decodeAudioData(await mp3.arrayBuffer());
+          const rms=x=>Math.sqrt(x.getChannelData(0).reduce((s,v)=>s+v*v,0)/x.length);
+          output.push([a.numberOfChannels,b.numberOfChannels,a.duration,b.duration,rms(a),rms(b)])
+        }
+        return output
+      });
+      for(const [a,b,t,u,x,y] of decoded){
+        assert.ok(a===2&&b===2&&Math.abs(t-u)<.1&&x>0&&y>0&&Math.abs(20*Math.log10(x/y))<3,JSON.stringify(decoded))
+      }
+      await page.evaluate(async()=>{
+        const {p,useDawStore}=window.fixture;
+        const {device}=await import('/src/suite/spec.ts');
+        const {vocalToProduction,productionToVocal}=await import('/src/vocal/sharedArrangement.ts');
+        const {anchorBlock,placeBlock,readBlock}=await import('/src/suite/effectBlock.ts');
+        const {followVocalClips}=await import('/src/vocal/anchors.ts');
+        const slot=anchorBlock(placeBlock(device('jd-compressor'),{start:120,end:640,rise:36,fall:36,mix:80}),p.clips[0].id);
+        const saved=useDawStore.getState();
+        const session={...p,tracks:[{...p.tracks[0],plugins:[slot]}]};
+        try{
+          const snapshot=vocalToProduction(session);
+          const clip=snapshot.playlistClips.find(c=>c.id===p.clips[0].id);
+          useDawStore.setState(snapshot);
+          useDawStore.getState().movePlaylistClip(clip.id,clip.trackId,3);
+          const returned=productionToVocal(JSON.parse(JSON.stringify(useDawStore.getState())),session);
+          const start=s=>readBlock(s.tracks[0].plugins[0].automation.mix).start;
+          if(start(returned)!==7800)throw Error('Playlist anchor did not follow clip');
+          const moved=followVocalClips(returned,{...returned,clips:returned.clips.map(c=>({...c,start:1}))});
+          if(start(moved)!==2040||start(returned)!==7800)throw Error('Vocal clip offset lost');
+        }finally{useDawStore.setState(saved,true)}
+      });
+      const blockLevels=await page.evaluate(async()=>{
+        const {audio,p,useDawStore}=window.fixture;
+        const {device}=await import('/src/suite/spec.ts');
+        const {placeBlock}=await import('/src/suite/effectBlock.ts');
+        const {vocalToProduction}=await import('/src/vocal/sharedArrangement.ts');
+        const {dawAudioEngine}=await import('/src/audio/DawAudioEngine.ts');
+        const {encodeStereoWav}=await import('/src/audio/wavExport.ts');
+        const saved=useDawStore.getState(),levels=[];
+        try{
+          const effects=[0,160].map(shift=>{
+            const d=device('jd-compressor');
+            Object.assign(d.params,{ratio:1,out:-6});
+            return placeBlock(d,{start:180+shift,end:630+shift,rise:48,fall:48,mix:100});
+          });
+          for(const enabled of [false,true]){
+            const session={...p,suite:undefined,tracks:[{...p.tracks[0],plugins:effects.map(d=>({...d,enabled}))}]};
+            const snapshot=JSON.parse(JSON.stringify(vocalToProduction(session)));
+            useDawStore.setState(snapshot);
+            for(const wav of [encodeStereoWav(await audio.renderMix(session,0)),await dawAudioEngine.exportArrangementWav()]){
+              const view=new DataView(await wav.arrayBuffer()),rate=view.getUint32(24,true);
+              levels.push([.045,.24,.455].map(at=>{
+                let sum=0;
+                for(let i=Math.round(rate*at);i<Math.round(rate*(at+.022));i++)sum+=view.getInt16(44+4*i,true)**2;
+                return sum;
+              }));
+            }
+          }
+        }finally{useDawStore.setState(saved)}
+        return levels;
+      });
+      for(const i of [0,1])for(const [k,target] of [0,-12,0].entries()){
+        const measured=10*Math.log10(blockLevels[i+2][k]/blockLevels[i][k]);
+        assert.ok(Math.abs(measured-target)<.2,JSON.stringify(blockLevels));
+      }
+      const stems=await page.evaluate(async()=>{
+        const {audio,p,useDawStore}=window.fixture;
+        const {unzipSync}=await import('/fixture-ui.js');
+        const {stemArchive}=await import('/src/vocal/stems.ts');
+        const {vocalToProduction}=await import('/src/vocal/sharedArrangement.ts');
+        const {dawAudioEngine}=await import('/src/audio/DawAudioEngine.ts');
+        const {track}=await import('/src/vocal/model.ts');
+        const saved=useDawStore.getState();
+        const tracks=['Early','Late'].map((name,i)=>({...track(name,i,'Flat'),volume:-12}));
+        const clips=tracks.map((t,i)=>({...p.clips[0],track:t.id,id:'stem'+i,start:i*.75}));
+        const session={...p,tracks,clips,suite:undefined};
+        const before=JSON.stringify(session);
+        const snapshot=vocalToProduction(session);
+        const ids=snapshot.playlistTracks.filter(row=>row.vocalTrackId).map(row=>row.mixerInsert);
+        const results=[];
+        try{
+          useDawStore.setState(snapshot);
+          for(const clip of snapshot.playlistClips)dawAudioEngine.decodedAssets.set(clip.audioAssetId,audio.assets.get('fixture'));
+          for(const vocal of [true,false]){
+            const render=(signal,notify)=>vocal?stemArchive(session,audio,.25,notify,signal):dawAudioEngine.exportMixerStems(ids,signal,notify);
+            const ctl=new AbortController();
+            let stopped=false,count=0;
+            try{await render(ctl.signal,()=>{if(++count===2)ctl.abort()})}
+            catch(e){if(e.name!=='AbortError')throw e;stopped=true}
+            if(!stopped||count!==2)throw Error('Partial archive returned on cancel');
+            const zip=await render(new AbortController().signal,()=>{});
+            const data=unzipSync(new Uint8Array(await zip.arrayBuffer()));
+            const decoder=new OfflineAudioContext(2,1,vocal?48000:44100);
+            const files=[];
+            for(const [name,bytes] of Object.entries(data)){
+              const wave=await decoder.decodeAudioData(bytes.slice().buffer);
+              const x=wave.getChannelData(0),rate=wave.sampleRate;
+              const energy=at=>x.slice(Math.round(at*rate),Math.round((at+.15)*rate)).reduce((a,v)=>a+v*v,0);
+              files.push({name,rate,length:wave.length,early:energy(.1),late:energy(.85)});
+            }
+            results.push(files);
+          }
+          if(JSON.stringify(session)!==before||useDawStore.getState().mixerChannels!==snapshot.mixerChannels)
+            throw Error('Stem export changed project');
+        }finally{useDawStore.setState(saved)}
+        return results;
+      });
+      for(const [i,files] of stems.entries()){
+        assert.equal(files.length,2);
+        const early=files.find(f=>f.name.includes('Early')),late=files.find(f=>f.name.includes('Late'));
+        assert.equal(early.length,late.length);
+        assert.equal(early.rate,i?44100:48000);
+        assert.ok(i?early.length>=5.25*44100:early.length===72000,JSON.stringify(files));
+        assert.ok(early.early>0&&late.late>0&&late.early===0,JSON.stringify(files));
+      }
+      const stacks=await page.evaluate(async()=>{
+        const {audio,p,useDawStore}=window.fixture;
+        const {track}=await import('/src/vocal/model.ts');
+        const {vocalToProduction,productionToVocal}=await import('/src/vocal/sharedArrangement.ts');
+        const {dawAudioEngine}=await import('/src/audio/DawAudioEngine.ts');
+        const {encodeStereoWav}=await import('/src/audio/wavExport.ts');
+        const tracks=[0,1,2].map(i=>({...track('Drum '+i,i,'Flat'),bus:'Music',volume:-18}));
+        const clips=tracks.map((t,i)=>({...p.clips[0],track:t.id,id:'drum'+i}));
+        const saved=useDawStore.getState();
+        const results=[];
+        try{
+        for(const kind of ['folder','sum']){
+          const group={kind,id:'kit',members:tracks.map(t=>t.id),db:-12,name:'Drums',mute:false};
+          const session={...p,tracks,clips,suite:{v:1,master:[],returns:[],stacks:[group]}};
+          const snapshot=JSON.parse(JSON.stringify(vocalToProduction(session)));
+          if(productionToVocal(snapshot,session).suite.stacks[0].members.join()!==group.members.join())throw Error('Stack lost');
+          const native=structuredClone(snapshot);
+          const inserts=native.playlistTracks.filter(row=>row.vocalTrackId).map(row=>row.mixerInsert);
+          const strips=inserts.map(id=>native.mixerChannels.find(ch=>ch.id===id));
+          for(const row of native.playlistTracks)delete row.vocalTrackId;
+          for(const ch of strips)delete ch.jdSourceId;
+          native.mixerChannels[0].jdSuite.stacks[0].members=inserts.map(id=>'insert:'+id);
+          const {device}=await import('/src/suite/spec.ts');
+          strips[1].jdRack=[{...device('jd-compressor'),sidechain:'insert:'+strips[0].id}];
+          const mapped=productionToVocal(native,session);
+          const restored=productionToVocal(JSON.parse(JSON.stringify(vocalToProduction(mapped))),mapped);
+          if(restored.suite.stacks[0].members.join()!==restored.tracks.map(t=>t.id).join()||
+            restored.tracks[1].plugins[0].sidechain!==restored.tracks[0].id)throw Error('Native insert addresses lost');
+          useDawStore.setState(snapshot);
+          for(const clip of snapshot.playlistClips)dawAudioEngine.decodedAssets.set(clip.audioAssetId,audio.assets.get('fixture'));
+          for(const wav of [encodeStereoWav(await audio.renderMix(session,0)),await dawAudioEngine.exportArrangementWav()]){
+            const data=new DataView(await wav.arrayBuffer());let sum=0;
+            for(let i=44;i<data.byteLength;i+=2)sum+=data.getInt16(i,true)**2;
+            results.push(sum)
+          }
+        }
+        }finally{useDawStore.setState(saved,true)}
+        return results
+      });
+      for(const i of [0,1])assert.ok(stacks[i]>0&&Math.abs(10*Math.log10(stacks[i+2]/stacks[i])+12)<.2,JSON.stringify(stacks));
+      const vocalProof=await page.evaluate(async()=>{
+        const {p,audio}=window.fixture;
+        const {shapeVoice,voicePair}=await import('/src/booth/VocalChain.tsx');
+        const {preset,session,track}=await import('/src/vocal/model.ts');
+        const {captureTake,swipe,activeComp,renderComp,recipe}=await import('/src/vocal/takes.ts');
+        const {vocalToProduction,productionToVocal}=await import('/src/vocal/sharedArrangement.ts');
+        const original=JSON.stringify(p);
+        const shaped=shapeVoice(p.tracks[0],preset('Clean Lead'),9,15);
+        const pair=await voicePair(p,p.clips[0],shaped,audio);
+        function energy({buffer,level}){
+          let sum=0;
+          for(let c=0;c<buffer.numberOfChannels;c++)for(const x of buffer.getChannelData(c))sum+=(x*level)**2;
+          return Math.sqrt(sum/(buffer.numberOfChannels*buffer.length))
+        }
+        let project=session();
+        const lead=track('Cycle fixture',0,'Flat');
+        project.tracks=[lead];project.clips=[];
+        const waves=new Map();
+        for(let i=1;i<=3;i++){
+          const wave=new AudioBuffer({length:48000,numberOfChannels:1,sampleRate:48000});
+          wave.getChannelData(0).fill(i/10);
+          const {take,next}=captureTake(project,lead,{start:0,end:1},wave,{runId:'test',folderId:'three',preserve:true,markers:[],partial:false,shiftMs:0,recordedAt:i});
+          waves.set(take.asset,wave);project=next;
+        }
+        let f=project.takeFolders[0];
+        f=swipe(f,f.takes[1],16000,32000);
+        f=swipe(f,f.takes[2],32000,48000);
+        project.takeFolders=[f];
+        const mixed=await renderComp(recipe(f),async k=>waves.get(k),true);
+        const restored=productionToVocal(JSON.parse(JSON.stringify(vocalToProduction(project))),project);
+        const folder=restored.takeFolders[0];
+        return {same:original===JSON.stringify(p),energy:pair.map(energy),diff:pair[0].buffer.getChannelData(0).some((x,i)=>Math.abs(x-pair[1].buffer.getChannelData(0)[i])>.0001),
+        order:activeComp(folder).segments.map(s=>f.takes.findIndex(t=>t.id===s.takeId)),id:folder.id,count:restored.clips.length,
+        samples:[8000,24000,40000].map(i=>Math.round(mixed.getChannelData(0)[i]*10))};
+      });
+      assert.ok(vocalProof.same&&vocalProof.diff&&vocalProof.energy[0]>0);
+      assert.ok(Math.abs(vocalProof.energy[0]-vocalProof.energy[1])<1e-6);
+      assert.equal(vocalProof.count,1);assert.equal(vocalProof.id,'three');
+      assert.deepEqual(vocalProof.order,[0,1,2]);assert.deepEqual(vocalProof.samples,[1,2,3]);
       for (const i of [0, 1]) assert.ok(output[i + 2].power < output[i].power * 0.5, JSON.stringify(output));
       await page.evaluate(async () => {
         window.cc = new EventTarget();

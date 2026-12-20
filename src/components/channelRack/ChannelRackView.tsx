@@ -1,3 +1,4 @@
+import { uiEn } from '../../i18n/en';
 import React, { useEffect, useState } from 'react';
 import {
   Activity,
@@ -296,14 +297,14 @@ export const ChannelRackView: React.FC = () => {
               onClick={() => setToolsTab('fifths')}
               className="px-2 py-0.5 rounded bg-[#0c111b] border border-cyan-400/35 text-cyan-200 hover:bg-cyan-500/20 cursor-pointer"
             >
-              Kwintencirkel
+              {uiEn.fifths}
             </button>
             <span>Step {currentStep + 1} / 32 • Swing {swing}%</span>
           </div>
         </div>
 
         {/* JD Playable Instruments Catalog Launcher */}
-        <section aria-label="JD Instrumenten toevoegen" className="shrink-0 border-b border-white/10 bg-[#101828] px-2.5 py-1.5 flex flex-wrap items-center gap-1.5 text-[10.5px]">
+        <section aria-label={uiEn.addInstrument} className="shrink-0 border-b border-white/10 bg-[#101828] px-2.5 py-1.5 flex flex-wrap items-center gap-1.5 text-[10.5px]">
           <span className="text-[10px] uppercase tracking-wider text-teal-300 font-semibold mr-1">+ JD Instrument:</span>
           {JD_INSTRUMENT_IDS.map((cid) => (
             <button
@@ -344,7 +345,7 @@ export const ChannelRackView: React.FC = () => {
                   }}
                   className="px-1.5 py-0.5 rounded text-[9.5px] bg-teal-500/20 border border-teal-400/40 text-teal-200 hover:bg-teal-500/30 cursor-pointer"
                 >
-                  {jdInst ? 'Speel' : '+ JD'}
+                  {jdInst ? uiEn.play : '+ JD'}
                 </button>
               </div>;
             })}

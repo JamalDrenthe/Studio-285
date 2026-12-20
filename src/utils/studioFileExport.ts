@@ -2,7 +2,7 @@ import { dawAudioEngine } from '../audio/DawAudioEngine';
 import { useDawStore } from '../store/useDawStore';
 import { buildStudioMidi } from './studioMidiExport';
 
-function download(data:Blob,name:string,extension:string) {
+export function download(data:Blob,name:string,extension:string) {
  const file=(name||'Studio 285').replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_').replace(/\.flp$/i,'');
  const url=URL.createObjectURL(data), anchor=document.createElement('a');
  anchor.href=url;anchor.download=file+'.'+extension;

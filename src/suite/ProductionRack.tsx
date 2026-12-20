@@ -1,8 +1,12 @@
+import {BlockEditor} from '../booth/Blocks';
+import {useWorkspace} from '../booth/workspace';
+import {insertKeys,sourceKey} from './detector';
+import { RoomRoute,openLane,useRackLocation } from '../booth/Routes';
 import { ResponsePanel } from './ResponsePanel';
 import { startAiMix } from '../components/ai/copilotEvents';
 import { Curve } from './Curves';
 import { barTick } from '../tempo/projectTempo';
-import { useState } from 'react';
+import { useState,useRef,useEffect } from 'react';
 import { useDawStore } from '../store/useDawStore';
 import { dawAudioEngine } from '../audio/DawAudioEngine';
 import { StudioKnob } from '../components/shared/StudioKnob';
@@ -37,10 +41,43 @@ export function ProductionRack({ channelId }: { channelId: number }) {
   );
   const [master, target] = useState(false);
   const [error, warn] = useState('');
+  const root=useRef<HTMLDetailsElement>(null);
+  const transportBusy=useDawStore(s=>s.isPlaying||s.isRecording);
+  const workspace=useWorkspace(s=>s.production);
+  useEffect(()=>{
+    if(workspace===3&&root.current){
+      root.current.open=true;
+      const room=root.current.querySelector<HTMLDetailsElement>('[data-room-route]');
+      if(room)room.open=true;
+    }
+  },[workspace,channelId]);
+  const location=useRackLocation(s=>s.current);
+  const project=useDawStore(s=>s.activeProjectId);
+  useEffect(()=>{
+    if(!location||location.channel!==channelId)return;
+    const clear=()=>useRackLocation.setState({current:undefined});
+    if(location.project!==project){clear();return}
+    if(location.master!==master){target(location.master);return}
+    const rack=root.current;
+    const panel=rack?.querySelectorAll<HTMLDetailsElement>('details[data-slot-uid]');
+    const item=panel&&Array.from(panel).find(el=>el.dataset.slotUid===location.uid);
+    if(rack&&item){
+      rack.closest('aside')?.querySelector<HTMLButtonElement>('button[aria-label="Expand Inspector"]')?.click();
+      rack.open=true;
+      item.open=true;
+      requestAnimationFrame(()=>{
+        const summary=item.querySelector('summary');
+        summary?.focus();
+        summary?.scrollIntoView({block:'nearest'});
+      });
+    }
+    clear();
+  },[location,channelId,master,project]);
   const index = master ? 0 : channels.findIndex((c) => c.id === channelId);
   const ch = channels[index];
   if (!ch) return null;
   const suite = ch.jdSuite ?? blank();
+  const allowedKeys=insertKeys(channels,ch);
   const rack = master ? suite.master : (ch.jdRack ?? []);
   const reserved = master ? 0 : (ch.jdClassicSlots ?? 0);
   function save(next: Device[]) {
@@ -58,11 +95,12 @@ export function ProductionRack({ channelId }: { channelId: number }) {
     return true;
   }
   return (
-    <details className="jd-rack">
+    <details className="jd-rack" ref={root}>
       <summary>JD Suite · {reserved + rack.length}/16</summary>
       <button type="button" onClick={() => startAiMix(undefined, true)}>
         AI Mix · local review
       </button>
+      {!master && <RoomRoute channelId={channelId}/>}
       <OfflineRepair />
       <Inspector
         label="Analyze mix"
@@ -128,11 +166,12 @@ export function ProductionRack({ channelId }: { channelId: number }) {
         const lane = editing?.uid === d.uid ? editing.key : '';
         const specialized = ['jd-key', 'jd-grid', 'jd-space', 'jd-clean', 'jd-guard'].includes(d.id);
         return (
-          <details key={d.uid}>
+          <details key={d.uid} data-slot-uid={d.uid}>
             <summary>
-              {i + 1} · {names[d.id]}
+              {i + 1} · {names[d.id]} {d.automation?.mix?.block?'◷':''}
               {!d.enabled ? ' · Off' : ''}
             </summary>
+            {!master&&<BlockEditor device={d} locked={transportBusy} apply={update} duplicate={next=>save([...rack,next])}/>}
             <button type="button" aria-pressed={!d.enabled} onClick={() => update({ enabled: !d.enabled })}>
               Bypass
             </button>
@@ -169,7 +208,7 @@ export function ProductionRack({ channelId }: { channelId: number }) {
                       onChange={(e) => update({ sidechain: e.target.value || undefined })}
                     >
                       <option value="">Internal</option>
-                      {channels.map((c) => (
+                      {channels.filter(c=>master||allowedKeys.has(sourceKey(c))).map((c) => (
                         <option key={c.id} value={c.jdSourceId ?? 'insert:' + c.id}>
                           {c.name}
                         </option>
@@ -214,6 +253,7 @@ export function ProductionRack({ channelId }: { channelId: number }) {
                     ),
                   )}
                 </div>
+                {lane && !master && <button type="button" onClick={()=>openLane(channelId,d.uid,lane)}>Edit in Playlist</button>}
                 {lane && fields[d.id][lane] && (
                   <Curve
                     key={lane}

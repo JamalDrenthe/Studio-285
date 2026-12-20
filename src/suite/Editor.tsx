@@ -1,3 +1,4 @@
+import {vocalKeys} from './detector';
 import { ResponsePanel } from './ResponsePanel';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, Disc3, Hourglass, RadioTower, Shield, SlidersHorizontal, X } from 'lucide-react';
@@ -298,11 +299,14 @@ export function Editor(props: Props) {
       status(String(e));
     }
   }
+  const allowedKeys=vocalKeys(p.tracks,t.id);
   function save(remove = false) {
     try {
       if (!remove && d.enabled && id === 'jd-clean' && q.mode === 1 && !d.profile)
         throw Error('Learn a profile first.');
       if (!remove && id === 'jd-space' && q.mode === 5 && !d.ir) throw Error('Load a local IR first.');
+      if(!remove&&target==='insert'&&d.sidechain&&!allowedKeys.has(d.sidechain))
+        throw Error('Choose an available detector outside this routing loop.');
       commit(changes(p, t, state, chain, remove));
     } catch (e) {
       status(String(e));
@@ -464,7 +468,7 @@ export function Editor(props: Props) {
     }
   };
   return (
-    <dialog ref={ref} className="js-editor" aria-label="JD Suite" onKeyDown={nudge} onCancel={close}>
+    <dialog ref={ref} data-slot-uid={d.uid} className="js-editor" aria-label="JD Suite" onKeyDown={nudge} onCancel={close}>
       <header className="js-row">
         <strong>
           JD <b>285</b>
@@ -753,7 +757,7 @@ export function Editor(props: Props) {
             {(id==='jd-compressor'||id==='jd-master-comp') && <label>Sidechain
               <select value={d.sidechain??''} onChange={e=>patch({sidechain:e.target.value||undefined})}>
                 <option value="">Internal</option>
-                {p.tracks.map(track=><option key={track.id} value={track.id}>{track.name}</option>)}
+                {p.tracks.filter(track=>target!=='insert'||allowedKeys.has(track.id)).map(track=><option key={track.id} value={track.id}>{track.name}</option>)}
               </select>
             </label>}
             {d.id==='jd-vocal-align'&&<AlignControl source={b} apply={value=>change('offsetMs',value)}/>}

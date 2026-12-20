@@ -19,7 +19,7 @@ test('Studio menus align on phone and desktop and route actions in both directio
     const open=()=>button('Studio menu').click();
     const menu=()=>page.locator('#v-studio-menu:visible, #production-more-tools:visible');
     const items=()=>menu().locator(':scope > button').evaluateAll(nodes=>nodes.map(el=>el.getAttribute('aria-label')||el.textContent.trim()));
-    const settings=()=>button('Instellingen').click();
+    const settings=()=>button('Settings').click();
     for(const width of [375,1366]){
       await page.setViewportSize({width,height:760});
       const toggle=await button('Studio menu').boundingBox();
@@ -40,7 +40,7 @@ test('Studio menus align on phone and desktop and route actions in both directio
     await open();
     await settings(); // The expanded menu must remain clickable while the chat is open.
     await page.keyboard.press('Escape');
-    await button('Sluit Co-Pilot chat').click();
+    await button('Close Co-Pilot chat').click();
     await button('Production').click();
     await open();assert.deepEqual(await items(),vocal);
     await menu().getByLabel('Input device').waitFor();
@@ -53,10 +53,10 @@ test('Studio menus align on phone and desktop and route actions in both directio
     await button('Co-Pilot chat').click();
     assert.equal(await page.evaluate(()=>window.menuChatRequests),2);
     await page.getByRole('region',{name:'Studio Co-Pilot chat'}).waitFor();
-    await button('Sluit Co-Pilot chat').click();
+    await button('Close Co-Pilot chat').click();
     await open();await button('Plug-ins').click();
     await page.getByRole('dialog',{name:'Plug-ins',exact:true}).waitFor();
-    await button('Plug-ins sluiten').click();
+    await button('Close plugins').click();
     await button('Production').click();
     await open();await button('Session tools').click();
     await page.locator('dialog[open]').getByText('Session tools',{exact:true}).waitFor();

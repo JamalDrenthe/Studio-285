@@ -1,3 +1,4 @@
+import { uiEn } from '../../i18n/en';
 import {defaultMixGoal,openStudioChat} from './copilotEvents';
 import {encodeMixExcerpt} from '../../utils/aiMixExcerpt';
 import { useEffect,useRef,useState } from 'react';
@@ -89,7 +90,7 @@ export function MixCopilot() {
   }
   function requestMix(value:string){
     if(!value.trim())return;
-    if(/\b(?:AQ\.[A-Za-z0-9_-]{20,}|AIza[A-Za-z0-9_-]{35})/.test(value)){setText('');setError('Gebruik Gemini instellingen om een sleutel op te slaan.');return;}
+    if(/\b(?:AQ\.[A-Za-z0-9_-]{20,}|AIza[A-Za-z0-9_-]{35})/.test(value)){setText('');setError(uiEn.saveKey);return;}
     setText('');void prepare(value);
   }
   function toggle() {
@@ -108,7 +109,7 @@ export function MixCopilot() {
       setError('Er is geen recente AI Mix om veilig terug te zetten, of de mixer is daarna aangepast.');return;
     }
     dawAudioEngine.auditionMixer();useDawStore.setState({mixerChannels:accepted.before});
-    setAccepted(undefined);setPreview(false);setReview(undefined);say('De vorige mixerinstellingen zijn teruggezet.');
+    setAccepted(undefined);setPreview(false);setReview(undefined);say(uiEn.restoreMix);
   }
   if(!open)return null;
   const changeRows=review?describeMixChanges(review.before,review.after,review.plan):[];
@@ -149,7 +150,7 @@ export function MixCopilot() {
       {error&&<p role="alert" className="my-2 text-sm text-rose-200">{error}</p>}
       {review&&<div className="mb-3 rounded border border-cyan-400/40 p-3 text-sm">
         <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-          <p>{review.plan.edits.length} mixerkanalen in het voorstel. Speel je project af om te vergelijken.</p>
+          <p>{review.plan.edits.length} {uiEn.compareMix}</p>
           <span className="rounded-full border border-cyan-400/40 bg-cyan-950/70 px-2 py-0.5 text-[11px] font-medium text-cyan-200">
             {review.source==='local'?'Lokaal voorstel (browser)':'Gemini Neon (eigen sleutel)'}
           </span>
@@ -160,7 +161,7 @@ export function MixCopilot() {
           </li>)}
         </ul>
         <div className="mt-2 flex flex-wrap gap-2">
-          <button type="button" className="daw-bevel-btn rounded px-2 py-1" onClick={()=>dawAudioEngine.togglePlay()}>{playing?'Pauzeer':'Speel af'}</button>
+          <button type="button" className="daw-bevel-btn rounded px-2 py-1" onClick={()=>dawAudioEngine.togglePlay()}>{playing?uiEn.pause:uiEn.playAll}</button>
           <button type="button" aria-pressed={preview} className="daw-bevel-btn rounded px-2 py-1" onClick={toggle}>{preview?'A · Origineel':'B · Beluister voorstel'}</button>
           <button type="button" className="rounded bg-cyan-300 px-2 py-1 text-slate-950" onClick={accept}>Accepteren</button>
           <button type="button" onClick={()=>{dawAudioEngine.auditionMixer();setPreview(false);setReview(undefined);}}>Verwerpen</button>

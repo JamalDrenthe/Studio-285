@@ -1,3 +1,4 @@
+import {targets} from "../booth/mapping";
 import { useState, useRef, useEffect, useId, type CSSProperties } from 'react';
 import { groupById, names, type Device } from './spec';
 import type { ResponseData } from './response';
@@ -90,6 +91,7 @@ export function ResponsePanel({ d }: { d: Device }) {
       style={{ '--trace': accent } as CSSProperties}
     >
       <div className="jd-trace-top">
+        {targets.includes(d.id)&&<button type="button" onClick={()=>window.dispatchEvent(new CustomEvent("jd-booth",{detail:{device:d}}))}>Studio Booth</button>}
         <strong>
           {group} · {d.enabled ? 'Test signal' : 'Bypassed'}
         </strong>

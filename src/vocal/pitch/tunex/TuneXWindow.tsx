@@ -1,3 +1,4 @@
+import { uiEn } from '../../../i18n/en';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
@@ -710,9 +711,9 @@ export function TuneXWindow({
     >
       <header className="tx-titlebar">
         <span className="tx-brand">JD TUNE X</span>
-        <button type="button" className="tx-close" onClick={commitAndClose} title="Sluiten (Esc)">
+        <button type="button" className="tx-close" onClick={commitAndClose} title={uiEn.tuneClose}>
           <X size={16} aria-hidden="true" />
-          Sluiten
+          {uiEn.close}
         </button>
       </header>
 
@@ -776,9 +777,9 @@ export function TuneXWindow({
             className="tx-chip-btn"
             onClick={() => {
               onUpdateSession(buildNextSession(tx, doc), 'JD Tune X opgeslagen');
-              setStatusMsg('Instellingen opgeslagen in spoor.');
+              setStatusMsg(uiEn.saved);
             }}
-            title="Sla huidige instellingen op"
+            title={uiEn.save}
           >
             <Save size={12} /> Opslaan
           </button>
@@ -821,7 +822,7 @@ export function TuneXWindow({
             <Power size={12} /> {tx.bypass ? 'Bypassed' : 'Actief'}
           </button>
 
-          <button type="button" className="tx-icon-btn" onClick={() => setAdvancedOpen((v) => !v)} aria-label="Instellingen">
+          <button type="button" className="tx-icon-btn" onClick={() => setAdvancedOpen((v) => !v)} aria-label={uiEn.settings}>
             <Sliders size={13} />
           </button>
           <button type="button" className="tx-icon-btn" onClick={() => setFull((v) => !v)} aria-label="Vergroten">
@@ -832,7 +833,7 @@ export function TuneXWindow({
 
       {/* 2. SETTINGS STRIP (collapsible in Graph for maximum drawing space) */}
       {!collapseHeader && (
-        <section className="tx-strip" aria-label="Instellingenstrook">
+        <section className="tx-strip" aria-label={uiEn.strip}>
           {/* Left: Tracking, Input Type, Learn */}
           <div className="tx-strip-group">
             <Knob
@@ -1095,7 +1096,7 @@ export function TuneXWindow({
             className="tx-chip-btn is-active"
             onClick={() => {
               updateTx(take.tuneXSnapshot!);
-              setStatusMsg('Take-instellingen van opname hersteld.');
+              setStatusMsg(uiEn.takeRestored);
             }}
           >
             Recall Take Settings
@@ -1327,7 +1328,7 @@ export function TuneXWindow({
             </button>
 
             {advancedOpen && (
-              <section className="tx-adv-drawer" aria-label="Advanced instellingen">
+              <section className="tx-adv-drawer" aria-label={uiEn.advanced}>
                 <div className="tx-adv-card">
                   <h4>Correctie &amp; Bereik</h4>
                   <div className="tx-adv-row">
@@ -1492,7 +1493,7 @@ export function TuneXWindow({
                         updateTx({ ...tx, midi: { ...tx.midi, polyMode: e.target.value as TuneXState['midi']['polyMode'] } })
                       }
                     >
-                      <option value="last">Laatst gespeeld</option>
+                      <option value="last">{uiEn.lastPlayed}</option>
                       <option value="highest">Hoogste noot</option>
                       <option value="lowest">Laagste noot</option>
                     </select>

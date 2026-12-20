@@ -1,3 +1,4 @@
+import { uiEn } from '../../i18n/en';
 
 import { AudioLines, ChevronLeft, ChevronRight, Disc3, GripVertical, LockKeyhole, Plus, Search, Volume2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
@@ -418,7 +419,7 @@ export function PrivateSamplePacks({ onVocal, onMidi, panel, projectBpm }: { pro
             }} />}
           <div className="spliced-actions">
             <button type="button" disabled={busy || waiting} onClick={() => void listen(picked)}><Volume2 size={14} />{waiting ? 'Laden…' : 'Luister'}</button>
-            <button type="button" className="spliced-place" aria-label={onMidi ? 'Gebruik als MIDI instrument' : onVocal ? 'Vocal Playlist' : 'Plaats bij afspeelkop'} disabled={busy}
+            <button type="button" className="spliced-place" aria-label={onMidi ? uiEn.useMidi : onVocal ? 'Vocal Playlist' : uiEn.place} disabled={busy}
               onClick={() => void insert(picked, onMidi ? 'midi' : onVocal ? 'vocal' : 'playlist')}><Plus size={14} />{onMidi ? 'MIDI instrument' : onVocal ? 'Vocal Playlist' : 'Plaats'}</button>
             {panel && <button type="button" disabled={busy} onClick={() => void insert(picked, 'rack')}>Channel Rack</button>}
             {playing?.id === picked.id && <a href={playing.url} download={filename(picked)}>Origineel</a>}
@@ -486,7 +487,7 @@ export function PrivateSamplePacks({ onVocal, onMidi, panel, projectBpm }: { pro
     <button type="button" className={button} onClick={() => dialog.current?.showModal()}>Spliced</button>
     <dialog ref={dialog} onClose={() => { controller.current?.abort(); previewRequest.current?.abort(); setPlaying(null); }}
       aria-label="Spliced" className="spliced-dialog">
-      <form method="dialog" className="spliced-close"><button type="submit" className={button}>Sluiten</button></form>
+      <form method="dialog" className="spliced-close"><button type="submit" className={button}>{uiEn.close}</button></form>
       {pickerView}{manage}
     </dialog>
   </>;

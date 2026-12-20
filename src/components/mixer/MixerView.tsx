@@ -70,6 +70,9 @@ export const MixerView: React.FC = () => {
   const toggleMixerInspector = useDawStore((s) => s.toggleMixerInspector);
   const setActiveModal = useDawStore((s) => s.setActiveModal);
 
+  const stripMenu=useRef<HTMLDialogElement>(null);
+  const channel=channels.find(c=>c.id===selectedId);
+  function openStrip(id:number){selectMixerChannel(id);stripMenu.current?.showModal()}
   const [masterMode, setMasterMode] = useState<'effects' | 'masters'>('effects');
   const [meterSnapshot, setMeterSnapshot] = useState({
     l: 0, r: 0, clip: false, mode: 'Analyser',
@@ -193,6 +196,14 @@ export const MixerView: React.FC = () => {
       onPointerDown={e=>{if(e.target instanceof Element&&!e.target.closest('button,input,textarea,select,[tabindex],a'))e.currentTarget.focus({preventScroll:true});}}
       className="flex-1 flex flex-col min-h-0 bg-[#0d121d] px-2 pb-1.5 pt-1 focus-visible:outline focus-visible:outline-cyan-400">
       <div className="flex-1 flex flex-col min-h-0 daw-panel rounded-lg overflow-hidden">
+        <dialog className="jd-stack" ref={stripMenu} aria-label="Channel actions">
+          <h2>{channel?.name}</h2>
+          <button onClick={()=>{stripMenu.current?.close();window.dispatchEvent(new CustomEvent('jd-booth',{detail:{}}))}}>Studio Booth</button>
+          <button onClick={()=>{stripMenu.current?.close();useDawStore.setState({mixerShowInspector:true})}}>Show inspector</button>
+          <button aria-pressed={channel?.muted} onClick={()=>toggleChannelMute(selectedId)}>Mute</button>
+          <button aria-pressed={channel?.solo} onClick={()=>toggleChannelSolo(selectedId)}>Solo</button>
+          <button onClick={()=>stripMenu.current?.close()}>Close</button>
+        </dialog>
         {/* Window Header */}
         <div className="h-7 px-3 bg-[#151d2e] border-b border-white/10 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2 text-[11px] font-semibold text-slate-200">
@@ -432,6 +443,9 @@ export const MixerView: React.FC = () => {
                 return (
                   <div
                     key={ch.id}
+                    data-jd-strip={ch.id} tabIndex={0} aria-label={'Channel '+ch.id+' '+ch.name}
+                    onContextMenu={e=>{if((e.target as Element).closest('input,textarea,select'))return;e.preventDefault();openStrip(ch.id)}}
+                    onKeyDown={e=>{if(e.target===e.currentTarget&&(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10'))){e.preventDefault();openStrip(ch.id)}}}
                     onClick={() => selectMixerChannel(ch.id)}
                     style={{
                       borderColor: isSelected ? '#ffffffcc' : `${ch.color}66`,

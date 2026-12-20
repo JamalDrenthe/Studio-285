@@ -1,3 +1,6 @@
+import { uiEn } from '../../i18n/en';
+import {MixerStems} from '../../booth/MixerStems';
+import {Commands} from '../../booth/Commands';
 import {useEffect,useRef,useState} from 'react';
 import {dawAudioEngine} from '../../audio/DawAudioEngine';
 import {createStudioEditHistory} from '../../store/studioEditHistory';
@@ -11,10 +14,13 @@ type KeyboardDialog='song'|'midi'|null;
 const textOf=(error:unknown)=>error instanceof Error?error.message:'Studio action failed.';
 
 export function ProductionShortcuts({ vocal }: { vocal:(command?:VocalCommand)=>void }) {
+  const actions=useRef<Record<string,()=>void>>({});
+  const blocked=useDawStore(s=>s.isRecording?'Recording':undefined);
   const prior=useRef<WorkspaceView>('channelRack');
   const dialog=useRef<HTMLDialogElement>(null);
   const exporting=useRef(false);
   const [info,setInfo]=useState<KeyboardDialog>(null);
+  const [stems,showStems]=useState(false);
   const [announcement,setAnnouncement]=useState('');
   const [midi,setMidi]=useState<MIDIAccess|null>(null);
   const [device,setDevice]=useState('');
@@ -133,6 +139,17 @@ export function ProductionShortcuts({ vocal }: { vocal:(command?:VocalCommand)=>
       }
       if(action){e.preventDefault();action();}
     }
+    function toggle(view:WorkspaceView){
+      const current=useDawStore.getState().activeView;
+      goto(current===view?(prior.current===view?'playlist':prior.current):view);
+    }
+    actions.current={write,undo:()=>history.step(false),redo:()=>history.step(true),
+      wav:()=>doExport('wav'),mp3:()=>doExport('mp3'),midi:()=>doExport('midi'),
+      mixer:()=>toggle('mixer'),piano:()=>toggle('pianoRoll'),edit:()=>goto('playlist'),
+      browser:()=>{goto('playlist');updateLayout(document.querySelector<HTMLElement>('[data-studio-production]')?.dataset.timelineLayout==='focus'?'picker':'focus')},
+      inspector:()=>{const s=useDawStore.getState();if(s.activeView==='mixer')s.toggleMixerInspector();else {goto('mixer');useDawStore.setState({mixerShowInspector:true})}},
+      automation:()=>window.dispatchEvent(new Event('jd-lane-toggle')),
+      reset:()=>updateLayout('default'),focus:()=>updateLayout('focus')};
     const pointerDown=(e:PointerEvent)=>{
       if(e.target instanceof Element&&e.target.closest('[data-studio-production] input[type="range"]'))history.startPointer();
     };
@@ -154,10 +171,36 @@ export function ProductionShortcuts({ vocal }: { vocal:(command?:VocalCommand)=>
   const clips=useDawStore(s=>s.playlistClips.length);
   const notes=useDawStore(s=>s.pianoRollNotes.length);
   return <>
+    {stems&&<MixerStems close={()=>showStems(false)}/>}
+    <Commands mode="production" name={name} layout={i=>{
+      const s=useDawStore.getState();
+      s.setActiveView((['playlist','channelRack','playlist','mixer','playlist','playlist'] as const)[i]);
+      useDawStore.setState({mixerShowInspector:i!==5});
+      actions.current[i>=4?'focus':'reset']();
+    }} actions={[
+      ['File','Open project',()=>useDawStore.getState().setActiveModal('projects'),'Mod O',blocked],
+      ['File','Save project',()=>actions.current.write(),'Mod S',blocked],
+      ['File','Export WAV',()=>actions.current.wav(),'Mod R',blocked],
+      ['File','Export mixer stems',()=>showStems(true),undefined,blocked],
+      ['File','Export MP3',()=>actions.current.mp3(),'Mod Shift R',blocked],
+      ['File','Export MIDI',()=>actions.current.midi(),'Mod Shift M',blocked],
+      ['Edit','Undo',()=>actions.current.undo(),'Mod Z',blocked],
+      ['Edit','Redo',()=>actions.current.redo(),'Mod Shift Z',blocked],
+      ['Track','Channel Rack',()=>useDawStore.getState().setActiveView('channelRack'),'F6'],
+      ['Track','Vocal recorder',()=>vocal(),undefined,blocked],
+      ['Clip','Piano Roll',()=>actions.current.piano(),'P'],
+      ['Clip','Playlist editor',()=>actions.current.edit(),'E'],
+      ['Mix','Mixer',()=>actions.current.mixer(),'X'],
+      ['View','Browser',()=>actions.current.browser(),'B'],
+      ['View','Inspector',()=>actions.current.inspector(),'I'],
+      ['View','Toggle open automation lane',()=>actions.current.automation(),'A'],
+      ['Window','MIDI settings',()=>setInfo('midi'),'F10'],
+      ['Help','Song information',()=>setInfo('song'),'F11']
+    ]}/>
     <p className="sr-only" aria-live="polite">{announcement}</p>
     {/fail|could not|unsupported|no midi|export opening|export ready/i.test(announcement)&&<p role="status" className="px-3 py-1 text-xs text-cyan-100">{announcement}</p>}
     <dialog ref={dialog} onClose={()=>setInfo(null)} aria-labelledby="studio-key-dialog" className="m-auto w-[min(90vw,28rem)] rounded-2xl border border-white/15 bg-slate-950 p-5 text-sm text-slate-100 backdrop:bg-black/70">
-      <h2 id="studio-key-dialog" className="mb-3 text-lg font-semibold">{info==='midi'?'MIDI-instellingen':'Song-informatie'}</h2>
+      <h2 id="studio-key-dialog" className="mb-3 text-lg font-semibold">{info==='midi'?uiEn.midiSettings:uiEn.songInfo}</h2>
       {info==='midi'?<div className="mb-3 space-y-3">
         <p>Sluit een MIDI-klavier aan om de klank van het actieve instrument te beluisteren. Dit schrijft geen noten naar de Piano Roll.</p>
         <button type="button" className="rounded border border-white/20 px-3 py-2" onClick={()=>void (async()=>{
@@ -168,7 +211,7 @@ export function ProductionShortcuts({ vocal }: { vocal:(command?:VocalCommand)=>
         {midi&&<label className="grid gap-1">MIDI-ingang<select className="rounded bg-slate-800 p-2" value={device} onChange={e=>setDevice(e.target.value)}><option value="">Geen</option>{ports.map(port=><option key={port.id} value={port.id}>{port.name??'MIDI-ingang'}</option>)}</select></label>}
         {announcement&&<p role="status">{announcement}</p>}
       </div>:info==='song'?<dl className="mb-4 grid grid-cols-2 gap-2"><dt>Project</dt><dd>{name}</dd><dt>Tempo</dt><dd>{bpm} BPM</dd><dt>Clips</dt><dd>{clips}</dd><dt>MIDI-noten</dt><dd>{notes}</dd></dl>:null}
-      <form method="dialog"><button className="rounded border border-white/20 px-3 py-2">Sluiten</button></form>
+      <form method="dialog"><button className="rounded border border-white/20 px-3 py-2">{uiEn.close}</button></form>
     </dialog>
   </>;
 }

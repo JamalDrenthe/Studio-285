@@ -1,0 +1,115 @@
+# JD Studio 285 • DAW and visuals v8
+
+Base 11f737f. Visuals 160a5c3. Plan in JamalDrenthe/Studio-285-Visuals docs/jd-studio-285-daw-plan.md. Work on development only. Jamal owns physical checks.
+
+## Routing
+
+Production Room send, selectable pre or post fader, mute gate, both adapters and persisted track mapping. External compressor detector excludes self in Production. Edit in Playlist reuses the Suite lane by project, channel, uid and key, with local undo. Microphone settings in Vocal menu. Routing changes require playback restart. Chromium measured zero post send at zero fader, nonzero pre send and at least 10% less Music energy with Lead as key. Baseline adaptive viewport, linked rack and WAV tests passed. Further hardware, full project migration and all 23 v8 gates remain subject to verification.
+
+## Visual modules
+
+Imported from Visuals 160a5c3 without demo playback. Chromium exercised 189 scene and dimension combinations plus PCM comparison with and without the analysis tap. UI wiring and GPU validation pending.
+
+## Studio integration
+
+Lazy dialog in both workspaces. Scene controls are marked Visual or Rack. Direct scene links cover EQ, parts of Dynamic EQ and Compressor. Other inserts expose real parameters separately. Flow uses the project, Radial and Mesh are catalog views. Cymatics uses existing master, track and Vocal bus or input nodes. No microphone request. Added browser checks for silence, explicit design preview, Denoise lookup, insert, threshold edit, undo, removal and layout at 320, 768 and 1440. Chromium passed these in both modes. Build passed. Local fallback Canvas observed. Native GPU, performance and hardware remain unverified. No live release.
+
+## Navigation
+
+Added Simple and Pro menus in both studios, search across commands, compact menu, workspace layout actions and shortcuts. Reused the existing project, undo, export and panel actions. Local production build and four Chromium tests passed, including Ctrl K to Node Matrix and Escape in both shells, viewport sweep and linked WAV tests. These are first layout presets. Floating, moving and pinning panes, full localization and physical device checks remain open.
+
+## Rack links and compressor measurement
+
+Prior four Actions runs passed. Extended 44 scene mappings to 107 parameter links across a catalog with 51 distinct insert targets. Other knobs stay visual. Added MIDI learn and A/B capture, Playlist automation links and read only Vocal editor preview to protect the open draft. Compressor and Master Compressor report their minimum gain at 30 Hz through the existing worklet. The latest frame per device is retained. At 48 kHz Chromium saw reduction above 1 dB and identical WAV bytes with telemetry enabled or disabled. Five local checks passed. Mapping test checks schema, not listening equivalence.
+
+## WebGL
+
+Renamed reserved GLSL keyword centroid and corrected the double alpha application in the volume shader. Chromium with SwiftShader rendered nonempty WebGL2 pixels for 2D, 3D and 4D. Tested context loss with Canvas fallback and restored WebGL2, plus a downloaded PNG header and size check. This proves software rendering, not physical GPU performance.
+
+## Vocal workflow
+
+Guided track preset, Air and Space use a draft over existing Vocal controls. Preview isolates the clip, retains the master and attenuates the louder version to the lower RMS. Single Apply writes a named history entry. H shows the existing undo stack. Six local tests passed. Tested cancel with no history mutation, RMS difference below 0.000001, changed samples, unchanged source session, three synthetic takes and a three segment comp at 48 kHz including a Production round trip with the original Vocal document. Physical recording and cold cloud restore remain unverified.
+
+## Track stacks
+
+Track stacks in command search. Visual folders preserve the signal path. Summing groups share a gain stage per existing destination after the fader. Sends remain independent. Production groups inserts, including all tracks sharing one insert. Suite stores membership and gain, folding is UI only. Seven checks passed locally including collapse, expand, ungroup, invalid membership and a linked three track comparison measuring 12 dB attenuation within 0.2 dB in both WAV exports. Native unlinked insert migration, arbitrary MIDI routing and physical transport checks not certified.
+
+## Stereo and graphics regression
+
+The tap reads two 4096 sample windows, combining channel energies without destructive mono summation. Chromium test with a 440 Hz tone at amplitude 0.5 checked A4, frequency within 2 Hz, level within 0.25 dB of minus 9.03 dBFS, correlation below minus 0.99 and above 0.99, then silence. Added fold and visual bypass. Corrected reversed smoothstep edges and kept the WebGL capability probe separate from the renderer canvas. Three consecutive software WebGL tests passed including fallback, recovery and PNG.
+
+## Panel layout
+
+Added drag and position selectors, float, rail, pin and reset for Browser, Mixer Inspector and Vocal racks. Small windows fall back to docked placement. Production context menu supports right click or Shift F10 on a channel. Chromium viewport test passed including pin, narrow resize, rail expansion and keyboard strip actions. Entire Production console is still a workspace. Panel positions persist locally per panel.
+
+## Automation regression
+
+Lane address changes are now observable when already in Playlist. Each target has fresh undo state, including undo back to no lane. Chromium created two compressor ratio points from Booth, changed a value, folded using A and reopened the same stored points. At 90 and 150 BPM a ratio step at tick 480 produced identical 48 kHz WAV bytes across routing adapters with post step energy under two percent of the preceding window. Transport seek and loop boundaries still require separate evidence.
+
+## Program analysis
+
+Connected Studio analysis tools to the Booth with separate capture and design views. Full mix worker reads the 16 bit stereo WAV, reports duration, rate, sample peak, reconstructed peak and gated integrated loudness. Tests at 44.1 and 48 kHz cover silence, late signal after 9 seconds, 1 kHz and a quarter rate phase offset tone with intersample peaks. Both export paths decoded to stereo WAV and MP3 with under 100 ms duration difference and under 3 dB RMS difference on the fixture. No claims of independent metrology certification.
+
+## Stack selection
+
+WebKit timed out on a checkbox in run 50638740890. Switched to labelled full width toggle buttons with 44 px hit areas. The adaptive test now checks the pressed state before creating the group. Chromium passed locally. WebKit pending CI.
+
+## Selected audio
+
+Vocal waveform editor now offers a frequency range, band gain, optional zero crossing snap within 5 ms on channel one, preview, cancellation and apply. Uses the shared 1024 point FFT with 256 sample hop and sine windows in a worker. Frequencies refer to source audio. Frozen clips and take folders excluded. Preview uses the existing audition path. Chromium imported a one second WAV, previewed, applied minus 12 dB to the central half, checked outside samples and stored energy, undid and reloaded the original reference. Unit fixtures at 44100 and 48000 Hz isolated 1 kHz from 5 kHz. A slow runner in run 50639046882 sampled an incomplete live buffer. The stereo test now pauses offline rendering at exact audio times with unchanged level, pitch, correlation and silence checks.
+
+## Native rack navigation
+
+Command search includes all scene names and aliases for Cymatics and Denoise. Flow marks automation point counts and sidechains. Open in Studio routes insert or master addresses to the native editors by uid. Static compressor transfer uses StereoCompressor on a rising sweep with instantaneous attack, independent of the actual reduction meter. Chromium tested palette lookup, two compressors on the same track, selecting the second via Flow, changing threshold, observing the curve change and opening that exact uid in both editors. Master navigation and cross project restoration need more coverage. The Radial and Mesh layouts still describe the catalog.
+
+## Remaining acceptance work
+
+Keep this branch private to development. Reproduce the checks with bun run lint, bun run build and npm test plus the browser and emulator jobs in Actions. The focused tests are evidence for parts of ROUTE, AUTO, VOC, TAKE, EDIT, MASTER, MENU, FOLD, LAYOUT, UI, EXPORT, LINK, CYM and NODE. They do not prove all 23 acceptance cases. Next test native insert stack identity across a linked save and reload, reciprocal detector rejection and the seek and loop boundaries of automation. Then check four effect scopes, workspace persistence, instrument replacement, language and contrast, full stems and cancellation, opt in backup recovery and performance. Hardware verification remains with Jamal. No publication or changes to cloud services.
+
+## Linked mixer follow up
+
+Mapped Production insert keys to Vocal track ids for stack membership and unambiguous detector sources. Verified a serialized round trip of three native audio inserts with a compressor key and a stack. Shared inserts with multiple possible detector sources retain the original key pending explicit routing support. Excluded self and indirect detector loops from the two native editor selectors. Tested a three track dependency chain. This guards new selections, not legacy project loads. Fixed a layout race observed in run 50639593407 by restricting track switches to color transitions and sampling all four button positions in one frame. Chromium passed the header and simulated input routing test. Next focus on seek and loop automation, shared insert fanout and remaining acceptance checks above.
+
+## Automation transport
+
+GitHub run 50640766994 passed 321 test executions on 0dcc344. Production now tells existing worklet instances when the transport wraps or the tempo map changes. Each instance accounts for preceding rack delay. The test starts beyond tick 480, wraps at 100 and 500 ms and changes from 120 to 60 BPM. Eight windows of rendered PCM verify the ratio step, reset and new step position. Local build and 16 focused tests passed. This checks worklet scheduling with an offline audio clock, not a physical output device.
+
+## Stem export
+
+Production File menu and command search now offer selected mixer inserts as stereo PCM in a ZIP. Production uses 44100 Hz with the existing minimum four second effects tail. Vocal uses 48000 Hz and its explicit tail. Both export paths isolate sources with returns and master processing and use the same archive writer. Processed stems are not additive guarantees. The current offline pass may finish after cancellation, but no partial file is downloaded. Chromium decoded early and late stems, checked alignment and energy, cancellation at the second source and unchanged mixer and session state. Separate tests cover cancellation during the final render, unequal lengths and mobile selector access. All four targeted tests passed locally.
+
+## Selected insert measurement
+
+The Output scope in Booth reads the active worklet output by uid. Separate Design mode retains the Visuals artwork. The 2D view plots both channels, 3D projects L, R and time, and 4D adds 16 fading traces. Only the displayed instance has an analyser branch. Explicit stereo interpretation prevents a mono source from measuring 3 dB low. No tap data enters the output path. Chromium 158.0.8127.0 at 48 kHz measured a 440 Hz mono source at minus 9.03 dBFS RMS and the EQ plus compressor output at minus 15.03 within 0.25 dB. All six 30 frame samples had 50 ms median and 51 ms p95 draw intervals locally. Folding halted draws and silence cleared the scope. JS heap snapshots ranged from 10.9 to 16.3 MB during startup and animation. This is not a long duration leak test or proof of zero hardware dropouts. The fixture proves actual output for the tested chain. Individual design equations are still illustrations.
+
+## Workspace switching
+
+Added a direct workspace chooser in both shells. Browser, Inspector and Vocal rack layout keys are now separate per preset. Existing keys remain valid for the first preset. Selection of the preset is in memory. Positions and pins are stored locally. Production Mix and Master opens the existing mixer rack and Room controls where present. Added visible focus rings and 44 px mobile controls for the new selectors. Chromium verified a pinned floating panel, a switch to Mix and Master and back, restoration of the pin and fallback on narrow screens. This does not certify every legacy control or active recording during rotation.
+
+## Timeline effect blocks
+
+Added an insert editor for supported Mix parameters in both Booth hosts and the Production rack. A block stores a tagged four point linear Mix envelope, read per sample in the existing processor. Existing custom Mix automation and range edits are protected. The Production Playlist lists active blocks by instance with direct access to rack and automation. Chromium created and duplicated a block and converted one instance back to whole track. At 90 and 150 BPM two overlapping compressors left exterior samples identical and applied 12 dB attenuation together. Vocal and Production WAV measurements verified both dry windows and the overlapping window within 0.2 dB. Other individual effect families are not certified. Revised the mobile stack test to measure the target and use an actual touch tap, allowing more time after WebKit dialog changes. Run 50671044510 hit a WebKit timeout before this revision.
+
+## Block operations
+
+The Playlist block overview now allows dragging the body or edges with 60 tick snapping. Arrow keys move the block and Alt or Shift adjusts an edge. Open the actions menu by channel name, keyboard or context click. Split inside the plateau, copy or duplicate, reorder the processing chain, remove the insert or return to whole track. The copy operation checks the target rack and detector dependencies. A pointer gesture commits once. Chromium verified dragging, undo, right click copy and undo. Unit tests check clamping and distinct split identities. This overview uses an independent beat ruler. Anchoring an effect to a moving clip remains separate work.
+
+## Clip anchors
+
+Added Follow clip to the Production block menu and Vocal Booth. Stored clip ids and offsets in ticks preserve placement through linked project conversion. A move onto another mixer insert or deletion detaches the block at its last position. Cross insert copies are detached. Tests covered clamping at zero, editing and restoring offsets, independent copies, JSON reload, a Production move to bar 3 and a return move to second 1 in Vocal at 120 BPM. The block is still a track insert affecting all overlapping audio in that interval. Clip source edits remain separate. GitHub run 50671681929 passed 324 executions including Firefox, WebKit and the existing emulator tests.
+
+## English controls
+
+Migrated common buttons, instrument and clip controls, screen reader labels, catalog descriptions and settings messages to src/i18n/en.ts. The I18N-01 regression checks every built JavaScript chunk for the six specified legacy terms, including compound words such as Kwintencirkel. Local build and the scan passed. Saved presets are not rewritten. This covers the named list only. Other legacy sentences, especially recording feedback, account help and assistant messages, still need translation. The preceding clip anchor build passed 24 local checks.
+
+## Matrix navigation
+
+Reviewed desktop at 1366 by 850 and phone at 390 by 844 with software WebGL. The bottom of the radial graph used to extend below the laptop viewport. The fitted view now shows the full ring with labeled family hubs. Added zoom up to 500%, scroll and drag, selection centering, arrow keys and Enter or double click to return to the Booth. The browser test checks all 63 node elements and the same selection across Radial, Mesh and Booth in both studios. Flow remains the actual project route view. Local Chromium passed this extended scenario after 25 checks passed on the preceding build. Run 50672292753 passed 327 executions.
+
+## Freeze and Bounce
+
+The previous Freeze path copied active Tune X harmony after VocalAudio.prepare had already printed it. The new track bypasses Tune X and legacy processing, gives copied live inserts new ids and points matching automation anchors at the frozen clip. Originals stay intact. Unit checks cover the settings, ids and anchors. Chromium imported a one second WAV, froze it, reloaded, unfroze, bounced dry and bounced before the mixer. IndexedDB checks verified mute, asset identity and timing. This does not claim waveform parity for every bus or sidechain configuration.
+
+## Browser selector correction
+
+Run 50673148468 exposed eight browser tests and the synthetic cloud recovery scenario waiting for old Dutch control names. Updated the exact selectors for the current interface, retaining the actions, assertions and timeouts. All nine scripts passed node syntax checks. The earlier anchor run 50672857047 passed 329 executions. The Freeze build passed 27 focused local tests before restoring these additional GitHub fixtures for local verification.

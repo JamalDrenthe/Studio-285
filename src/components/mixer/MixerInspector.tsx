@@ -1,3 +1,4 @@
+import {Dock} from "../../booth/Dock";
 import { ProductionRack } from '../../suite/ProductionRack';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Power, RotateCcw } from 'lucide-react';
@@ -326,6 +327,7 @@ export const MixerInspector: React.FC = () => {
 
   return (
     <aside className="w-[246px] shrink-0 bg-[#101624] border-l border-white/10 flex flex-col min-h-0 p-2 gap-2 overflow-y-auto">
+      <Dock name="Inspector"/>
       {/* Header */}
       <div className="flex items-center justify-between border-b border-white/10 pb-1.5">
         <div className="min-w-0">

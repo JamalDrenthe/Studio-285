@@ -15,8 +15,9 @@ import {
 } from './spec';
 import type { Session } from '../vocal/model';
 import type { MixerChannel } from '../types/daw';
-export type Routing = { sources?: string[]; tracks: Device[][]; aux: Record<string, number>[]; suite?: Suite; tempo: TempoProject };
+export type Routing = { preAux?:string[][]; sources?: string[]; tracks: Device[][]; aux: Record<string, number>[]; suite?: Suite; tempo: TempoProject };
 export const vocalRouting = (p: Session): Routing => ({
+  preAux:p.tracks.map(t=>t.preAux??[]),
   sources: p.tracks.map(t=>t.id),
   tracks: p.tracks.map((t) => (t.mix.bypass ? [] : (t.plugins?.filter(isDevice) ?? []))),
   aux: p.tracks.map((t) => (t.mix.bypass ? {} : (t.aux ?? {}))),
@@ -24,6 +25,7 @@ export const vocalRouting = (p: Session): Routing => ({
   tempo: { ...p.productionTempo, bpm: p.bpm },
 });
 export const dawRouting = (tracks: MixerChannel[], p: TempoProject): Routing => ({
+  preAux:tracks.map(t=>t.jdPreAux??[]),
   sources: tracks.map(t=>t.jdSourceId ?? 'insert:'+t.id),
   tracks: tracks.map((t) => (t.jdBypass ? [] : (t.jdRack ?? []))),
   aux: tracks.map((t) => (t.jdBypass ? {} : (t.jdAux ?? {}))),
@@ -183,6 +185,7 @@ export function suiteGraph(ctx: BaseAudioContext, r: Routing, at: number, from: 
     sig = r.tempo.timeSignature ?? { numerator: 4, denominator: 4 },
     map = getTempoMap(r.tempo);
   const controls = new Map<string, AudioWorkletNode>();
+  const offsets = new Map<AudioWorkletNode,number>();
   const lastParams = new Map<string, Record<string,number>>();
   function syncRack(list:Device[]){
     for (const d of list) {
@@ -202,6 +205,7 @@ export function suiteGraph(ctx: BaseAudioContext, r: Routing, at: number, from: 
     meters: Meter = Object.create(null),
     telemetry: SuiteTelemetryMap = Object.create(null);
   const isRealtime = typeof AudioContext !== 'undefined' && ctx instanceof AudioContext;
+  const reductions=new Map<string,{reductionDb:number;t:number}>();
   const wantsTelemetry = isRealtime || previewTelemetry;
   // Pre-insert taps allow later channels to key earlier ones, without feedback.
   const keys = new Map<string, GainNode>();
@@ -239,12 +243,17 @@ export function suiteGraph(ctx: BaseAudioContext, r: Routing, at: number, from: 
       });
       nodes.push(node);
       controls.set(d.uid, node);
+      offsets.set(node,offset);
       if(!send)lastParams.set(d.uid,{...p});
       if (d.id === 'jd-guard') {
         const data = (meters[d.uid] = [] as number[][]);
         node.port.onmessage = (e) => {
           if (isRealtime && data.length >= 240) data.shift();
           if (data.length < 40000) data.push(e.data);
+        };
+      } else if (wantsTelemetry && (d.id==='jd-compressor'||d.id==='jd-master-comp')) {
+        node.port.onmessage=({data})=>{
+          if(Number.isFinite(data?.reductionDb)&&Number.isFinite(data?.t))reductions.set(d.uid,data);
         };
       } else if (wantsTelemetry && (d.id === 'jd-space' || d.id === 'jd-echo' || d.id === 'jd-clean' || d.id === 'jd-grid')) {
         const frames = (telemetry[d.uid] = [] as SuiteTelemetryFrame[]);
@@ -294,9 +303,17 @@ export function suiteGraph(ctx: BaseAudioContext, r: Routing, at: number, from: 
     config,
     meters,
     telemetry,
+    reductions,
     align,
     chain,
     controls,
+    reposition(atTime:number,fromTime:number,score?:typeof map){
+      const tempo=score&&{bpm:score.baseBpm,segments:score.toJSON()};
+      for(const [node,delay] of offsets){
+        const frame=Math.round(atTime*rate)+delay;
+        node.port.postMessage({position:{frame,origin:fromTime-frame/rate,tempo,ack:!isRealtime}});
+      }
+    },
     syncParameters(next:Routing){
       for(const track of next.tracks)syncRack(track);
       if(next.suite)syncRack(next.suite.master);
@@ -307,8 +324,9 @@ export function suiteGraph(ctx: BaseAudioContext, r: Routing, at: number, from: 
     returns(master: AudioNode) {
       for (const b of returns) b.out.connect(master);
     },
-    send(edge: AudioNode, i: number) {
+    send(post: AudioNode, i: number, pre=post) {
       for (const b of returns) {
+        const edge = r.preAux?.[i]?.includes(b.id) ? pre : post;
         const level = r.aux[i]?.[b.id];
         if (level > 0 && level <= 100) {
           const n = ctx.createGain();
@@ -336,6 +354,7 @@ export function suiteGraph(ctx: BaseAudioContext, r: Routing, at: number, from: 
         }
         node.disconnect();
       }
+      offsets.clear();
       controls.clear();
       lastParams.clear();
     },

@@ -21,10 +21,10 @@ test('global shortcuts route without overriding text and restore work across Pro
   const mute=()=>page.evaluate(async()=>{const {useDawStore}=await import('/src/store/useDawStore.ts');return useDawStore.getState().stepRows[0].muted;});
   await page.keyboard.press('Control+z');assert.equal(await mute(),first);
   await page.keyboard.press('Control+y');assert.equal(await mute(),!first);
-  await page.keyboard.press('F10');await page.getByRole('heading',{name:'MIDI-instellingen'}).waitFor();
-  await page.getByRole('button',{name:'Sluiten',exact:true}).click();
-  await page.keyboard.press('F11');await page.getByRole('heading',{name:'Song-informatie'}).waitFor();
-  await page.getByRole('button',{name:'Sluiten',exact:true}).click();
+  await page.keyboard.press('F10');await page.getByRole('heading',{name:'MIDI settings'}).waitFor();
+  await page.getByRole('button',{name:'Close',exact:true}).click();
+  await page.keyboard.press('F11');await page.getByRole('heading',{name:'Song information'}).waitFor();
+  await page.getByRole('button',{name:'Close',exact:true}).click();
   await page.keyboard.press('F8');await page.getByRole('complementary',{name:'Panel Picker'}).waitFor();
   await root.focus();await page.keyboard.press('Enter');
   assert.equal(await root.getAttribute('data-timeline-layout'),'focus');

@@ -39,7 +39,7 @@ test('Vocal toolbar fits mobile, preserves menu actions and toggles Mixer and Ma
       assert.notEqual(await count.getAttribute('aria-pressed'),old);
       await page.getByLabel('Input device').waitFor();
       await button('Export WAV').waitFor();
-      await button('Instellingen').click();
+      await button('Settings').click();
       await button('Mic check').waitFor();
       await button('Monitor').waitFor();
       await page.keyboard.press('Escape');

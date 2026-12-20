@@ -1,3 +1,4 @@
+import {StackRouter} from '../suite/stacks';
 import {dawRouting,suiteGraph,plan,prepareSuite,trimLatency} from '../suite/graph'
 import { clipSource } from '../vocal/pitch/client';
 import { TempoMap, TICKS_PER_STEP } from '../tempo/tempoMap';
@@ -47,6 +48,7 @@ interface ChannelNodes {
   compressor: DynamicsCompressorNode;
   panner3d: PannerNode;
   stereoPan: StereoPannerNode;
+  preSend: GainNode;
   fader: GainNode;
   reverbSend: GainNode;
   delaySend: GainNode;
@@ -72,6 +74,9 @@ class DawAudioEngine {
   private delayTapAnalyser: AnalyserNode | null = null;
 
   private channels = new Map<number, ChannelNodes>();
+  insertOutput(uid:string){return this.suite?.controls.get(uid)}
+  compressorMeter(uid:string) {return this.suite?.reductions.get(uid)}
+  visualSource(id?:number) {return id==null?this.masterFftAnalyser:this.channels.get(id)?.analyser}
   private decodedAssets = new Map<string, AudioBuffer>();
   private rackDecoded = new Map<string, AudioBuffer>();
   private playbackSession = 0;
@@ -146,6 +151,7 @@ class DawAudioEngine {
     return ctx;
   }
 
+  private stacks=new StackRouter();
   private suite?:ReturnType<typeof suiteGraph>
   private masterEdge?:GainNode
   updateSuiteControl(uid:string, parameter:string, value:number) {
@@ -171,7 +177,7 @@ class DawAudioEngine {
       if(!strip)return
       strip.input.disconnect()
       rack.insert(strip.input,i).connect(strip.eqLow)
-      rack.send(strip.fader,i)
+      rack.send(strip.fader,i,strip.preSend)
     })
     rack.returns(this.masterFilter!)
     this.masterGain!.disconnect()
@@ -253,7 +259,7 @@ class DawAudioEngine {
       this.channels.set(ch.id, this.createChannelNodes(ctx, ch));
     });
 
-    if (!realtime) this.syncMixerState(state, true);
+    this.syncMixerState(state, true);
   }
 
   private async attachPeakTap(ctx: AudioContext, master: AudioNode): Promise<void> {
@@ -341,9 +347,12 @@ class DawAudioEngine {
     eqHigh.connect(compressor);
     compressor.connect(panner3d);
     panner3d.connect(stereoPan);
+    const preSend = ctx.createGain();
+    preSend.gain.value = ch.muted ? 0 : 1;
+    stereoPan.connect(preSend);
     stereoPan.connect(fader);
     fader.connect(analyser);
-    analyser.connect(this.masterFilter!);
+    this.stacks.route(analyser,this.masterFilter!,ch.jdSourceId??"insert:"+ch.id);
 
     fader.connect(reverbSend);
     reverbSend.connect(this.reverbConvolver!);
@@ -358,7 +367,7 @@ class DawAudioEngine {
       eqHigh,
       compressor,
       panner3d,
-      stereoPan,
+      stereoPan,preSend,
       fader,
       reverbSend,
       delaySend,
@@ -435,6 +444,12 @@ class DawAudioEngine {
       apply(this.delayNode.delayTime, (60 / state.bpm) * 0.75, now, 0.03);
     }
 
+    const groups=state.mixerChannels[0]?.jdSuite?.stacks;
+    if(this.masterFilter)for(const ch of state.mixerChannels){
+      const analyser=this.channels.get(ch.id)?.analyser;
+      if(analyser)this.stacks.route(analyser,this.masterFilter,ch.jdSourceId??'insert:'+ch.id,groups);
+    }
+    this.stacks.prune(groups);
     const anySolo = state.mixerChannels.some((c) => c.solo);
 
     state.mixerChannels.forEach((ch) => {
@@ -468,6 +483,7 @@ class DawAudioEngine {
       apply(nodes.stereoPan.pan, ch.pan, now, 0.02);
 
       const audible = !ch.muted && (!anySolo || ch.solo);
+      apply(nodes.preSend.gain, audible ? 1 : 0, now, 0.015);
       apply(nodes.fader.gain, audible ? dbToGain(ch.volumeDb) : 0, now, 0.015);
       apply(nodes.reverbSend.gain, reverbEnabled ? ch.reverbWet : 0, now, 0.02);
       apply(nodes.delaySend.gain, delayEnabled ? ch.delayWet : 0, now, 0.02);
@@ -652,6 +668,7 @@ class DawAudioEngine {
     this.stop(true);
     const ctx=this.ctx as AudioContext|null;
     this.ctx=null;
+    this.stacks.close();
     this.channels.clear();
     this.peakTap?.disconnect();
     this.peakTap=null;
@@ -720,7 +737,9 @@ class DawAudioEngine {
     const ctx=this.ctx;
     if(!ctx||!this.transport.running||!state.isPlaying)return;
     const now=ctx.currentTime;
-    const tick=this.transport.updateMap(getTempoMap(state,state.transportMode==='pat'),now+.004);
+    const score=getTempoMap(state,state.transportMode==='pat');
+    const tick=this.transport.updateMap(score,now+.004);
+    this.suite?.reposition(now+.004,score.ticksToSeconds(tick),score);
     this.mapFloor=tick;
     this.currentSixteenth=Math.floor(tick/TICKS_PER_STEP);
     this.resumeActiveClips=false;
@@ -767,6 +786,7 @@ class DawAudioEngine {
         const wrapAt=this.transport.timeAtTick(tickFromStep(cycleEnd));
         if(wrapAt>=now+.17)break;
         this.currentSixteenth=cycleStart;this.mapFloor=tickFromStep(cycleStart);
+        this.suite?.reposition(wrapAt,map.ticksToSeconds(this.mapFloor));
         this.transport.wrap(wrapAt,this.mapFloor);this.resumeActiveClips=true;this.lastPlayedClipTriggers.clear();
         // Keep normal clip tails, but stop overlapping sources at the loop boundary.
         for(const entry of this.playlistGates.values()){
@@ -1167,12 +1187,27 @@ class DawAudioEngine {
     return this.renderArrangementWav(useDawStore.getState());
   }
 
+  public async exportMixerStems(ids:number[],signal:AbortSignal,progress:(s:string)=>void){
+    const state=useDawStore.getState();
+    if(state.isRecording)throw Error('Stop recording before exporting.');
+    const {stemZip}=await import('./stemZip');
+    const solo=state.mixerChannels.some(ch=>ch.solo);
+    const rows=state.mixerChannels.filter(ch=>ids.includes(ch.id)&&!ch.muted&&(!solo||ch.solo));
+    if(rows.length!==new Set(ids).size)throw Error('A selected insert is muted or unavailable.');
+    return stemZip(rows.map(row=>({
+      name:row.name,
+      render:()=>this.renderArrangementWav({...state,
+        mixerChannels:state.mixerChannels.map(ch=>({...ch,solo:ch.id===row.id,muted:ch.id!==row.id}))
+      },undefined,signal)
+    })),signal,progress);
+  }
+
   public async renderMixExcerpt(state:DawState,bar:number):Promise<Blob>{
     if(!Number.isSafeInteger(bar)||bar<1||bar>256)throw Error('Kies een maat van 1 tot 256.');
     return this.renderArrangementWav(state,{bar,seconds:8});
   }
 
-  private async renderArrangementWav(input:DawState,excerpt?:{bar:number;seconds:number}):Promise<Blob> {
+  private async renderArrangementWav(input:DawState,excerpt?:{bar:number;seconds:number},signal?:AbortSignal):Promise<Blob> {
     const state: DawState = { ...input, transportMode: 'song', loopEnabled: false };
     const clips = state.playlistClips.filter((clip) =>
       !clip.muted && lowLightClipInSource(clip,state.lowLightSource) && state.playlistTracks.some((track) => track.id === clip.trackId && !track.muted));
@@ -1266,7 +1301,9 @@ class DawAudioEngine {
       const now=at(tickFromStep(i));
       offline.scheduleStep(i,now,at(tickFromStep(i+1))-now,state,false,Boolean(excerpt)&&i===first,tempo,at,floor);
     }
+    signal?.throwIfAborted();
     const result=trimLatency(await ctx.startRendering(),config.total);
+    signal?.throwIfAborted();
     if(!excerpt)return encodeStereoWav(result);
     const from=Math.round((rangeStart-renderStart)*sampleRate);
     const length=Math.min(Math.round(excerpt.seconds*sampleRate),result.length-from);

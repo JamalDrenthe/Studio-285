@@ -1,0 +1,113 @@
+.jd-command {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+  background: #0d1523;
+  color: #b9c9de;
+  font: 12px system-ui;
+  border-bottom: 1px solid #29394e;
+  padding: 0 6px;
+}
+.jd-command span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-inline: auto;
+  min-width: 0;
+}
+.jd-command.jd-command button {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: inherit;
+  font: inherit;
+  min-height: 30px;
+  padding: 4px 8px;
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+}
+.jd-command.jd-command button:is(:hover, :focus-visible, [aria-pressed='true']) {
+  background: #1c3b4a;
+  color: #6ff6da;
+}
+.jd-command.jd-command button:disabled {
+  opacity: 0.6;
+}
+.jd-command.jd-command .jd-compact-menu {
+  display: none;
+}
+.jd-command dialog {
+  margin: auto;
+  padding: 12px;
+  color: #e9f4ff;
+  background: #101b2c;
+  border: 1px solid #344962;
+  border-radius: 14px;
+  width: min(94vw, 480px);
+  max-height: 76dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.jd-command dialog::backdrop {
+  background: #030919aa;
+}
+.jd-command dialog div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.jd-command.jd-command dialog > button {
+  width: 100%;
+  text-align: left;
+  min-height: 44px;
+  border-bottom: 1px solid #273449;
+}
+.jd-command dialog small {
+  width: 50px;
+  color: #77f5d6;
+}
+.jd-command dialog kbd {
+  margin-left: auto;
+  font-size: 11px;
+}
+.jd-command.jd-command dialog input {
+  padding: 10px;
+  width: 100%;
+  background: #080e1a;
+  border: 1px solid #498796;
+  color: white;
+  border-radius: 6px;
+  margin-block: 6px;
+}
+@media (max-width: 767px) {
+  .jd-command.jd-command .jd-wide-menu {
+    display: none;
+  }
+  .jd-command.jd-command .jd-compact-menu {
+    display: flex;
+  }
+  .jd-command.jd-command button {
+    min-height: 44px;
+  }
+  .jd-command dialog {
+    max-height: 92dvh;
+  }
+}
+dialog.jd-stack{margin:auto;position:fixed;inset:0;padding:16px;background:#111d30;border:1px solid #37526a;border-radius:12px;width:min(94vw,480px);max-height:80dvh;overflow:auto;color:#e5f1ff;font:14px/1.5 system-ui;color-scheme:dark}
+.jd-stack::backdrop{background:#030918bc}
+.jd-stack :is(h2,h3){font-weight:700;color:#77f5d6}
+.jd-stack section,.jd-stack fieldset{margin-top:12px;padding:12px;border:1px solid #37526a;border-radius:8px}
+.jd-stack label{display:flex;align-items:center;gap:8px;min-height:40px}
+.jd-stack :is(input,select,button){accent-color:#74efcf;max-width:100%;margin:4px}
+.jd-stack :is(button,input:not([type=checkbox]),select){min-height:40px;padding:6px;border-radius:6px;background:#1a304a;border:1px solid #385674}
+.jd-stack :is(button:disabled,fieldset:disabled){opacity:.6}
+.jd-stack button.jd-member{display:block;width:calc(100% - 8px);min-height:44px;text-align:left;overflow-wrap:anywhere}
+.jd-stack button.jd-member[aria-pressed=true]{background:#153f42;border-color:#74efcf;color:#adffed}
+.jd-command.jd-command button.jd-workspace{display:block;max-width:min(28vw,170px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#9cead8;background:#102531}
+.jd-command :is(button,input):focus-visible,.jb :is(button,input,select,canvas):focus-visible,.jd-stack :is(button,input,select):focus-visible{outline:2px solid #78ffe2;outline-offset:-2px}
+@media (max-width:767px){
+ .jd-command.jd-command button.jd-workspace{padding-inline:4px}
+ .jb.jb :is(button,select,input[type="search"]),.jd-stack.jd-stack :is(button,select){min-height:44px}
+}

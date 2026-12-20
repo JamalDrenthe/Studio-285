@@ -1,3 +1,4 @@
+import { frozenTrack } from './freeze';
 import {TakeLanes} from './TakeLanes'
 import { useEffect, useRef, useState } from 'react';
 import { Layers, X } from 'lucide-react';
@@ -221,18 +222,13 @@ export function SessionTools({ launch,
     if (signal.aborted) return;
     if (wave.duration > 590) throw Error('Clip exceeds the source limit.');
     const key = id(),
+      clipId = id(),
       t = freeze
-        ? {
-            ...origin,
-            id: id(),
-            name: 'Freeze · ' + origin.name,
-            mix: { ...origin.mix, legacy: false },
-            mute: false,
-          }
+        ? frozenTrack(origin, clip.id, clipId)
         : { ...track('Bounce · ' + clip.name, p.tracks.length, 'Flat'), volume: 0 };
     const row: Clip = {
       ...clip,
-      id: id(),
+      id: clipId,
       asset: key,
       track: t.id,
       name: t.name,

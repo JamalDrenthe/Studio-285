@@ -1,3 +1,6 @@
+import { uiEn } from '../../i18n/en';
+import {Dock} from "../../booth/Dock";
+import {useFolded} from '../../booth/Stacks';
 import { TempoLane, TempoLaneHeader, TEMPO_LANE_HEIGHT } from './TempoLane';
 import { audioMode, barTick, getTempoMap, offsetSeconds, sourceSeconds, stretchClipBars, visualAudioLength, type StretchMode } from '../../tempo/projectTempo';
 import { clampBpm } from '../../tempo/tempoMap';
@@ -93,7 +96,10 @@ function ClipWaveform({ clip, width, bpm }: { clip: PlaylistClip; width: number;
 }
 
 export const PlaylistView: React.FC<{editPitch?:(id:string)=>void}> = ({editPitch}) => {
-  const tracks = useDawStore((s) => s.playlistTracks);
+  const allTracks = useDawStore((s) => s.playlistTracks);
+  const stackChannels=useDawStore(s=>s.mixerChannels);
+  const folded=useFolded(stackChannels[0]?.jdSuite?.stacks);
+  const tracks=allTracks.filter(t=>t.isAutomation||!folded.has(stackChannels.find(ch=>ch.id===t.mixerInsert)?.jdSourceId??'insert:'+t.mixerInsert));
   const clips = useDawStore((s) => s.playlistClips);
   const lowLightSource = useDawStore(s => s.lowLightSource);
   const revealId = useDawStore(s => s.playlistRevealClipId);
@@ -120,6 +126,10 @@ export const PlaylistView: React.FC<{editPitch?:(id:string)=>void}> = ({editPitc
   const consolidating=useRef(false);
   const pane=useRef<HTMLDivElement>(null);
   const slideDrag=useRef<{clip:PlaylistClip;pointer:number;x:number;bpm:number;changed:boolean}|null>(null);
+  useEffect(()=>{
+    const visible=new Set(tracks.map(t=>t.id));
+    if(clips.some(c=>selectedIds.has(c.id)&&!visible.has(c.trackId)))setSelectedIds(new Set());
+  },[tracks,clips,selectedIds]);
   const [shortcutMessage,setShortcutMessage]=useState('');
   const [stretchMenu,setStretchMenu]=useState<{id:string;x:number;y:number}|null>(null);
   const [clipBpm,setClipBpm]=useState('');
@@ -488,7 +498,7 @@ export const PlaylistView: React.FC<{editPitch?:(id:string)=>void}> = ({editPitc
             <button type="button" aria-pressed={lowLightSource === 'original'} onClick={() => dawAudioEngine.switchLowLightSource('original')}
               className={'min-h-8 rounded px-2 ' + (lowLightSource === 'original' ? 'bg-teal-300/25 text-teal-100' : 'text-slate-300')}>Originele stems</button>
             <button type="button" aria-pressed={lowLightSource === 'both'} onClick={() => dawAudioEngine.switchLowLightSource('both')}
-              title="Speel stems en patronen tegelijk af, met 6 dB extra ruimte op de master"
+              title={uiEn.both}
               className={'min-h-8 rounded px-2 ' + (lowLightSource === 'both' ? 'bg-teal-300/25 text-teal-100' : 'text-slate-300')}>Beide</button>
           </div>
         )}
@@ -499,6 +509,7 @@ export const PlaylistView: React.FC<{editPitch?:(id:string)=>void}> = ({editPitc
         <div className="flex-1 flex min-h-0">
           {/* Left Picker Panel */}
           <aside aria-label="Panel Picker" className={`shrink-0 bg-[#101624] border-r border-white/10 flex flex-col min-h-0 ${selectedPickerCategory === 'Spliced' ? 'w-[43%] max-w-[290px] sm:w-[275px]' : 'w-[32%] max-w-[188px] sm:w-[188px]'}`}>
+            <Dock name="Browser"/>
             <div className="px-2.5 py-1.5 text-[10px] font-bold tracking-wider uppercase text-slate-400 border-b border-white/10">
               Panel Picker
             </div>
