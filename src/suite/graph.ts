@@ -204,6 +204,7 @@ export function suiteGraph(ctx: BaseAudioContext, r: Routing, at: number, from: 
     meters: Meter = Object.create(null),
     telemetry: SuiteTelemetryMap = Object.create(null);
   const isRealtime = typeof AudioContext !== 'undefined' && ctx instanceof AudioContext;
+  const reductions=new Map<string,{reductionDb:number;t:number}>();
   const wantsTelemetry = isRealtime || previewTelemetry;
   // Pre-insert taps allow later channels to key earlier ones, without feedback.
   const keys = new Map<string, GainNode>();
@@ -247,6 +248,10 @@ export function suiteGraph(ctx: BaseAudioContext, r: Routing, at: number, from: 
         node.port.onmessage = (e) => {
           if (isRealtime && data.length >= 240) data.shift();
           if (data.length < 40000) data.push(e.data);
+        };
+      } else if (wantsTelemetry && (d.id==='jd-compressor'||d.id==='jd-master-comp')) {
+        node.port.onmessage=({data})=>{
+          if(Number.isFinite(data?.reductionDb)&&Number.isFinite(data?.t))reductions.set(d.uid,data);
         };
       } else if (wantsTelemetry && (d.id === 'jd-space' || d.id === 'jd-echo' || d.id === 'jd-clean' || d.id === 'jd-grid')) {
         const frames = (telemetry[d.uid] = [] as SuiteTelemetryFrame[]);
@@ -296,6 +301,7 @@ export function suiteGraph(ctx: BaseAudioContext, r: Routing, at: number, from: 
     config,
     meters,
     telemetry,
+    reductions,
     align,
     chain,
     controls,

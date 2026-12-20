@@ -17,16 +17,40 @@ import { validTrackPlugins } from '../vocal/model';
 import type { Launch, Vocal } from './Host';
 import { catalog, groups } from './catalog.js';
 import { STUDIO_285_CYMATIC_PRESETS as designs } from './cymatics.js';
-import { targets } from './mapping';
+import { openLane } from './Routes';
+import { automatable } from '../suite/spec';
+import { targets, links } from './mapping';
+import { ControlLearn } from '../suite/ControlLearn';
 import { Stage } from './Stage';
 import './booth.css';
 
-const links: Record<number, string[]> = {
-  0: ['lowGain', 'midGain', 'highGain', 'midHz', 'midQ', 'out'],
-  1: ['frequency', 'threshold', '', 'q', 'attack'],
-  2: ['threshold', 'ratio', 'knee', 'attack', 'release', 'out'],
-};
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+function Reduction({ vocal, uid }: { vocal?: Vocal; uid: string }) {
+  const ref = useRef<HTMLOutputElement>(null);
+  useEffect(() => {
+    let last: number | undefined,
+      seen = 0;
+    const interval = setInterval(() => {
+      const frame = vocal
+        ? vocal.audio.visualGraph?.suite.reductions.get(uid)
+        : dawAudioEngine.compressorMeter(uid);
+      if (last !== frame?.t) {
+        last = frame?.t;
+        seen = performance.now();
+      }
+      ref.current!.textContent =
+        frame && performance.now() - seen < 400
+          ? 'LIVE DSP · ' + frame.reductionDb.toFixed(1) + ' dB gain reduction · 33 ms peak'
+          : 'Gain reduction · No signal';
+    }, 100);
+    return () => clearInterval(interval);
+  }, [vocal?.audio, uid]);
+  return (
+    <output aria-live="off" ref={ref}>
+      Gain reduction · No signal
+    </output>
+  );
+}
 export default function Booth({
   vocal,
   request,
@@ -46,7 +70,8 @@ export default function Booth({
     selected = store((s) => s.selectedMixerChannelId),
     busy = store((s) => s.isPlaying || s.isRecording);
   const p = vocal?.p,
-    locked = vocal ? vocal.locked : busy,
+    draft = !!(vocal && request.device),
+    locked = draft || (vocal ? vocal.locked : busy),
     rows = p?.tracks ?? channels;
   const route = p ? vocalRouting(p) : dawRouting(channels, { bpm: store.getState().bpm });
   const racks = p
@@ -84,7 +109,11 @@ export default function Booth({
   const event = (msg: string) => log((old) => [msg, ...old].slice(0, 12));
   const scene = catalog[idx],
     id = targets[idx],
-    fx = rack.find((d) => d.id === id && d.uid === uid) ?? rack.find((d) => d.id === id);
+    fx =
+      draft && request.device?.id === id
+        ? request.device
+        : (rack.find((d) => d.id === id && d.uid === uid) ?? rack.find((d) => d.id === id));
+  const [comparison, storeA] = useState<Device>();
   const connected = new Set<string | null>(all.flat().map((d) => d.id));
   const cym = idx === 48,
     preview = feed === 'Design preview';
@@ -365,6 +394,9 @@ export default function Booth({
             <>
               <Stage {...{ values, mode, shape, medium, four, source, preview }} index={idx} />
               <p>{scene.description}</p>
+              {fx && scene.controls.some((c, i) => keys[i] && values[i] !== fx.params[keys[i]]) && (
+                <p>Some values exceed the scene scale. Rack values are preserved.</p>
+              )}
             </>
           )}
         </section>
@@ -373,7 +405,7 @@ export default function Booth({
           <h3>{nodes ? scene.name : 'Studio Desk'}</h3>
           <label>
             Rack
-            <select value={slot} onChange={(e) => target(+e.target.value)}>
+            <select disabled={draft} value={slot} onChange={(e) => target(+e.target.value)}>
               {rows.map((r, i) => (
                 <option key={r.id} value={i}>
                   {r.name}
@@ -384,7 +416,8 @@ export default function Booth({
           </label>
           {nodes && <button onClick={() => show(false)}>Open in Rack</button>}
           {error && <p role="alert">{error}</p>}
-          {locked && <p>Stop playback, monitoring or recording to edit audio.</p>}
+          {draft && <p>Editor preview · Close Booth and apply in the editor to keep your changes.</p>}
+          {locked && !draft && <p>Stop playback, monitoring or recording to edit audio.</p>}
           {id && (
             <>
               <button
@@ -399,18 +432,43 @@ export default function Booth({
               </button>
               {fx && (
                 <>
-                  <label>
-                    Instance
-                    <select value={fx.uid} onChange={(e) => pick(e.target.value)}>
-                      {rack.map((d, i) =>
-                        d.id === id ? (
-                          <option key={d.uid} value={d.uid}>
-                            {i + 1} · {d.preset}
-                          </option>
-                        ) : null,
+                  {!draft && (id === 'jd-compressor' || id === 'jd-master-comp') && (
+                    <Reduction key={fx.uid} vocal={vocal} uid={fx.uid} />
+                  )}
+                  {!draft && (
+                    <label>
+                      Instance
+                      <select value={fx.uid} onChange={(e) => pick(e.target.value)}>
+                        {rack.map((d, i) =>
+                          d.id === id ? (
+                            <option key={d.uid} value={d.uid}>
+                              {i + 1} · {d.preset}
+                            </option>
+                          ) : null,
+                        )}
+                      </select>
+                    </label>
+                  )}
+                  {!locked && (
+                    <>
+                      <ControlLearn
+                        key={fx.uid}
+                        d={fx}
+                        change={(key, value) => update({ ...fx, params: { ...fx.params, [key]: value } })}
+                      />
+                      <button onClick={() => storeA(fx)}>Capture A</button>
+                      {comparison?.uid === fx.uid && (
+                        <button
+                          onClick={() => {
+                            storeA(fx);
+                            update({ ...fx, params: comparison.params, preset: comparison.preset });
+                          }}
+                        >
+                          Swap A/B
+                        </button>
                       )}
-                    </select>
-                  </label>
+                    </>
+                  )}
                   <button
                     disabled={locked}
                     aria-pressed={!fx.enabled}
@@ -523,18 +581,31 @@ export default function Booth({
                 <details>
                   <summary>Rack parameters</summary>
                   {Object.entries(fields[id!]).map(([k, [label, , min, max, step, choices]]) => (
-                    <label key={k}>
-                      {label} · {choices?.[fx.params[k]] ?? fx.params[k]}
-                      <input
-                        type="range"
-                        min={min}
-                        max={max}
-                        step={step ?? 1}
-                        disabled={locked}
-                        value={fx.params[k]}
-                        onChange={(e) => update({ ...fx, params: { ...fx.params, [k]: +e.target.value } })}
-                      />
-                    </label>
+                    <div key={k}>
+                      <label>
+                        {label} · {choices?.[fx.params[k]] ?? fx.params[k]}
+                        <input
+                          type="range"
+                          min={min}
+                          max={max}
+                          step={step ?? 1}
+                          disabled={locked}
+                          value={fx.params[k]}
+                          onChange={(e) => update({ ...fx, params: { ...fx.params, [k]: +e.target.value } })}
+                        />
+                      </label>
+                      {!vocal && !master && automatable(fx.id, k) && (
+                        <button
+                          disabled={locked}
+                          onClick={() => {
+                            openLane(channels[slot].id, fx.uid, k);
+                            close();
+                          }}
+                        >
+                          Automate {label}
+                        </button>
+                      )}
+                    </div>
                   ))}
                 </details>
               )}

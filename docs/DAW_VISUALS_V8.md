@@ -17,3 +17,7 @@ Lazy dialog in both workspaces. Scene controls are marked Visual or Rack. Direct
 ## Navigation
 
 Added Simple and Pro menus in both studios, search across commands, compact menu, workspace layout actions and shortcuts. Reused the existing project, undo, export and panel actions. Local production build and four Chromium tests passed, including Ctrl K to Node Matrix and Escape in both shells, viewport sweep and linked WAV tests. These are first layout presets. Floating, moving and pinning panes, full localization and physical device checks remain open.
+
+## Rack links and compressor measurement
+
+Prior four Actions runs passed. Extended 44 scene mappings to 107 parameter links across a catalog with 51 distinct insert targets. Other knobs stay visual. Added MIDI learn and A/B capture, Playlist automation links and read only Vocal editor preview to protect the open draft. Compressor and Master Compressor report their minimum gain at 30 Hz through the existing worklet. The latest frame per device is retained. At 48 kHz Chromium saw reduction above 1 dB and identical WAV bytes with telemetry enabled or disabled. Five local checks passed. Mapping test checks schema, not listening equivalence.

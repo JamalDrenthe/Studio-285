@@ -23,6 +23,8 @@ class SuiteNode extends AudioWorkletProcessor {
   pos = 0;
   delay: number;
   // Non-invasive telemetry accumulators (never affect audio output)
+  compressorMeter = false;
+  minimumGain = 1;
   tCount = 0;
   tDryPeak = 0;
   tOutPeak = 0;
@@ -38,6 +40,7 @@ class SuiteNode extends AudioWorkletProcessor {
     const { d, bpm, segments, origin, beat, beats, telemetry } = options.processorOptions;
     this.origin = origin;
     this.fx = new Processor(d, sampleRate, new TempoMap(bpm, segments), beat, beats);
+    this.compressorMeter = telemetry === true && (d.id === 'jd-compressor' || d.id === 'jd-master-comp');
     this.measurement = d.id === 'jd-guard';
     this.telemetry =
       telemetry === true && (d.id === 'jd-space' || d.id === 'jd-echo' || d.id === 'jd-clean' || d.id === 'jd-grid');
@@ -64,6 +67,14 @@ class SuiteNode extends AudioWorkletProcessor {
       fx.run(l, r, t, w?.[0]?.[i], w?.[1]?.[i]);
       out[0][i] = fx.l;
       out[1][i] = fx.r;
+      if (this.compressorMeter && t >= 0) {
+        this.minimumGain = Math.min(this.minimumGain,fx.gr);
+        if (++this.tCount >= sampleRate / 30) {
+          this.port.postMessage({ reductionDb: -20*Math.log10(Math.max(1e-6,this.minimumGain)), t });
+          this.tCount = 0;
+          this.minimumGain = 1;
+        }
+      }
       if (this.telemetry && t >= 0) {
         const dryAbs = Math.max(Math.abs(l), Math.abs(r));
         const outAbs = Math.max(Math.abs(fx.l), Math.abs(fx.r));

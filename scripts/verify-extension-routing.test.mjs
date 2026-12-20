@@ -59,13 +59,13 @@ test(
         contents: `
     import {vocalRouting,dawRouting,plan,prepareSuite,suiteGraph,trimLatency} from './src/suite/graph';
     import {encodeStereoWav} from './src/audio/wavExport';
-    window.render=async (project,index)=>{
+    window.render=async (project,index,measure=false)=>{
       const rate=48000;
       const routing=index<0?vocalRouting(project):dawRouting(project.mixerChannels,project);
       const config=plan(routing,rate);
       const ctx=new OfflineAudioContext(2,32768+config.total,rate);
       await prepareSuite(ctx,routing);
-      const graph=suiteGraph(ctx,routing,0,0);
+      const graph=suiteGraph(ctx,routing,0,0,measure);
       const src=ctx.createBufferSource(), buffer=ctx.createBuffer(2,32768,rate);
       for(let i=0;i<24000;i++){
         buffer.getChannelData(0)[i]=0.28*Math.sin(i*0.06)+0.04*Math.sin(i*0.6);
@@ -76,6 +76,12 @@ test(
       graph.insert(src,Math.max(index,0)).connect(bus);
       graph.master(bus).connect(ctx.destination);src.start();
       const out=trimLatency(await ctx.startRendering(),config.total);
+      if(measure){
+        const id=routing.tracks[Math.max(index,0)][0].uid;
+        for(let i=0;i<50&&!graph.reductions.has(id);i++)await new Promise(r=>setTimeout(r,5));
+        const frame=graph.reductions.get(id);
+        if(!frame||!(frame.reductionDb>1)||graph.reductions.size>2)throw Error('Missing or unbounded compressor meter '+JSON.stringify(frame));
+      }
       graph.close();
       for(let ch=0;ch<2;ch++){
         const samples=out.getChannelData(ch);
@@ -117,6 +123,19 @@ test(
         );
       });
       await page.goto('http://localhost/');
+      const measured = session(),
+        comp = device('jd-compressor');
+      Object.assign(comp.params, { threshold: -50, ratio: 8, release: 900 });
+      measured.tracks = [{ ...track('Compressor', 0, 'Flat'), plugins: [comp] }];
+      measured.clips = [];
+      assert.ok(
+        await page.evaluate(async (p) => {
+          const plain = await window.render(p, -1),
+            observed = await window.render(p, -1, true);
+          return plain.length === observed.length && plain.every((v, i) => v === observed[i]);
+        }, measured),
+        'compressor telemetry must preserve WAV bytes',
+      );
       for (const ids of banks) {
         const p = session();
         p.tracks = [track('Fixture', 0, 'Flat')];
