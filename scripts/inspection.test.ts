@@ -38,3 +38,18 @@ test('K weighting, absolute and relative loudness gates', () => {
     assert.ok(Math.abs(integrated(gated, gated, rate, gated.length)! + 23) < 0.3);
   }
 });
+
+test('tuner resolves fractional periods within one cent and rejects constant input', () => {
+  for (const rate of [44100, 48000, 96000]) {
+    for (const hz of [55, 110, 440, 880, 1318.51, 1500]) {
+      const left = Float32Array.from(
+        { length: 8192 },
+        (_, i) => 0.1 + 0.2 * Math.sin((2 * Math.PI * hz * i) / rate),
+      );
+      const { pitch } = inspect({ left, right: left, rate });
+      assert.ok(Math.abs(1200 * Math.log2(pitch / hz)) < 1, JSON.stringify({ rate, hz, pitch }));
+    }
+    const dc = new Float32Array(8192).fill(0.1);
+    assert.equal(inspect({ left: dc, right: dc, rate }).pitch, 0);
+  }
+});

@@ -64,24 +64,31 @@ export function inspect({ left, right, rate }: Capture) {
   const spectrum = Array.from(power, (p) => db(Math.sqrt(p)));
   const start = Math.min(focus, Math.max(0, length - 8192)),
     n = Math.min(length - start, 8192);
+  let mean = 0;
+  for (let i = 0; i < n; i++) mean += x[start + i];
+  mean /= n;
   let pitch = 0,
     best = 0,
     prev = 0,
     prior = 0;
-  for (let lag = Math.max(2, Math.floor(rate / 1500)); lag < Math.min(n / 2, rate / 55); lag++) {
+  const first = Math.max(2, Math.floor(rate / 1500) - 1);
+  const last = Math.min(Math.floor(n / 2), Math.ceil(rate / 55) + 1);
+  for (let lag = first; lag <= last; lag++) {
     let cross = 0,
       u = 0,
       v = 0;
     for (let i = 0; i < n - lag; i += 2) {
-      const l = x[start + i],
-        r = x[start + i + lag];
+      const l = x[start + i] - mean,
+        r = x[start + i + lag] - mean;
       cross += l * r;
       u += l * l;
       v += r * r;
     }
     const c = cross / Math.max(1e-12, Math.sqrt(u * v));
-    if (prev > 0.7 && prev > prior && prev >= c && prev > best + 0.02) {
-      pitch = rate / (lag - 1);
+    if (lag >= first + 2 && prev > 0.7 && prev > prior && prev >= c && prev > best + 0.02) {
+      // Vertex of the parabola through three adjacent correlation samples.
+      const offset = (c - prior) / (2 * (2 * prev - prior - c));
+      pitch = rate / (lag - 1 + offset);
       best = prev;
     }
     prior = prev;

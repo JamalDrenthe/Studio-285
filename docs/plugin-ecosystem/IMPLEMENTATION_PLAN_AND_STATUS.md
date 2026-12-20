@@ -43,8 +43,12 @@ Open in Vocal Studio een JD effect. Kies in Production de mixer, een insert en d
 | f5478bc | Automatisering, realtimecontrole en MIDI test |
 | 8e25982 | Profielmetingen, grenzen en actualisering van het plan |
 | 9c3205e | Gecompenseerde Legacy verwerking en vergelijking met de offline bron |
+| d59ef54 | Instelbare RNNoise sterkte en synthetische spraakmeting |
 
 ## Work log
+
+Stemmeter en analyse. Bij 880 Hz gaf de oude meting 872,7 Hz aan. Na verwijdering van de gemiddelde waarde en interpolatie van de correlatiepiek tonen beide studios 880,0 Hz. Voor zes zuivere tonen van 55 tot 1500 Hz op 44,1, 48 en 96 kHz bleef de afwijking onder één cent. Beide editors tekenden alle tien analyseweergaven op een synthetisch signaal. De browser controleerde ook het referentiebestand en de vensterbreedte op 320 pixels bij 200 procent tekstgrootte. Lokaal 63 tests geslaagd. Runs 227 en 228 geslaagd.
+
 
 Spraakherstel. Een reproduceerbare test op 6,6 seconden synthetische spraak toonde schade bij volledige onderdrukking op relatief schoon geluid. De nieuwe regelaar start op 25 procent. Zie AUDIO_ENGINE_AUDIT.md voor de vier ruisniveaus en alle meetwaarden. Chromium controleerde de regelaar en WAV export. Alle 62 gerichte tests geslaagd. Runs 225 en 226 geslaagd.
 

@@ -275,6 +275,37 @@ test(
         );
       });
       const file = { name: 'fixture.wav', mimeType: 'audio/wav', buffer: Buffer.from(fixture) };
+      async function checkViews(root) {
+        const select = root.getByLabel('Analysis view');
+        const options = await select.locator('option').allTextContents();
+        assert.equal(options.length, 10);
+        for (const mode of options) {
+          await select.selectOption(mode);
+          if (mode === 'Reference') {
+            await root.locator('details.jd-analysis:has(figure) input[type=file]').setInputFiles(file);
+            await root.getByText(/Reference offset/).waitFor();
+          }
+          await page.evaluate(
+            () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))),
+          );
+          const caption = await root.locator('.jd-analysis figcaption').innerText();
+          const canvas = root.locator('canvas[aria-label="' + mode + '"]');
+          await canvas.waitFor();
+          const pixels = await canvas.evaluate(
+            (el) =>
+              new Uint32Array(el.getContext('2d').getImageData(0, 0, 480, 180).data.buffer).filter((v) => v)
+                .length,
+          );
+          assert.ok(pixels > 0, mode);
+          if (mode === 'Tuner') assert.match(caption, /A5 · 880\.0 Hz · 0 ct/);
+          assert.doesNotMatch(caption, /NaN|Infinity|undefined/);
+        }
+        await select.selectOption('Spectrum');
+      }
+      await page.getByText('Analysis · Spectrum', { exact: true }).click();
+      await page.getByRole('button', { name: /Analyze mix/ }).click();
+      await page.locator('.jd-analysis figcaption').waitFor();
+      await checkViews(page);
       const amount = page.getByRole('slider', { name: /Noise reduction mix/ });
       assert.equal(await amount.inputValue(), '25');
       await amount.press('ArrowRight');
@@ -295,6 +326,7 @@ test(
       await dialog.getByText('Analysis · Spectrum', { exact: true }).click();
       await dialog.getByRole('button', { name: /Analyze source/ }).click();
       await dialog.locator('.jd-analysis figcaption').waitFor();
+      await checkViews(dialog);
       await dialog.getByLabel('Analysis view').selectOption('Sample Match');
       await dialog.getByLabel(/Rank samples/).setInputFiles([file]);
       await dialog.getByText('fixture.wav · 100.0%').waitFor();
@@ -304,6 +336,9 @@ test(
       await dialog.getByRole('button', { name: 'Analyze processed mix' }).click();
       await dialog.getByText('Last capture · Processed mix').waitFor();
       for (const width of [320, 768, 1440]) {
+        await page.evaluate((w) => {
+          document.documentElement.style.fontSize = w === 320 ? '200%' : '';
+        }, width);
         await page.setViewportSize({ width, height: 700 });
         assert.ok(
           await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),

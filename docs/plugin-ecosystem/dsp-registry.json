@@ -704,7 +704,7 @@
       "name": "Spectrum",
       "algorithm": "96 sine window FFT frames with 1024 samples, strongest channel.",
       "validation": "window,size; tone bins",
-      "status": "offline analysis implemented; scope and limits in algorithm; UI validation pending",
+      "status": "Rendered with a synthetic signal in both editors in Chromium. Real recording acceptance pending.",
       "runtime": "inspect.worker.ts",
       "source": "src/suite/inspect.ts and Inspector.tsx",
       "license": "Original implementation with existing suite FFT.",
@@ -715,7 +715,7 @@
       "name": "Loudness",
       "algorithm": "Integrated stereo LUFS for the captured interval. K weighting and dual gating. Not certified.",
       "validation": "integration; reference vectors",
-      "status": "offline analysis implemented; scope and limits in algorithm; UI validation pending",
+      "status": "Rendered with a synthetic signal in both editors in Chromium. Real recording acceptance pending.",
       "runtime": "inspect.worker.ts",
       "source": "https://www.itu.int/dms_pubrec/itu-r/rec/bs/R-REC-BS.1770-5-202311-I!!PDF-E.pdf",
       "license": "Original implementation with existing suite FFT.",
@@ -726,7 +726,7 @@
       "name": "Oscilloscope",
       "algorithm": "Up to 512 samples near maximum block energy.",
       "validation": "timebase; trigger",
-      "status": "offline analysis implemented; scope and limits in algorithm; UI validation pending",
+      "status": "Rendered with a synthetic signal in both editors in Chromium. Real recording acceptance pending.",
       "runtime": "inspect.worker.ts",
       "source": "src/suite/inspect.ts and Inspector.tsx",
       "license": "Original implementation with existing suite FFT."
@@ -736,7 +736,7 @@
       "name": "Vectorscope",
       "algorithm": "Side versus mid trajectory near maximum block energy.",
       "validation": "scale; channel mapping",
-      "status": "offline analysis implemented; scope and limits in algorithm; UI validation pending",
+      "status": "Rendered with a synthetic signal in both editors in Chromium. Real recording acceptance pending.",
       "runtime": "inspect.worker.ts",
       "source": "src/suite/inspect.ts and Inspector.tsx",
       "license": "Original implementation with existing suite FFT."
@@ -746,7 +746,7 @@
       "name": "Phase Meter",
       "algorithm": "Normalized cross product over capture.",
       "validation": "window; correlated signals",
-      "status": "offline analysis implemented; scope and limits in algorithm; UI validation pending",
+      "status": "Rendered with a synthetic signal in both editors in Chromium. Real recording acceptance pending.",
       "runtime": "inspect.worker.ts",
       "source": "src/suite/inspect.ts and Inspector.tsx",
       "license": "Original implementation with existing suite FFT."
@@ -756,7 +756,7 @@
       "name": "Reference",
       "algorithm": "Overlay magnitude spectra with RMS offset. No audio switching.",
       "validation": "gain; alignment",
-      "status": "offline analysis implemented; scope and limits in algorithm; UI validation pending",
+      "status": "Rendered with a synthetic signal in both editors in Chromium. Real recording acceptance pending.",
       "runtime": "inspect.worker.ts",
       "source": "src/suite/inspect.ts and Inspector.tsx",
       "license": "Original implementation with existing suite FFT."
@@ -764,9 +764,9 @@
     {
       "group": "Analysis",
       "name": "Tuner",
-      "algorithm": "Normalized autocorrelation peaks, A4 at 440 Hz.",
+      "algorithm": "Mean removal, normalized autocorrelation, parabolic peak interpolation. A4 at 440 Hz.",
       "validation": "reference Hz; cents error",
-      "status": "offline analysis implemented; scope and limits in algorithm; UI validation pending",
+      "status": "Rendered with a synthetic signal in both editors in Chromium. Real recording acceptance pending.",
       "runtime": "inspect.worker.ts",
       "source": "src/suite/inspect.ts and Inspector.tsx",
       "license": "Original implementation with existing suite FFT."
@@ -776,7 +776,7 @@
       "name": "Spectrogram",
       "algorithm": "96 time slices by 64 pooled frequency bands.",
       "validation": "window,hop; time frequency",
-      "status": "offline analysis implemented; scope and limits in algorithm; UI validation pending",
+      "status": "Rendered with a synthetic signal in both editors in Chromium. Real recording acceptance pending.",
       "runtime": "inspect.worker.ts",
       "source": "src/suite/inspect.ts and Inspector.tsx",
       "license": "Original implementation with existing suite FFT.",
@@ -887,7 +887,7 @@
       "name": "Mix Assistant",
       "algorithm": "Rule based peak, phase and bass checks. No learned model.",
       "validation": "recommendations; reproducibility",
-      "status": "offline analysis implemented; scope and limits in algorithm; UI validation pending",
+      "status": "Rendered with a synthetic signal in both editors in Chromium. Real recording acceptance pending.",
       "runtime": "inspect.worker.ts",
       "source": "src/suite/inspect.ts and Inspector.tsx",
       "license": "Original implementation with existing suite FFT."
@@ -897,7 +897,7 @@
       "name": "Sample Match",
       "algorithm": "Cosine similarity across magnitude spectra. Order up to 24 user selected local samples against the latest capture.",
       "validation": "query; retrieval precision",
-      "status": "offline analysis implemented; scope and limits in algorithm; UI validation pending",
+      "status": "Rendered with a synthetic signal in both editors in Chromium. Real recording acceptance pending.",
       "runtime": "inspect.worker.ts",
       "source": "src/suite/inspect.ts and Inspector.tsx",
       "license": "Original implementation with existing suite FFT."
