@@ -346,7 +346,9 @@ export function tap(source){
   rightSpectrum=new Float32Array(rightAnalyser.frequencyBinCount);
   leftBuf=new Float32Array(leftAnalyser.fftSize);
   rightBuf=new Float32Array(rightAnalyser.fftSize);
-  source.connect(splitter);
+  const stereo=ctx.createGain();
+  stereo.channelCount=2;stereo.channelCountMode='explicit';stereo.channelInterpretation='speakers';
+  source.connect(stereo).connect(splitter);
  function sampleLive(dt,wOffset){
   leftAnalyser.getFloatTimeDomainData(leftBuf);
   rightAnalyser.getFloatTimeDomainData(rightBuf);
@@ -420,8 +422,9 @@ export function tap(source){
   return s;
  }
 
- return {sampleLive, close(){
-   try{source.disconnect(splitter)}catch{}
+ return {sampleLive, left:leftBuf, right:rightBuf, close(){
+   try{source.disconnect(stereo)}catch{}
+   stereo.disconnect();
    splitter.disconnect();
  }};
 }

@@ -1,3 +1,4 @@
+import { OutputScope } from './scope';
 import { useEffect, useRef, useState } from 'react';
 import { catalog } from './catalog.js';
 import { frame, build4DSlices } from './scenes.js';
@@ -13,6 +14,8 @@ export function Stage(props: {
   four: string;
   source: () => AudioNode | null | undefined;
   preview: boolean;
+  output: boolean;
+  muted: boolean;
 }) {
   const top = useRef<HTMLCanvasElement>(null),
     base = useRef<HTMLCanvasElement>(null),
@@ -34,6 +37,8 @@ export function Stage(props: {
     props.medium,
     props.four,
     props.preview,
+    props.output,
+    props.muted,
     props.values.join(','),
     paused,
     camera,
@@ -55,6 +60,7 @@ export function Stage(props: {
       raf = 0,
       last = 0,
       visible = true;
+    const trace = new OutputScope();
     const state: any = {
       time: 0,
       probe: null,
@@ -83,11 +89,13 @@ export function Stage(props: {
     glCanvas.addEventListener('webglcontextrestored', invalidate);
     function draw(now: number) {
       raf = requestAnimationFrame(draw);
-      const { paused, index, values, mode, camera, shape, medium, four, source, preview } = latest.current;
+      const { paused, index, values, mode, camera, shape, medium, four, source, preview, output, muted } =
+        latest.current;
       const s = catalog[index],
         cym = s.model === 'cymatics',
-        next = cym && !preview && visible && !document.hidden ? source() : null;
+        next = (output || (cym && !preview)) && visible && !document.hidden ? source() : null;
       if (next !== node) {
+        trace.reset();
         feed?.close();
         node = next;
         feed = node ? tap(node) : undefined;
@@ -116,12 +124,27 @@ export function Stage(props: {
       const live = feed?.sampleLive(dt, values[2]);
       const signal = live && live.dbFS > -90 && node?.context.state === 'running';
       glCanvas.style.visibility = 'hidden';
-      if (cym && !preview && !signal) {
+      if ((output || (cym && !preview)) && !signal) {
         canvas
           .getContext('2d')!
           .clearRect(-canvas.width, -canvas.height, canvas.width * 3, canvas.height * 3);
-        hud.current!.textContent = 'No signal · Start playback or select Design preview';
+        trace.reset();
+        hud.current!.textContent = muted
+          ? 'Bypass'
+          : output
+            ? 'No signal · Start playback to measure this insert'
+            : 'No signal · Start playback or select Design preview';
+        delete canvas.dataset.backend;
         canvas.dataset.drawn = 'silent';
+        return;
+      }
+      if (output && signal && feed && node) {
+        trace.draw(canvas, feed.left, feed.right, node.context.sampleRate, mode, camera);
+        canvas.dataset.drawn = 'output';
+        canvas.dataset.dimension = mode;
+        canvas.dataset.backend = 'canvas';
+        hud.current!.textContent =
+          'LIVE DSP · ' + live.dbFS.toFixed(1) + ' dBFS RMS · L/R ' + live.stereoCoherence.toFixed(2);
         return;
       }
       const f: any = frame(s, values, state.time, 'Vocal', false, 0);

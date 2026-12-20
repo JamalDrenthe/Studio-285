@@ -42,6 +42,12 @@ test(
         const points = await curve.getAttribute('points');
         await booth.getByRole('slider', { name: 'Threshold dB', exact: true }).first().press('ArrowLeft');
         assert.notEqual(await curve.getAttribute('points'), points);
+        await hit('Output scope');
+        await booth.locator('canvas[data-drawn="silent"]').waitFor();
+        assert.match(await booth.locator('.jb-stage output').innerText(),/No signal/);
+        await hit('Design');
+        await booth.locator('canvas[data-drawn="compressor"]').waitFor();
+        assert.equal(await instance.inputValue(),uid);
         await hit('Open in Studio');
         const editor = page.locator(
           vocal ? 'dialog.js-editor[open]' : 'details.jd-rack[open] details[data-slot-uid][open]',

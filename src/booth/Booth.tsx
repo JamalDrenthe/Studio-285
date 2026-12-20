@@ -116,6 +116,7 @@ export default function Booth({
       draft && request.device?.id === id
         ? request.device
         : (rack.find((d) => d.id === id && d.uid === uid) ?? rack.find((d) => d.id === id));
+  const [scope,measureOutput]=useState(false);
   const [comparison, storeA] = useState<Device>();
   const connected = new Set<string | null>(all.flat().map((d) => d.id));
   const cym = idx === 48,
@@ -183,7 +184,12 @@ export default function Booth({
     if (fx && keys[i]) update({ ...fx, params: { ...fx.params, [keys[i]]: n } });
     else adjust((old) => old.map((v, j) => (j === idx ? v.map((x, k) => (k === i ? n : x)) : v)));
   }
+  const output=scope&&!!fx&&!draft&&!cym;
   function source() {
+    if(output&&fx){
+      if(!fx.enabled||(!master&&!route.tracks[slot]?.length))return null;
+      return vocal?vocal.audio.visualGraph?.suite.controls.get(fx.uid):dawAudioEngine.insertOutput(fx.uid);
+    }
     if (!vocal)
       return dawAudioEngine.visualSource(feed === 'Track' && !master ? channels[slot]?.id : undefined);
     const a = vocal.audio,
@@ -402,8 +408,14 @@ export default function Booth({
             )
           ) : (
             <>
-              <Stage {...{ values, mode, shape, medium, four, source, preview }} index={idx} />
-              <p>{scene.description}</p>
+              {fx&&!draft&&!cym&&<div className="jb-row">
+                <button aria-pressed={!scope} onClick={()=>measureOutput(false)}>Design</button>
+                <button aria-pressed={scope} onClick={()=>measureOutput(true)}>Output scope</button>
+                {scope&&<small>{master?'Master insert':'Track insert · before fader'} · 4096 sample meter</small>}
+              </div>}
+              <Stage {...{ values, mode, shape, medium, four, source, preview, output }} index={idx}
+                muted={output&&(!fx?.enabled||(!master&&!route.tracks[slot]?.length))}/>
+              <p>{output?"2D shows both channels. Rotate the 3D trace to compare left, right and time. In 4D the last 16 traces fade from mint to violet.":scene.description}</p>
               {!id&&!cym&&idx!==52&&<Program key={idx} mode={scene.name} locked={locked} render={()=>vocal?vocal.audio.export(vocal.p):dawAudioEngine.exportArrangementWav()}/>}
               {idx===52&&!vocal&&<button disabled={locked} onClick={()=>{close();startAiMix(undefined,true)}}>Open local AI Mix review</button>}
               {fx && scene.controls.some((c, i) => keys[i] && values[i] !== fx.params[keys[i]]) && (
