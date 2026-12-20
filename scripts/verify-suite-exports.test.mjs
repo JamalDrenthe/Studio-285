@@ -133,6 +133,30 @@ test(
             }),
           );
       });
+      const response=await page.evaluate(async()=>{
+        const {suiteGraph,prepareSuite}=await import('/src/suite/graph.ts');
+        const {device}=await import('/src/suite/spec.ts');
+        const compressor=device('jd-compressor');
+        compressor.sidechain='key';
+        Object.assign(compressor.params,{threshold:-36,ratio:8,attack:1});
+        const routing={tracks:[[compressor],[]],sources:['signal','key'],aux:[{},{}],tempo:{bpm:120}};
+        const ctx=new OfflineAudioContext(2,48000,48000);
+        await prepareSuite(ctx,routing);
+        const graph=suiteGraph(ctx,routing,0,0);
+        const src=ctx.createConstantSource(),key=ctx.createConstantSource();
+        src.offset.value=.1;key.offset.value=1;
+        graph.insert(src,0).connect(ctx.destination);graph.insert(key,1);
+        src.start();key.start();
+        const paused=ctx.suspend(.4),render=ctx.startRendering();
+        await paused;
+        compressor.params.mix=0;
+        graph.syncParameters(routing);
+        await ctx.resume();
+        const buffer=await render;
+        graph.close();
+        return [buffer.getChannelData(0)[12000],buffer.getChannelData(0)[42000]];
+      });
+      assert.ok(response[0]>0 && response[0]<0.01 && Math.abs(response[1]-.1)<1e-5,JSON.stringify(response));
       await page.setViewportSize({ width: 320, height: 560 });
       await page.locator('.jd-rack > summary').press('Enter');
       await page.getByLabel('Add JD effect').selectOption('jd-chorus');
@@ -156,6 +180,8 @@ test(
       await dialog.locator('.jd-analysis summary').click();
       await dialog.getByRole('button', { name: /Analyze source/ }).click();
       await dialog.locator('.jd-analysis figcaption').waitFor();
+      await dialog.getByRole('button',{name:'Analyze processed mix'}).click();
+      await dialog.getByText('Last capture · Processed mix').waitFor();
       for (const width of [320, 768, 1440]) {
         await page.setViewportSize({ width, height: 700 });
         assert.ok(

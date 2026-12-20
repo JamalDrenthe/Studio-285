@@ -22,6 +22,9 @@ Compare full browser exports from both studios including routing and master. Che
 
 ## Work log
 
+Fixed Actions 223 diagnostics for the control parameter binding and optional linked track. The Vocal graph now synchronizes changed eligible parameters when updating an existing session. Added processed mix capture in Vocal and a Chromium test feeding the compressor key from a different track and changing the wet level during suspended rendering. Local 58 tests passed. Focused TypeScript checks with strict null checks passed after the corrections.
+
+
 Linked rack safety. Classic vocal processors retain their original positions and reserve slots within the Production cap. Saved projects validate the reservation. Additional automatable controls receive smoothed updates. Added browser route switching and regression coverage for mixed classic and suite slots. Local 58 tests passed. Actions 219 passed.
 
 

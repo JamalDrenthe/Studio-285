@@ -220,7 +220,7 @@ export class Processor {
   private liveKeys:string[]=[];
   private liveTargets:Record<string,number>={};
   setParameter(key: string, value: number) {
-    const { id, automation } = this.d;
+    const { id, params, automation } = this.d;
     if (!automatable(id,key) || !Number.isFinite(value) || key === 'pattern' ||
         (automation?.[key] && !automation[key].off) || (key==='ceiling' && params.detector)) return false;
     const [, , min, max] = fields[id][key];

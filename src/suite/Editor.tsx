@@ -481,6 +481,11 @@ export function Editor(props: Props) {
           if(b)return b;
           await audio.init();
           return (await mix(p,audio,{start:0,end:8},false,false)).b;
+        }} processed={id==='jd-key'?undefined:async()=>{
+          const project=changes(p,t,state,chain);
+          checkSession(project);
+          const start=(c?.start??0)+(span?.start??0);
+          return (await mix(project,audio,{start,end:start+8},false,false)).b;
         }}/>
         <div className="js-row">
           <h2>{names[id]}</h2>

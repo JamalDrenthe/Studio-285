@@ -17,7 +17,7 @@ export async function decodeCapture(blob: Blob) {
   const decoder = new OfflineAudioContext(2, 1, 48000);
   return decoder.decodeAudioData(await blob.arrayBuffer());
 }
-export function Inspector({ capture, label }: { capture: () => Promise<AudioBuffer>; label: string }) {
+export function Inspector({ capture, label,processed }: { capture: () => Promise<AudioBuffer>; label: string; processed?:()=>Promise<AudioBuffer> }) {
   const [mode, choose] = useState(modes[0]),
     [data, set] = useState<Reading>(),
     [ref, compare] = useState<Reading>();
@@ -30,13 +30,14 @@ export function Inspector({ capture, label }: { capture: () => Promise<AudioBuff
     job.current = null;
   }
   useEffect(() => () => cancel(), []);
-  async function run(file?: File) {
+  const [reading,describe]=useState('');
+  async function run(file?: File,after=false) {
     cancel();
     const version = token.current;
     notify('Reading…');
     try {
       if (file && file.size > 32 * 1024 * 1024) throw Error('Reference limit 32 MB');
-      const buffer = await (file ? decodeCapture(file) : capture());
+      const buffer = await (file ? decodeCapture(file) : after&&processed ? processed() : capture());
       if (version !== token.current) return;
       const rate = buffer.sampleRate,
         left = buffer.getChannelData(0).slice(0, rate * 8),
@@ -47,6 +48,7 @@ export function Inspector({ capture, label }: { capture: () => Promise<AudioBuff
       w.onmessage = (e) => {
         if (version !== token.current) return;
         (file ? compare : set)(e.data);
+        if(!file)describe(after?'Processed mix':label.replace('Analyze ',''));
         notify('');
         cancel();
       };
@@ -72,6 +74,8 @@ export function Inspector({ capture, label }: { capture: () => Promise<AudioBuff
       <button type="button" onClick={() => run()}>
         {label} · up to 8 s
       </button>
+      {processed&&<button type="button" onClick={()=>run(undefined,true)}>Analyze processed mix</button>}
+      {reading&&<p>Last capture · {reading}</p>}
       {status && (
         <button
           type="button"

@@ -223,6 +223,7 @@ function mixGraph(ctx: BaseAudioContext, p: Session, at: number, from: number, p
     const node=ctx.createGain();suite.align(node).connect(buses.Music);return node;
   });
   function sync(p: Session) {
+    suite.syncParameters(vocalRouting(p));
     const m = p.master;
     masterPlugin.sync(m);
     buses.Vocals.gain.value = gain(m.vocals);

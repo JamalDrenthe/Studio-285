@@ -2,6 +2,7 @@ const workletURL = async () => (await import('./suite.worklet.ts?worker&url')).d
 import { getTempoMap, metronomeBeatTicks, type TempoProject } from '../tempo/projectTempo';
 import {
   active,
+  automatable,
   isDevice,
   validRack,
   validSuite,
@@ -182,6 +183,20 @@ export function suiteGraph(ctx: BaseAudioContext, r: Routing, at: number, from: 
     sig = r.tempo.timeSignature ?? { numerator: 4, denominator: 4 },
     map = getTempoMap(r.tempo);
   const controls = new Map<string, AudioWorkletNode>();
+  const lastParams = new Map<string, Record<string,number>>();
+  function syncRack(list:Device[]){
+    for (const d of list) {
+      const node=controls.get(d.uid),prev=lastParams.get(d.uid);
+      if(!node || !prev || !active(d))continue;
+      for(const parameter of Object.keys(d.params)){
+        const value=d.params[parameter];
+        if(value===prev[parameter] || !automatable(d.id,parameter) || parameter==='pattern')continue;
+        if(d.automation?.[parameter] && !d.automation[parameter].off)continue;
+        node.port.postMessage({parameter,value});
+        prev[parameter]=value;
+      }
+    }
+  }
   const connections: { from: AudioNode; to: AudioNode }[] = [];
   const nodes: AudioNode[] = [],
     meters: Meter = Object.create(null),
@@ -224,6 +239,7 @@ export function suiteGraph(ctx: BaseAudioContext, r: Routing, at: number, from: 
       });
       nodes.push(node);
       controls.set(d.uid, node);
+      if(!send)lastParams.set(d.uid,{...p});
       if (d.id === 'jd-guard') {
         const data = (meters[d.uid] = [] as number[][]);
         node.port.onmessage = (e) => {
@@ -281,6 +297,10 @@ export function suiteGraph(ctx: BaseAudioContext, r: Routing, at: number, from: 
     align,
     chain,
     controls,
+    syncParameters(next:Routing){
+      for(const track of next.tracks)syncRack(track);
+      if(next.suite)syncRack(next.suite.master);
+    },
     master(edge: AudioNode) {
       return chain(edge, config.master, config.channel);
     },
@@ -317,6 +337,7 @@ export function suiteGraph(ctx: BaseAudioContext, r: Routing, at: number, from: 
         node.disconnect();
       }
       controls.clear();
+      lastParams.clear();
     },
   };
 }

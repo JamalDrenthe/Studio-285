@@ -112,7 +112,7 @@ export function productionToVocal(p: DawProjectSnapshot, original: Session, name
   const oldTracks = new Map(original.tracks.map(t=>[t.id,t]));
   const oldClips = new Map(original.clips.map(c=>[c.id,c]));
   const rows = p.playlistTracks.filter(t => t.vocalTrackId || used.has(t.id)).map((t,i) => {
-    const current = t.vocalTrackId && oldTracks.get(t.vocalTrackId);
+    const current = t.vocalTrackId ? oldTracks.get(t.vocalTrackId) : undefined;
     const prev = current || {...track(t.name,i,'Flat'), id:t.vocalTrackId ?? 'prod-'+original.id+'-'+t.id};
     const strip = p.mixerChannels.find(ch=>ch.id===t.mixerInsert);
     const plugins: NonNullable<Track['plugins']> = [];
