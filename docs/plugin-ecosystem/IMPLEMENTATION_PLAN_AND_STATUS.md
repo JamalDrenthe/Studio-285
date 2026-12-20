@@ -22,6 +22,9 @@ Compare full browser exports from both studios including routing and master. Che
 
 ## Work log
 
+Production mixer inspector now edits shared inserts and master with the 16 slot guard. Indexed signal taps use linked track IDs and feed compressor input 2. Bounded messages update automatable Production parameters; routing and presets apply at playback restart. MIDI learn lasts while its control is mounted. Local tests passed 17 including keyed compression. Actions 216 passed typecheck and build. Browser and physical controls pending.
+
+
 Actions 215 reported TS2367 in the creative fixture. Removed the unreachable breath stimulus from nonvocal fixtures. Added seven mastering processors including reuse of mixingDSP for EQ and compression. Local 16 tests passed including linear phase symmetry, ceiling and dither checks. Master AI requires separate evaluation.
 
 

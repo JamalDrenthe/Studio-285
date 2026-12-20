@@ -114,6 +114,7 @@ export type Device = {
   enabled: boolean;
   preset: string;
   params: Record<string, number>;
+  sidechain?: string;
   profile?: Noise;
   range?: Point;
   curves?: Pattern[];
@@ -510,6 +511,8 @@ export function validDevice(s: Device) {
     typeof s.params !== 'object'
   )
     return false;
+  if (s.sidechain !== undefined && (!['jd-compressor','jd-master-comp'].includes(s.id) ||
+      typeof s.sidechain !== 'string' || !s.sidechain.length || s.sidechain.length > 128)) return false;
   const f = fields[s.id];
   if (
     !Object.entries(f).every(

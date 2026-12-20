@@ -1,0 +1,182 @@
+import { useState } from 'react';
+import { useDawStore } from '../store/useDawStore';
+import { dawAudioEngine } from '../audio/DawAudioEngine';
+import { StudioKnob } from '../components/shared/StudioKnob';
+import { ControlLearn } from './ControlLearn';
+import {
+  blank,
+  device,
+  deviceIds,
+  fields,
+  names,
+  presets,
+  groupById,
+  validRack,
+  validSuite,
+  type Device,
+  type DeviceId,
+} from './spec';
+import './rack.css';
+
+export function ProductionRack({ channelId }: { channelId: number }) {
+  const channels = useDawStore((s) => s.mixerChannels);
+  const [master, target] = useState(false);
+  const [error, warn] = useState('');
+  const index = master ? 0 : channels.findIndex((c) => c.id === channelId);
+  const ch = channels[index];
+  if (!ch) return null;
+  const suite = ch.jdSuite ?? blank();
+  const rack = master ? suite.master : (ch.jdRack ?? []);
+  function save(next: Device[]) {
+    const updated = { ...suite, master: next };
+    if (!validRack(next) || (master && !validSuite(updated))) {
+      warn('Check rack limits or parameter values');
+      return false;
+    }
+    warn('');
+    useDawStore.setState({
+      mixerChannels: channels.map((c, i) =>
+        i !== index ? c : master ? { ...c, jdSuite: updated } : { ...c, jdRack: next },
+      ),
+    });
+    return true;
+  }
+  return (
+    <details className="jd-rack">
+      <summary>JD Suite · {rack.length}/16</summary>
+      <label>
+        Route
+        <select value={master ? 'master' : 'insert'} onChange={(e) => target(e.target.value === 'master')}>
+          <option value="insert">Insert {channelId}</option>
+          <option value="master">Master</option>
+        </select>
+      </label>
+      {!master && ch.jdBypass && <p>Track bypass active</p>}
+      <select
+        aria-label="Add JD effect"
+        value=""
+        disabled={rack.length >= 16}
+        onChange={(e) => {
+          if (e.target.value) save([...rack, device(e.target.value as DeviceId)]);
+        }}
+      >
+        <option value="">Add effect…</option>
+        {deviceIds
+          .filter(
+            (id) =>
+              id !== 'jd-key' &&
+              id !== 'jd-grid' &&
+              id !== 'jd-space' &&
+              id !== 'jd-clean' &&
+              id !== 'jd-guard',
+          )
+          .map((id) => (
+            <option key={id} value={id}>
+              {groupById[id]} · {names[id]}
+            </option>
+          ))}
+      </select>
+      <p>Restart playback after routing, preset or bypass changes.</p>
+      {error && <p role="alert">{error}</p>}
+      {rack.map((d, i) => {
+        const update = (patch: Partial<Device>) =>
+          save(rack.map((item, k) => (k === i ? { ...d, ...patch } : item)));
+        const change = (key: string, value: number) => {
+          if (update({ params: { ...d.params, [key]: value } }))
+            dawAudioEngine.updateSuiteControl(d.uid, key, value);
+        };
+        const move = (j: number) => {
+          const next = rack.slice();
+          next.splice(i, 1);
+          next.splice(j, 0, d);
+          save(next);
+        };
+        const specialized = ['jd-key', 'jd-grid', 'jd-space', 'jd-clean', 'jd-guard'].includes(d.id);
+        return (
+          <details key={d.uid}>
+            <summary>
+              {i + 1} · {names[d.id]}
+              {!d.enabled ? ' · Off' : ''}
+            </summary>
+            <button type="button" aria-pressed={!d.enabled} onClick={() => update({ enabled: !d.enabled })}>
+              Bypass
+            </button>
+            <button type="button" disabled={!i} onClick={() => move(i - 1)}>
+              Up
+            </button>
+            <button type="button" disabled={i === rack.length - 1} onClick={() => move(i + 1)}>
+              Down
+            </button>
+            <button type="button" onClick={() => save(rack.filter((_, k) => k !== i))}>
+              Remove
+            </button>
+            {specialized ? (
+              <p>Edit advanced settings in Vocal Studio</p>
+            ) : (
+              <>
+                <select
+                  aria-label={names[d.id] + ' preset'}
+                  value={d.preset}
+                  onChange={(e) => {
+                    const a = device(d.id, e.target.value);
+                    update({ preset: a.preset, params: a.params });
+                  }}
+                >
+                  {Object.keys(presets[d.id]).map((n) => (
+                    <option key={n}>{n}</option>
+                  ))}
+                </select>
+                {['jd-compressor', 'jd-master-comp'].includes(d.id) && (
+                  <label>
+                    Sidechain
+                    <select
+                      value={d.sidechain ?? ''}
+                      onChange={(e) => update({ sidechain: e.target.value || undefined })}
+                    >
+                      <option value="">Internal</option>
+                      {channels.map((c) => (
+                        <option key={c.id} value={c.jdSourceId ?? 'insert:' + c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+                <ControlLearn d={d} change={change} />
+                <div className="jd-dials">
+                  {Object.entries(fields[d.id]).map(([k, [label, init, min, max, step, options]]) =>
+                    options ? (
+                      <label key={k}>
+                        {label}
+                        <select value={d.params[k]} onChange={(e) => change(k, Number(e.target.value))}>
+                          {options.map((n, j) => (
+                            <option key={j} value={j}>
+                              {n}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    ) : (
+                      <StudioKnob
+                        key={k}
+                        label={label}
+                        size="sm"
+                        value={d.params[k]}
+                        defaultValue={init}
+                        min={min}
+                        max={max}
+                        step={step}
+                        onChange={(v) => change(k, v)}
+                        automated={!!d.automation?.[k]}
+                      />
+                    ),
+                  )}
+                </div>
+              </>
+            )}
+          </details>
+        );
+      })}
+    </details>
+  );
+}

@@ -603,3 +603,12 @@
   }
 }
 
+
+.js-editor > .js-devices {
+  grid-template-columns: repeat(auto-fit,minmax(min(100%,8.5rem),1fr));
+  max-block-size: min(27dvh, 15rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  flex: none;
+}
+.js-editor .jd-device-choice { min-width:0; overflow-wrap:anywhere }

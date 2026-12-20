@@ -94,7 +94,7 @@ export function vocalToProduction(session: Session, previous?: DawProjectSnapsho
         ...ch, muted:false, solo:false, routedToMaster:true, reverbWet:0, delayWet:0,
         activeBadges:[], fxSlots:ch.fxSlots.map(slot=>({...slot, enabled:false})),
       };
-      return { ...dry, jdRack:t.plugins?.filter(isDevice),jdBypass:t.mix.bypass,jdAux:t.aux,name:t.name, color:t.color, volumeDb:t.volume, pan:t.pan / 100, muted:false, solo:false };
+      return { ...dry, jdSourceId:t.id, jdRack:t.plugins?.filter(isDevice),jdBypass:t.mix.bypass,jdAux:t.aux,name:t.name, color:t.color, volumeDb:t.volume, pan:t.pan / 100, muted:false, solo:false };
     }),
   };
 }

@@ -14,14 +14,16 @@ import {
 } from './spec';
 import type { Session } from '../vocal/model';
 import type { MixerChannel } from '../types/daw';
-export type Routing = { tracks: Device[][]; aux: Record<string, number>[]; suite?: Suite; tempo: TempoProject };
+export type Routing = { sources?: string[]; tracks: Device[][]; aux: Record<string, number>[]; suite?: Suite; tempo: TempoProject };
 export const vocalRouting = (p: Session): Routing => ({
+  sources: p.tracks.map(t=>t.id),
   tracks: p.tracks.map((t) => (t.mix.bypass ? [] : (t.plugins?.filter(isDevice) ?? []))),
   aux: p.tracks.map((t) => (t.mix.bypass ? {} : (t.aux ?? {}))),
   suite: p.suite,
   tempo: { ...p.productionTempo, bpm: p.bpm },
 });
 export const dawRouting = (tracks: MixerChannel[], p: TempoProject): Routing => ({
+  sources: tracks.map(t=>t.jdSourceId ?? 'insert:'+t.id),
   tracks: tracks.map((t) => (t.jdBypass ? [] : (t.jdRack ?? []))),
   aux: tracks.map((t) => (t.jdBypass ? {} : (t.jdAux ?? {}))),
   suite: tracks.find((t) => t.jdSuite)?.jdSuite,
@@ -186,6 +188,15 @@ export function suiteGraph(ctx: BaseAudioContext, r: Routing, at: number, from: 
     telemetry: SuiteTelemetryMap = Object.create(null);
   const isRealtime = typeof AudioContext !== 'undefined' && ctx instanceof AudioContext;
   const wantsTelemetry = isRealtime || previewTelemetry;
+  // Pre-insert taps allow later channels to key earlier ones, without feedback.
+  const keys = new Map<string, GainNode>();
+  for (const d of config.devices) {
+    if (d.sidechain && r.sources?.includes(d.sidechain) && !keys.has(d.sidechain)) {
+      const tap = ctx.createGain();
+      nodes.push(tap);
+      keys.set(d.sidechain, tap);
+    }
+  }
   function chain(input: AudioNode, list: Device[], offset = 0, send = false) {
     let edge = input;
     for (const d of list) {
@@ -193,7 +204,7 @@ export function suiteGraph(ctx: BaseAudioContext, r: Routing, at: number, from: 
       const p = d.params,
         space = d.id === 'jd-space';
       const node = new AudioWorkletNode(ctx, 'jd-suite-v1', {
-        numberOfInputs: space ? 2 : 1,
+        numberOfInputs: space || d.sidechain ? 2 : 1,
         outputChannelCount: [2],
         processorOptions: {
           d: send
@@ -226,6 +237,10 @@ export function suiteGraph(ctx: BaseAudioContext, r: Routing, at: number, from: 
           if (isRealtime && frames.length >= 180) frames.shift();
           if (frames.length < 40000) frames.push(e.data as SuiteTelemetryFrame);
         };
+      }
+      if (d.sidechain) {
+        const tap = keys.get(d.sidechain);
+        if (tap) align(tap, offset).connect(node, 0, 1);
       }
       edge.connect(node);
       if (space) {
@@ -285,6 +300,11 @@ export function suiteGraph(ctx: BaseAudioContext, r: Routing, at: number, from: 
       }
     },
     insert(edge: AudioNode, i: number) {
+      const key = keys.get(r.sources?.[i] ?? '');
+      if (key) {
+        edge.connect(key);
+        connections.push({ from: edge, to: key });
+      }
       return align(chain(edge, r.tracks[i]), config.channel - rackDelay(r.tracks[i], rate));
     },
     close() {

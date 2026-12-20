@@ -21,6 +21,7 @@ import {
   type DeviceId,
 } from './spec';
 import { chains, draft, changes, position, range, type Request, type Draft, type Target } from './edit';
+import { ControlLearn } from './ControlLearn';
 import { Performance } from './Performance';
 import { Curve, Grid } from './Curves';
 import { KeyPanel, Wave } from './KeyPanel';
@@ -723,6 +724,13 @@ export function Editor(props: Props) {
                 <Grid d={d} edit={patch} play={play} />
               </>
             )}
+            {(id==='jd-compressor'||id==='jd-master-comp') && <label>Sidechain
+              <select value={d.sidechain??''} onChange={e=>patch({sidechain:e.target.value||undefined})}>
+                <option value="">Internal</option>
+                {p.tracks.map(track=><option key={track.id} value={track.id}>{track.name}</option>)}
+              </select>
+            </label>}
+            <ControlLearn key={d.uid} d={d} change={change}/>
             <div className="js-controls">
               {Object.entries(fields[id])
                 .filter(([k]) => visible(d, k, target))

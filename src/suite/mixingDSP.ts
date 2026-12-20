@@ -86,8 +86,8 @@ export class StereoCompressor {
     this.output = amplitude(p.out);
     this.floor = amplitude(p.threshold - p.knee / 2);
   }
-  process(l: number, r: number, p: Record<string, number>, inside: boolean) {
-    const x = Math.max(Math.abs(l), Math.abs(r));
+  process(l: number, r: number, p: Record<string, number>, inside: boolean, keyL = l, keyR = r) {
+    const x = Math.max(Math.abs(keyL), Math.abs(keyR));
     this.peak = x + (x > this.peak ? this.up : this.down) * (this.peak - x);
     this.reduction = 1;
     if (this.slope && this.peak > this.floor) {

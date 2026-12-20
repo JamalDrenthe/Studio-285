@@ -1,3 +1,4 @@
+import { ProductionRack } from '../../suite/ProductionRack';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Power, RotateCcw } from 'lucide-react';
 import { dawAudioEngine } from '../../audio/DawAudioEngine';
@@ -343,6 +344,7 @@ export const MixerInspector: React.FC = () => {
         </button>
       </div>
 
+      <ProductionRack key={channel.id} channelId={channel.id} />
       {/* Interactive 3D Spherical Spatial Panner (WebGL when no FX slot holds the single Inspector context) */}
       <div className="daw-recessed rounded-md p-1.5 flex flex-col items-center gap-1">
         <div

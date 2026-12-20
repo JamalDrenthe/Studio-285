@@ -5,7 +5,7 @@ import { VoiceShift } from './voiceShift';
 import { VocalRider, Doubler } from './vocalDSP';
 import { ParametricEQ, StereoCompressor, Saturator, Transient, DynamicEQ, Multiband, ChannelStrip } from './mixingDSP';
 import { BasicEffect } from './basicDSP';
-import { delayMs, valueAt, latency, type Device } from './spec';
+import { fields, automatable, delayMs, valueAt, latency, type Device } from './spec';
 import { Spectral } from './spectral';
 import { TempoMap, PPQN } from '../tempo/tempoMap';
 export const db = (v: number) => 10 ** (v / 20);
@@ -215,6 +215,15 @@ export class Processor {
     this.gridStart = d.range?.[0] ?? 0;
     this.update(0);
   }
+  setParameter(key: string, value: number) {
+    const { id, params, automation } = this.d;
+    if (!automatable(id,key) || !Number.isFinite(value) || key === 'pattern' ||
+        (automation?.[key] && !automation[key].off) || (key==='ceiling' && params.detector)) return false;
+    const [, , min, max] = fields[id][key];
+    if (value < min || value > max) return false;
+    params[key] = value;
+    return true;
+  }
   setPatterns(points: [number, number][]) {
     if (this.d.id !== 'jd-grid') return;
     this.d.automation = { ...this.d.automation, pattern: { shape: 'step', points } };
@@ -325,7 +334,9 @@ export class Processor {
       p.pattern = valueAt(d.automation.pattern, t, p.pattern);
     const inside = !d.range || (t >= d.range[0] && t < d.range[1]);
     if (this.insert) {
-      this.insert.process(l, r, p, inside);
+      if (d.sidechain && this.insert instanceof StereoCompressor)
+        this.insert.process(l, r, p, inside, wetL, wetR);
+      else this.insert.process(l, r, p, inside);
       if (this.insert instanceof StereoCompressor && inside) this.gr = this.insert.reduction;
       if (this.vocalEnd && inside) {
         const fade = Math.max(0, Math.min(1, (controlTime - this.vocalStart) * 200, (this.vocalEnd - controlTime) * 200));

@@ -38,6 +38,11 @@ test('Studio layout, controls and state survive viewport changes · ' + engine, 
       const primary = shell.getByRole('button', {name: vocal ? 'Record' : 'Play arrangement', exact: true});
       const workspace = vocal ? page.locator('.v-lanes') : shell.locator('main');
       await primary.waitFor();
+      for (const rack of await shell.locator('.jd-rack:visible').all()) {
+        await rack.locator(':scope > summary').press('Enter');
+        await horizontalFit(rack.getByLabel('Add JD effect'), mode+' JD catalog');
+        await rack.locator(':scope > summary').press('Enter');
+      }
       if (vocal) {
         const volume = shell.getByRole('slider', {name: 'Track volume: Lead Vocal', exact: true});
         await volume.press('ArrowLeft');

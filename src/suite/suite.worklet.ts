@@ -46,6 +46,7 @@ class SuiteNode extends AudioWorkletProcessor {
     this.reference = new Float32Array(this.delay + 1);
     this.port.onmessage = (e) => {
       if (e.data === 'dispose') this.done = true;
+      else if (typeof e.data?.parameter === 'string') this.fx.setParameter(e.data.parameter, e.data.value);
       else if (e.data?.patterns) this.fx.setPatterns(e.data.patterns);
     };
   }

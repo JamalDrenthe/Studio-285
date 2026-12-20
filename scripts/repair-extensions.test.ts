@@ -59,3 +59,15 @@ test('DeClick interpolates a spike and leaves a sustained step intact', () => {
   });
   assert.deepEqual(samples, [0, 0, 0, 0, 0, 0, 1, 1]);
 });
+
+test('external compressor key and bounded live control',()=>{
+ const d=device('jd-compressor');d.sidechain='voice';
+ assert.ok(validRack([d]));
+ const fx=new Processor(d,48000,map);
+ assert.equal(fx.setParameter('mix',101),false);
+ assert.equal(fx.setParameter('attack',10),false);
+ assert.equal(fx.setParameter('threshold',-30),true);
+ for(let i=0;i<24000;i++)fx.run(0.01,-0.01,i/48000,1,1);
+ assert.ok(fx.l>0&&fx.l<0.005);
+ assert.equal(fx.r,-fx.l);
+});

@@ -148,6 +148,9 @@ class DawAudioEngine {
 
   private suite?:ReturnType<typeof suiteGraph>
   private masterEdge?:GainNode
+  updateSuiteControl(uid:string, parameter:string, value:number) {
+    this.suite?.controls.get(uid)?.port.postMessage({parameter,value});
+  }
   private mountSuite(ctx:BaseAudioContext,state:DawState,at:number,from:number){
     const routing=dawRouting(state.mixerChannels,state),config=plan(routing,ctx.sampleRate)
     if(!this.suite&&!config.devices.length&&!config.guard)return

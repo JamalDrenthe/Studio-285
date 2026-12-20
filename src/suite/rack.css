@@ -1,0 +1,8 @@
+.jd-rack { color:#e3ecf4; font-size: .75rem; min-inline-size:0; flex:none; overflow-wrap:anywhere; color-scheme:dark }
+.jd-rack details { min-inline-size:0; border-top:1px solid #354251 }
+.jd-rack summary { cursor:pointer; padding-block:.7rem; color:#71efd1 }
+.jd-rack select,.jd-rack button { max-inline-size:100%; min-height:2.25rem; border-radius:.4rem; padding:.25rem; background:#19232f; margin-block:.15rem }
+.jd-rack select { width:100% }
+.jd-rack button:disabled { opacity:.5 }
+.jd-dials { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,6rem),1fr)); gap:.4rem; padding-block:.5rem }
+.jd-dials > * { min-width:0 }
