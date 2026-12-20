@@ -201,7 +201,7 @@ test('Vocal session · ' + target, { timeout: 90000 }, async () => {
     if (target === 'chromium') {
       await btn('Select Double').click();
       await btn('Studio menu').click();
-      await btn('Instellingen').click();
+      await btn('Settings').click();
       await btn('Mic check').click();
       await page
         .locator('footer')

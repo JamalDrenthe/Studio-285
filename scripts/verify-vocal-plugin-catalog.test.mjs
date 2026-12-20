@@ -45,7 +45,7 @@ test('Three plugins coexist on one Vocal Studio track and retain separate state 
       const button = name => page.getByRole('button',{name,exact:true});
       const picker = page.getByRole('dialog',{name:'Plug-ins'});
       const mixer = page.getByRole('region',{name:'Mixer rack',exact:true});
-      const rack = page.getByRole('region',{name:'Spoorplugins',exact:true});
+      const rack = page.getByRole('region',{name:'Track plugins',exact:true});
       const effect = name => rack.getByRole('region',{name,exact:true});
       const launch = async () => {
         await button('Studio menu').click();
@@ -77,7 +77,7 @@ test('Three plugins coexist on one Vocal Studio track and retain separate state 
       const ds=await control.inputValue();
       assert.notEqual(ds,before);
       assert.equal(ds,await mixer.getByRole('slider',{name:'De-ess dB',exact:true}).inputValue());
-      await button('Plug-ins toevoegen').click();
+      await button('Add plugins').click();
       await add('Room & Delay');
       await page.waitForFunction(()=>document.activeElement?.id==='v-track-plugin-room-and-delay');
       const echo=effect('Room & Delay').getByRole('slider',{name:'Delay %',exact:true});
@@ -141,7 +141,7 @@ test('Three plugins coexist on one Vocal Studio track and retain separate state 
         await ambience.click();
         assert.equal(pcmPeak(await render(),53000,77000),0,'Ambience bypass does not bypass the limiter');
         await ambience.click();
-        await button('Spoorplugins verbergen').click();
+        await button('Hide track plugins').click();
         // Web Audio convolution can vary by one PCM rounding unit between offline renders.
         const difference=pcmDifference(await render(),all);
         assert.ok(difference.peak<=2 && difference.rms<0.25, JSON.stringify(difference));

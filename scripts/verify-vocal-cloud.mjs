@@ -176,7 +176,7 @@ test(
       await row.click();
       await picker.getByRole('button',{name:'Luister',exact:true}).click();
       await picker.getByLabel('Sample afspelen').waitFor();
-      await picker.getByRole('button',{name:'Plaats bij afspeelkop'}).click();
+      await picker.getByRole('button',{name:'Place at playhead'}).click();
       await picker.getByRole('status').filter({hasText:'maat 1'}).waitFor();
       await picker.getByRole('button',{name:'Channel Rack',exact:true}).click();
       await page.locator('[data-active-view=channelRack]').waitFor();

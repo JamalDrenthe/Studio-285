@@ -109,3 +109,7 @@ Reviewed desktop at 1366 by 850 and phone at 390 by 844 with software WebGL. The
 ## Freeze and Bounce
 
 The previous Freeze path copied active Tune X harmony after VocalAudio.prepare had already printed it. The new track bypasses Tune X and legacy processing, gives copied live inserts new ids and points matching automation anchors at the frozen clip. Originals stay intact. Unit checks cover the settings, ids and anchors. Chromium imported a one second WAV, froze it, reloaded, unfroze, bounced dry and bounced before the mixer. IndexedDB checks verified mute, asset identity and timing. This does not claim waveform parity for every bus or sidechain configuration.
+
+## Browser selector correction
+
+Run 50673148468 exposed eight browser tests and the synthetic cloud recovery scenario waiting for old Dutch control names. Updated the exact selectors for the current interface, retaining the actions, assertions and timeouts. All nine scripts passed node syntax checks. The earlier anchor run 50672857047 passed 329 executions. The Freeze build passed 27 focused local tests before restoring these additional GitHub fixtures for local verification.
