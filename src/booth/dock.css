@@ -1,0 +1,92 @@
+.jd-dock {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  flex: none;
+  background: #101b2c;
+  color: #c4d2e8;
+  font-size: 11px;
+  color-scheme: dark;
+  min-width: 0;
+}
+.jd-dock.jd-dock :is(select, button) {
+  min-width: 0;
+  min-height: 30px;
+  background: #1a2a3e;
+  border: 1px solid #354d67;
+  border-radius: 4px;
+  padding: 3px;
+  color: inherit;
+  font: inherit;
+}
+.jd-dock select {
+  flex: 1;
+}
+.jd-dock button:first-child {
+  touch-action: none;
+  cursor: grab;
+}
+.jd-dock :disabled {
+  opacity: 0.5;
+}
+.jd-dock button[aria-pressed='true'] {
+  color: #79ffda;
+}
+@media (min-width: 960px) and (min-height: 510px) {
+  aside[data-jd-dock='Left'] {
+    order: -1;
+  }
+  aside[data-jd-dock='Right'] {
+    order: 2;
+  }
+  .v-body:has(> .v-rack-dock[data-jd-dock='Left']:not([hidden])) {
+    grid-template-columns: clamp(302px, 24vw, 390px) minmax(0, 1fr);
+  }
+  .v-body:has(> .v-rack-dock[data-jd-dock='Float']) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  aside[data-jd-dock='Float']:not([hidden]) {
+    position: fixed;
+    inset: auto;
+    left: clamp(4px, var(--dock-x), calc(100vw - 368px));
+    top: clamp(4px, var(--dock-y), calc(100dvh - min(72dvh, 720px) - 6px));
+    width: 360px;
+    max-width: 360px;
+    height: min(72dvh, 720px);
+    z-index: 39;
+    overflow: auto;
+    background: #111b2d;
+    border: 1px solid #476688;
+    border-radius: 10px;
+    box-shadow: 0 12px 48px #02050bcc;
+  }
+}
+aside[data-jd-dock='Rail'] > :not(.jd-dock) {
+  display: none !important;
+}
+aside[data-jd-dock='Rail'] {
+  width: 44px !important;
+  padding: 2px !important;
+}
+.v-body:has(> .v-rack-dock[data-jd-dock='Rail']:not([hidden])) {
+  grid-template-columns: minmax(0, 1fr) 44px;
+}
+@media (max-width: 959px), (max-height: 509px) {
+  .jd-dock button[aria-label^='Move '] {
+    display: none;
+  }
+  .jd-dock select {
+    width: 50px;
+  }
+  .jd-dock {
+    flex-wrap: wrap;
+  }
+  .jd-dock:has(select)::after {
+    content: 'Docked to fit';
+    font-size: 10px;
+  }
+}

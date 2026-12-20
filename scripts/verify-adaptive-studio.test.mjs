@@ -100,6 +100,30 @@ test('Studio layout, controls and state survive viewport changes · ' + engine, 
         await horizontalFit(booth.locator('.jb-stage'),mode+' scene '+width);
       }
       await hit('Close Studio Booth');
+      await page.setViewportSize({width:1440,height:900});
+      const pane=vocal?'Vocal racks':'Browser';
+      const position=shell.getByLabel(pane+' position',{exact:true});
+      if(!vocal)await shell.getByRole('tab',{name:'Playlist',exact:true}).click();
+      await position.selectOption('Float',{timeout:6000});
+      const floating=shell.locator('aside[data-jd-dock="Float"]');
+      await floating.waitFor({timeout:5000});
+      assert.equal(await floating.evaluate(e=>getComputedStyle(e).position),'fixed');
+      await shell.getByRole('button',{name:'Pin '+pane,exact:true}).click();
+      assert.equal(await position.isDisabled(),true);
+      await page.setViewportSize({width:390,height:844});
+      assert.notEqual(await floating.evaluate(e=>getComputedStyle(e).position),'fixed');
+      await page.setViewportSize({width:1440,height:900});
+      await shell.getByRole('button',{name:'Pin '+pane,exact:true}).click();
+      await position.selectOption('Rail');
+      await shell.getByRole('button',{name:'Expand '+pane,exact:true}).click();
+      if(!vocal){
+        await shell.getByRole('tab',{name:'Mixer',exact:true}).click();
+        await shell.locator('[data-jd-strip]').first().press('Shift+F10');
+        const context=page.getByRole('dialog',{name:'Channel actions'});
+        await context.waitFor({timeout:4000});
+        await context.getByRole('button',{name:'Close',exact:true}).click();
+        await shell.getByRole('tab',{name:'Playlist',exact:true}).click();
+      }
       await page.setViewportSize({width:390,height:844});
       for (const rack of await shell.locator('.jd-rack:visible').all()) {
         await rack.locator(':scope > summary').press('Enter');

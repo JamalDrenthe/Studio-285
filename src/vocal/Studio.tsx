@@ -1,3 +1,4 @@
+import {Dock} from "../booth/Dock";
 import {useFolded} from '../booth/Stacks';
 import {History as EditHistory} from '../booth/History';
 import {VocalChain} from '../booth/VocalChain';
@@ -1595,6 +1596,7 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
           </div>
         </main>
         <aside className="v-rack-dock" hidden={!mixerVisible && !masterVisible && !rackVisible} aria-label="Vocal Studio racks">
+          <Dock name="Vocal racks"/>
           {rackVisible && <TrackPluginRack track={t} onSuite={suite} onOpenTuneX={view => launchTuneX(view)} onAction={(d,which)=>{if(locked||running)return message('Stop playback first.');change({...p,tracks:p.tracks.map(row=>row===t?{...row,plugins:rackAction(t,d,which)}:row)})}} apply={mix} updateSlot={updateTrackPlugin}
             onAdd={() => openPluginCatalog(document.activeElement as HTMLElement)}
             onClose={() => {

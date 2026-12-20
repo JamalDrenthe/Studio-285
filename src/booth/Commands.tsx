@@ -48,7 +48,19 @@ export function Commands({
   const booth = (nodes: boolean) => window.dispatchEvent(new CustomEvent('jd-booth', { detail: { nodes } }));
   const entries: Action[] = [
     ...actions,
-    ['Track','Track stacks',()=>window.dispatchEvent(new Event('jd-stacks'))],
+    [
+      'Window',
+      'Reset panel positions',
+      () => {
+        for (const panel of ['Browser', 'Inspector', 'Vocal racks']) {
+          try {
+            localStorage.removeItem('jd.dock.' + panel);
+          } catch {}
+        }
+        window.dispatchEvent(new Event('jd-reset-docks'));
+      },
+    ],
+    ['Track', 'Track stacks', () => window.dispatchEvent(new Event('jd-stacks'))],
     ['Mix', 'Studio Booth', () => booth(false)],
     ['Mix', 'Node Matrix', () => booth(true)],
     ['View', pro ? 'Switch to Simple' : 'Switch to Pro', toggle],

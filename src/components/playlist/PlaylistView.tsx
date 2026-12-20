@@ -1,3 +1,4 @@
+import {Dock} from "../../booth/Dock";
 import {useFolded} from '../../booth/Stacks';
 import { TempoLane, TempoLaneHeader, TEMPO_LANE_HEIGHT } from './TempoLane';
 import { audioMode, barTick, getTempoMap, offsetSeconds, sourceSeconds, stretchClipBars, visualAudioLength, type StretchMode } from '../../tempo/projectTempo';
@@ -507,6 +508,7 @@ export const PlaylistView: React.FC<{editPitch?:(id:string)=>void}> = ({editPitc
         <div className="flex-1 flex min-h-0">
           {/* Left Picker Panel */}
           <aside aria-label="Panel Picker" className={`shrink-0 bg-[#101624] border-r border-white/10 flex flex-col min-h-0 ${selectedPickerCategory === 'Spliced' ? 'w-[43%] max-w-[290px] sm:w-[275px]' : 'w-[32%] max-w-[188px] sm:w-[188px]'}`}>
+            <Dock name="Browser"/>
             <div className="px-2.5 py-1.5 text-[10px] font-bold tracking-wider uppercase text-slate-400 border-b border-white/10">
               Panel Picker
             </div>

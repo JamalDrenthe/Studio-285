@@ -37,3 +37,7 @@ Track stacks in command search. Visual folders preserve the signal path. Summing
 ## Stereo and graphics regression
 
 The tap reads two 4096 sample windows, combining channel energies without destructive mono summation. Chromium test with a 440 Hz tone at amplitude 0.5 checked A4, frequency within 2 Hz, level within 0.25 dB of minus 9.03 dBFS, correlation below minus 0.99 and above 0.99, then silence. Added fold and visual bypass. Corrected reversed smoothstep edges and kept the WebGL capability probe separate from the renderer canvas. Three consecutive software WebGL tests passed including fallback, recovery and PNG.
+
+## Panel layout
+
+Added drag and position selectors, float, rail, pin and reset for Browser, Mixer Inspector and Vocal racks. Small windows fall back to docked placement. Production context menu supports right click or Shift F10 on a channel. Chromium viewport test passed including pin, narrow resize, rail expansion and keyboard strip actions. Entire Production console is still a workspace. Panel positions persist locally per panel.
