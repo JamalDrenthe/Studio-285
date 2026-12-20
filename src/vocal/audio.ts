@@ -240,7 +240,7 @@ function mixGraph(ctx: BaseAudioContext, p: Session, at: number, from: number, p
     strips,
     midiGains,
     sync,
-    suite,meter: masterPlugin.output,
+    buses,suite,meter: masterPlugin.output,
     stereo: masterPlugin.stereo,
     close() {
       suite.close();masterPlugin.close();
@@ -826,6 +826,7 @@ export class VocalAudio {
         :Math.round((this.at+this.monitorDelay) * ctx.sampleRate));
     }
   }
+  get visualGraph() { return this.graph ?? this.monitored?.graph; }
   get masterStereo() { return this.graph?.stereo ?? this.monitored?.graph.stereo; }
   wave: number[] = [];
   recorded?: Promise<AudioBuffer | null>;

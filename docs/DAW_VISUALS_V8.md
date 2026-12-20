@@ -9,3 +9,7 @@ Production Room send, selectable pre or post fader, mute gate, both adapters and
 ## Visual modules
 
 Imported from Visuals 160a5c3 without demo playback. Chromium exercised 189 scene and dimension combinations plus PCM comparison with and without the analysis tap. UI wiring and GPU validation pending.
+
+## Studio integration
+
+Lazy dialog in both workspaces. Scene controls are marked Visual or Rack. Direct scene links cover EQ, parts of Dynamic EQ and Compressor. Other inserts expose real parameters separately. Flow uses the project, Radial and Mesh are catalog views. Cymatics uses existing master, track and Vocal bus or input nodes. No microphone request. Added browser checks for silence, explicit design preview, Denoise lookup, insert, threshold edit, undo, removal and layout at 320, 768 and 1440. Chromium passed these in both modes. Build passed. Local fallback Canvas observed. Native GPU, performance and hardware remain unverified. No live release.

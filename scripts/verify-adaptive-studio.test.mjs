@@ -38,6 +38,37 @@ test('Studio layout, controls and state survive viewport changes · ' + engine, 
       const primary = shell.getByRole('button', {name: vocal ? 'Record' : 'Play arrangement', exact: true});
       const workspace = vocal ? page.locator('.v-lanes') : shell.locator('main');
       await primary.waitFor();
+      await menu.press('Space');
+      await shell.getByRole('button',{name:'Studio Booth',exact:true}).click();
+      const booth=page.locator('dialog.jb');
+      const hit=name=>booth.getByRole('button',{name,exact:true}).click({timeout:5000});
+      await booth.locator('canvas[data-drawn="silent"]').waitFor({timeout:7000});
+      await booth.getByLabel('Input',{exact:true}).selectOption('Design preview');
+      await hit('4D');
+      await booth.locator('canvas[data-drawn="cymatic-engine"]').waitFor({timeout:7000});
+      await hit('Node Matrix · 63');
+      await booth.getByLabel('Search FX').fill('Denoise');
+      assert.match(await booth.locator('.jb-list').innerText(),/Restore/);
+      await hit('Mesh');
+      await booth.getByLabel('Search FX').fill('Compressor');
+      await booth.locator('.jb-list button').first().click();
+      await hit('Add JD Compressor');
+      await hit('Flow');
+      await booth.locator('.jb-flow button').filter({hasText:'JD Compressor'}).first().click();
+      const threshold=booth.getByRole('slider',{name:'Threshold dB',exact:true}).first();
+      const initial=await threshold.inputValue();
+      await threshold.press('ArrowLeft');
+      assert.notEqual(await threshold.inputValue(),initial);
+      await hit('Undo last edit');
+      assert.equal(await threshold.inputValue(),initial);
+      await hit('Remove');
+      for(const width of [320,768,1440]){
+        await page.setViewportSize({width,height:844});
+        assert.ok(await booth.evaluate(el=>el.scrollWidth<=el.clientWidth+1),mode+' Booth '+width);
+        await horizontalFit(booth.locator('.jb-stage'),mode+' scene '+width);
+      }
+      await hit('Close Studio Booth');
+      await page.setViewportSize({width:390,height:844});
       for (const rack of await shell.locator('.jd-rack:visible').all()) {
         await rack.locator(':scope > summary').press('Enter');
         await horizontalFit(rack.getByLabel('Add JD effect'), mode+' JD catalog');

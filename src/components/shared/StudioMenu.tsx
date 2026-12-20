@@ -40,6 +40,7 @@ export function StudioMenu({
   return <>
     <StudioAccountCenter />
     <StudioRecordings menuItem />
+    {["Studio Booth","Node Matrix"].map((label,i)=><button type="button" key={label} aria-haspopup="dialog" onClick={()=>{onDismiss();window.dispatchEvent(new CustomEvent("jd-booth",{detail:{nodes:!!i}}))}}><Plug size={18} aria-hidden="true"/>{label}</button>)}
     <button type="button" aria-haspopup="dialog" onClick={() => { onDismiss(); onPlugins(); }}><Plug size={18} aria-hidden="true" /> Plug-ins</button>
     <button type="button" aria-pressed={countIn} disabled={countBlocked} onClick={onCountIn}><Timer size={18} aria-hidden="true" /> Count-in</button>
     <div className="studio-menu-device v-device">

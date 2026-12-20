@@ -1,3 +1,4 @@
+import {Host} from "./booth/Host";
 import { PlaylistLane } from './booth/Routes';
 import { ProductionShortcuts } from './components/shared/ProductionShortcuts';
 import { MixCopilot } from './components/ai/MixCopilot';
@@ -23,6 +24,7 @@ export default function Production({ vocal }: { vocal: (command?:VocalEntryComma
       className="studio-production flex flex-col bg-[#0b0f17] text-slate-100 overflow-hidden"
     >
       <TopTransportBar vocal={vocal} />
+      <Host />
       <ProductionShortcuts vocal={vocal}/>
       {samplePlaybackWarning && (
         <p role="status" className="shrink-0 bg-amber-950/60 px-3 py-1 text-[11px] text-amber-200">

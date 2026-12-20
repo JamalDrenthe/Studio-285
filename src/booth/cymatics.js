@@ -465,8 +465,9 @@ function createCymaticGLRenderer(canvas){
   ready=true;
   return true;
  }
- canvas?.addEventListener('webglcontextlost',e=>{e.preventDefault();lost=true;});
- canvas?.addEventListener('webglcontextrestored',()=>{lost=false;inited=false;ready=false;ensureInit();});
+ const events = new AbortController();
+ canvas?.addEventListener('webglcontextlost',e=>{e.preventDefault();lost=true;},{signal:events.signal});
+ canvas?.addEventListener('webglcontextrestored',()=>{lost=false;inited=false;ready=false;ensureInit();},{signal:events.signal});
 
  function render(telemetry,opts,state){
   if(!ensureInit()||!gl||!prog||!vao)return false;
@@ -505,7 +506,7 @@ function createCymaticGLRenderer(canvas){
  }
 
  return {
-  dispose(){if(gl){if(vao)gl.deleteVertexArray(vao);if(prog)gl.deleteProgram(prog);} ready=false;inited=false;},
+  dispose(){events.abort();if(gl){if(vao)gl.deleteVertexArray(vao);if(prog)gl.deleteProgram(prog);} ready=false;inited=false;},
   available:()=>ready&&!lost,
   isSoftware:()=>softGL,
   render,

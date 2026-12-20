@@ -1,3 +1,4 @@
+import {Host} from "../booth/Host";
 import {Editor as SuiteEditor} from '../suite/Editor'
 import {rackAction,type Request as SuiteRequest} from '../suite/edit'
 import {deviceIds,type DeviceId} from '../suite/spec'
@@ -1158,6 +1159,7 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
   }
   return (
     <div className="v-studio" style={tint(t.color)}>
+      <Host vocal={{p,selected:t.id,audio,locked:running||locked||!!monitorId,change}} />
       <PluginCatalog onSuite={req=>{pluginCatalog.current?.close();suite(req)}} panel={pluginCatalog} track={t} onPick={pickStudioPlugin} onClip={pickClipPlugin}
         clipUnavailable={!c || !src ? 'Selecteer eerst een audioclip om deze effecten te openen.' : locked || running ? 'Stop de opname of wacht tot de bewerking klaar is.' : ''} onDismiss={finishPluginCatalog} />
       <header className="v-head" aria-label="Vocal Studio project">

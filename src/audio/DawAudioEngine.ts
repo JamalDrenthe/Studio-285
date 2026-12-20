@@ -73,6 +73,7 @@ class DawAudioEngine {
   private delayTapAnalyser: AnalyserNode | null = null;
 
   private channels = new Map<number, ChannelNodes>();
+  visualSource(id?:number) {return id==null?this.masterFftAnalyser:this.channels.get(id)?.analyser}
   private decodedAssets = new Map<string, AudioBuffer>();
   private rackDecoded = new Map<string, AudioBuffer>();
   private playbackSession = 0;

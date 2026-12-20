@@ -67,7 +67,7 @@ function createRenderer(canvas){
   return 0.55;
  }
 
- function draw(s,f,state,slices=null){
+ function draw(s,f,state,slices){
   const ink=groups[s.group][1],purple='#9a82ff',cyan='#68e8ff',magenta='#e879f9',mint='#7ef7c9',coral='#ff7e8f',grid='#2a4468',muted='#9bb5d6';
   const compact=W<460, is3=state.mode==='3d', is4=state.mode==='4d';
   const t=state.time||0;
