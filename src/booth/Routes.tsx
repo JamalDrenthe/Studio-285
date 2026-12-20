@@ -1,27 +1,36 @@
+import { create } from 'zustand';
 import { useEffect, useState } from 'react';
 import { useDawStore as useStore } from '../store/useDawStore';
 import { device, blank, names, fields, validRack, automatable, type Lane } from '../suite/spec';
 import { Curve } from '../suite/Curves';
 import { barTick } from '../tempo/projectTempo';
 
-let address: { project: string | null; channel: number; uid: string; key: string } | undefined;
+type Address = { project: string | null; channel: number; uid: string; key: string };
+const useAddress = create<{ address?: Address; rev: number }>(() => ({ rev: 0 }));
 export function openLane(channel: number, uid: string, key: string) {
-  address = { project: useStore.getState().activeProjectId, channel, uid, key };
+  useAddress.setState((s) => ({
+    rev: s.rev + 1,
+    address: { project: useStore.getState().activeProjectId, channel, uid, key },
+  }));
   useStore.getState().setActiveView('playlist');
 }
 export function PlaylistLane() {
+  const { address, rev } = useAddress();
+  return address ? <LaneEditor key={rev} address={address} /> : null;
+}
+function LaneEditor({ address }: { address: Address }) {
   const rows = useStore((s) => s.mixerChannels);
   const project = useStore((s) => s.activeProjectId);
   const end = useStore((s) =>
     s.playlistClips.reduce((v, c) => Math.max(v, barTick(c.startBar + c.lengthBars)), barTick(2)),
   );
   const [closed, close] = useState(false);
-  useEffect(()=>{
-    const toggle=()=>close(v=>!v);
-    window.addEventListener('jd-lane-toggle',toggle);
-    return ()=>window.removeEventListener('jd-lane-toggle',toggle)
-  },[]);
-  const [undo, setUndo] = useState<Lane[]>([]);
+  useEffect(() => {
+    const toggle = () => close((v) => !v);
+    window.addEventListener('jd-lane-toggle', toggle);
+    return () => window.removeEventListener('jd-lane-toggle', toggle);
+  }, []);
+  const [undo, setUndo] = useState<(Lane | undefined)[]>([]);
   if (!address || address.project !== project || closed) return null;
   const { channel, uid, key } = address;
   const row = rows.find((c) => c.id === channel);
@@ -29,13 +38,19 @@ export function PlaylistLane() {
   if (!row || !d || !automatable(d.id, key)) return null;
   const [label, , min, max] = fields[d.id][key],
     lane: Lane = d.automation?.[key] ?? { shape: 'linear', points: [] };
-  function commit(next: Lane, restore = false) {
+  function commit(next: Lane | undefined, restore = false) {
     const channels = useStore.getState().mixerChannels;
     const rack = channels
       .find((c) => c.id === channel)
-      ?.jdRack?.map((x) => (x.uid !== uid ? x : { ...x, automation: { ...x.automation, [key]: next } }));
+      ?.jdRack?.map((x) => {
+        if (x.uid !== uid) return x;
+        const automation = { ...x.automation };
+        if (next) automation[key] = next;
+        else delete automation[key];
+        return { ...x, automation: Object.keys(automation).length ? automation : undefined };
+      });
     if (!rack || !validRack(rack)) return;
-    setUndo((prev) => (restore ? prev.slice(0, -1) : [...prev.slice(-19), lane]));
+    setUndo((prev) => (restore ? prev.slice(0, -1) : [...prev.slice(-19), d?.automation?.[key]]));
     useStore.setState({
       mixerChannels: channels.map((c) => (c.id === channel ? { ...c, jdRack: rack } : c)),
     });
@@ -43,6 +58,7 @@ export function PlaylistLane() {
   return (
     <div
       className="jd-rack"
+      data-jd-lane={uid}
       style={{ maxHeight: '34dvh', overflow: 'auto', background: '#111a2b', padding: 8 }}
     >
       <button disabled={!undo.length} onClick={() => commit(undo[undo.length - 1], true)}>
@@ -50,8 +66,7 @@ export function PlaylistLane() {
       </button>
       <button
         onClick={() => {
-          address = undefined;
-          close(true);
+          useAddress.setState({ address: undefined });
         }}
       >
         Close lane

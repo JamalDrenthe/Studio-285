@@ -136,6 +136,24 @@ test(
         }, measured),
         'compressor telemetry must preserve WAV bytes',
       );
+      comp.automation={ratio:{shape:'step',points:[[0,1],[480,8]]}};
+      for(const bpm of [90,150]){
+        measured.bpm=bpm;
+        const snapshot=JSON.parse(JSON.stringify(vocalToProduction(measured)));
+        const index=snapshot.mixerChannels.findIndex(c=>c.jdRack?.length);
+        const result=await page.evaluate(async({p,snapshot,index,bpm})=>{
+          const a=await window.render(p,-1),b=await window.render(snapshot,index);
+          const data=new DataView(a.buffer);
+          const point=Math.round(48000*30/bpm);
+          const energy=from=>{
+            let total=0;
+            for(let i=from;i<from+2400;i++)total+=data.getInt16(44+i*4,true)**2;
+            return total
+          };
+          return {equal:a.length===b.length&&a.every((v,i)=>v===b[i]),before:energy(point-3000),after:energy(point+1000)};
+        },{p:measured,snapshot,index,bpm});
+        assert.ok(result.equal&&result.before>0&&result.after<result.before*.02,JSON.stringify(result))
+      }
       for (const ids of banks) {
         const p = session();
         p.tracks = [track('Fixture', 0, 'Flat')];

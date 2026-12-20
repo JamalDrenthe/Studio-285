@@ -93,6 +93,37 @@ test('Studio layout, controls and state survive viewport changes · ' + engine, 
       assert.notEqual(await threshold.inputValue(),initial);
       await hit('Undo last edit');
       assert.equal(await threshold.inputValue(),initial);
+      if(!vocal){
+        await booth.getByText('Rack parameters',{exact:true}).click();
+        await hit('Automate Ratio');
+        const lane=shell.locator('[data-jd-lane]');
+        await lane.waitFor({timeout:5000});
+        const point=lane.getByRole('button',{name:'Add point',exact:true});
+        await point.click();
+        await point.click();
+        const value=lane.getByRole('slider',{name:/Ratio value/});
+        await value.press('ArrowRight');
+        const saved=await value.inputValue();
+        await point.press('a');
+        await lane.waitFor({state:'detached',timeout:4000});
+        await page.keyboard.press('a');
+        await lane.waitFor({timeout:4000});
+        assert.equal(await value.inputValue(),saved);
+        await lane.getByRole('button',{name:'Close lane'}).click();
+        await menu.press('Space');
+        await shell.getByRole('button',{name:'Studio Booth',exact:true}).click();
+        await booth.getByLabel('Search FX').fill('Compressor');
+        await booth.locator('.jb-list button').first().click();
+        await booth.getByText('Rack parameters',{exact:true}).click();
+        await hit('Automate Ratio');
+        await lane.waitFor({timeout:5000});
+        assert.equal(await lane.locator('select[aria-label$=" point"] option').count(),2);
+        await lane.getByRole('button',{name:'Close lane'}).click();
+        await menu.press('Space');
+        await shell.getByRole('button',{name:'Studio Booth',exact:true}).click();
+        await booth.getByLabel('Search FX').fill('Compressor');
+        await booth.locator('.jb-list button').first().click();
+      }
       await hit('Remove');
       for(const width of [320,768,1440]){
         await page.setViewportSize({width,height:844});

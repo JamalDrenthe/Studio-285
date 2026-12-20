@@ -41,3 +41,7 @@ The tap reads two 4096 sample windows, combining channel energies without destru
 ## Panel layout
 
 Added drag and position selectors, float, rail, pin and reset for Browser, Mixer Inspector and Vocal racks. Small windows fall back to docked placement. Production context menu supports right click or Shift F10 on a channel. Chromium viewport test passed including pin, narrow resize, rail expansion and keyboard strip actions. Entire Production console is still a workspace. Panel positions persist locally per panel.
+
+## Automation regression
+
+Lane address changes are now observable when already in Playlist. Each target has fresh undo state, including undo back to no lane. Chromium created two compressor ratio points from Booth, changed a value, folded using A and reopened the same stored points. At 90 and 150 BPM a ratio step at tick 480 produced identical 48 kHz WAV bytes across routing adapters with post step energy under two percent of the preceding window. Transport seek and loop boundaries still require separate evidence.
