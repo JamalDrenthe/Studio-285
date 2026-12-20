@@ -1,4 +1,6 @@
 import { startAiMix } from '../components/ai/copilotEvents';
+import { Curve } from './Curves';
+import { barTick } from '../tempo/projectTempo';
 import { useState } from 'react';
 import { useDawStore } from '../store/useDawStore';
 import { dawAudioEngine } from '../audio/DawAudioEngine';
@@ -8,6 +10,7 @@ import { OfflineRepair } from './OfflineRepair';
 import { AlignControl } from './AlignControl';
 import { ControlLearn } from './ControlLearn';
 import {
+  automatable,
   blank,
   device,
   deviceIds,
@@ -24,6 +27,13 @@ import './rack.css';
 
 export function ProductionRack({ channelId }: { channelId: number }) {
   const channels = useDawStore((s) => s.mixerChannels);
+  const [editing, selectLane] = useState<{ uid: string; key: string }>();
+  const span = useDawStore((s) =>
+    s.playlistClips.reduce(
+      (end, clip) => Math.max(end, barTick(clip.startBar + clip.lengthBars)),
+      barTick(2),
+    ),
+  );
   const [master, target] = useState(false);
   const [error, warn] = useState('');
   const index = master ? 0 : channels.findIndex((c) => c.id === channelId);
@@ -31,10 +41,10 @@ export function ProductionRack({ channelId }: { channelId: number }) {
   if (!ch) return null;
   const suite = ch.jdSuite ?? blank();
   const rack = master ? suite.master : (ch.jdRack ?? []);
-  const reserved=master?0:ch.jdClassicSlots??0;
+  const reserved = master ? 0 : (ch.jdClassicSlots ?? 0);
   function save(next: Device[]) {
     const updated = { ...suite, master: next };
-    if (reserved+next.length>16 || !validRack(next) || (master && !validSuite(updated))) {
+    if (reserved + next.length > 16 || !validRack(next) || (master && !validSuite(updated))) {
       warn('Check rack limits or parameter values');
       return false;
     }
@@ -48,26 +58,37 @@ export function ProductionRack({ channelId }: { channelId: number }) {
   }
   return (
     <details className="jd-rack">
-      <summary>JD Suite · {reserved+rack.length}/16</summary>
-      <button type="button" onClick={()=>startAiMix(undefined,true)}>AI Mix · local review</button>
-      <OfflineRepair/>
-      <Inspector label="Analyze mix" capture={async()=>{
-        const s=useDawStore.getState();
-        return decodeCapture(await dawAudioEngine.renderMixExcerpt(s,Math.max(1,Math.floor(s.currentBar))));
-      }}/>
+      <summary>JD Suite · {reserved + rack.length}/16</summary>
+      <button type="button" onClick={() => startAiMix(undefined, true)}>
+        AI Mix · local review
+      </button>
+      <OfflineRepair />
+      <Inspector
+        label="Analyze mix"
+        capture={async () => {
+          const s = useDawStore.getState();
+          return decodeCapture(
+            await dawAudioEngine.renderMixExcerpt(s, Math.max(1, Math.floor(s.currentBar))),
+          );
+        }}
+      />
       <label>
         Route
-        <select aria-label="Route" value={master ? 'master' : 'insert'} onChange={(e) => target(e.target.value === 'master')}>
+        <select
+          aria-label="Route"
+          value={master ? 'master' : 'insert'}
+          onChange={(e) => target(e.target.value === 'master')}
+        >
           <option value="insert">Insert {channelId}</option>
           <option value="master">Master</option>
         </select>
       </label>
-      {reserved>0&&<p>{reserved} classic Vocal slots reserved</p>}
+      {reserved > 0 && <p>{reserved} classic Vocal slots reserved</p>}
       {!master && ch.jdBypass && <p>Track bypass active</p>}
       <select
         aria-label="Add JD effect"
         value=""
-        disabled={reserved+rack.length >= 16}
+        disabled={reserved + rack.length >= 16}
         onChange={(e) => {
           if (e.target.value) save([...rack, device(e.target.value as DeviceId)]);
         }}
@@ -103,6 +124,7 @@ export function ProductionRack({ channelId }: { channelId: number }) {
           next.splice(j, 0, d);
           save(next);
         };
+        const lane = editing?.uid === d.uid ? editing.key : '';
         const specialized = ['jd-key', 'jd-grid', 'jd-space', 'jd-clean', 'jd-guard'].includes(d.id);
         return (
           <details key={d.uid}>
@@ -154,7 +176,7 @@ export function ProductionRack({ channelId }: { channelId: number }) {
                     </select>
                   </label>
                 )}
-                {d.id==='jd-vocal-align'&&<AlignControl apply={value=>change('offsetMs',value)}/>}
+                {d.id === 'jd-vocal-align' && <AlignControl apply={(value) => change('offsetMs', value)} />}
                 <ControlLearn d={d} change={change} />
                 <div className="jd-dials">
                   {Object.entries(fields[d.id]).map(([k, [label, init, min, max, step, options]]) =>
@@ -181,10 +203,27 @@ export function ProductionRack({ channelId }: { channelId: number }) {
                         step={step}
                         onChange={(v) => change(k, v)}
                         automated={!!d.automation?.[k]}
+                        onAutomate={
+                          automatable(d.id, k)
+                            ? () => selectLane(lane === k ? undefined : { uid: d.uid, key: k })
+                            : undefined
+                        }
                       />
                     ),
                   )}
                 </div>
+                {lane && fields[d.id][lane] && (
+                  <Curve
+                    key={lane}
+                    label={fields[d.id][lane][0] + ' · project ticks'}
+                    lane={d.automation?.[lane] ?? { shape: 'linear', points: [] }}
+                    min={fields[d.id][lane][2]}
+                    max={fields[d.id][lane][3]}
+                    base={d.params[lane]}
+                    span={Math.max(span, d.automation?.[lane]?.points.at(-1)?.[0] ?? 0)}
+                    commit={(v) => update({ automation: { ...d.automation, [lane]: v } })}
+                  />
+                )}
               </>
             )}
           </details>

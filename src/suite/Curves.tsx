@@ -109,7 +109,9 @@ export function Curve({
           Paste
         </button>
         <button
-          onClick={() => commit({ ...lane, points: points.map(([x, y]) => [span - x, y] as Point).reverse() })}
+          onClick={() =>
+            commit({ ...lane, points: points.map(([x, y]) => [span - x, y] as Point).reverse() })
+          }
         >
           Mirror
         </button>
@@ -118,7 +120,15 @@ export function Curve({
         >
           Remove point
         </button>
-        <button onClick={() => commit({ ...lane, points: [] })}>Reset lane</button>
+        <button
+          onClick={() => {
+            select(0);
+            selected.current = [];
+            commit({ ...lane, points: [] });
+          }}
+        >
+          Reset lane
+        </button>
         <button aria-pressed={!!lane.off} onClick={() => commit({ ...lane, off: !lane.off })}>
           Bypass lane
         </button>
@@ -126,6 +136,62 @@ export function Curve({
           <small>
             {points[n][0].toFixed(3)} · {points[n][1].toFixed(2)}
           </small>
+        )}
+      </div>
+      <div className="js-row">
+        <button
+          type="button"
+          disabled={points.length >= 1024}
+          onClick={() => {
+            const edges = [0, ...points.map(([x]) => x), span];
+            let index = 0;
+            for (let i = 1; i < edges.length - 1; i++)
+              if (edges[i + 1] - edges[i] > edges[index + 1] - edges[index]) index = i;
+            const time = (edges[index] + edges[index + 1]) / 2;
+            const value = valueAt({ ...lane, points, off: false }, time, base);
+            const next = points.slice();
+            next.splice(index, 0, [time, step ? Math.round(value) : value]);
+            selected.current = [index];
+            select(index);
+            commit({ ...lane, points: next });
+          }}
+        >
+          Add point
+        </button>
+        {points.length > 0 && (
+          <select
+            aria-label={label + ' point'}
+            value={n}
+            onChange={(e) => {
+              const index = Number(e.target.value);
+              select(index);
+              selected.current = [index];
+            }}
+          >
+            {points.map((_, i) => (
+              <option key={i} value={i}>
+                Point {i + 1}
+              </option>
+            ))}
+          </select>
+        )}
+        {points[n] && (
+          <label>
+            Value
+            <input
+              aria-label={label + ' value'}
+              type="range"
+              min={min}
+              max={max}
+              step={step ? 1 : (max - min) / 1000}
+              value={points[n][1]}
+              onChange={(e) => {
+                const next = points.slice();
+                next[n] = [points[n][0], Number(e.target.value)];
+                commit({ ...lane, points: next });
+              }}
+            />
+          </label>
         )}
       </div>
       <svg

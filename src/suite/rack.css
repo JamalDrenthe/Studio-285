@@ -12,3 +12,8 @@
 .jd-analysis :is(input,button,select) { max-width:100%; min-height:2.5rem; background:#19232f; padding:.4rem; white-space:normal }
 .jd-analysis figure { margin:.25rem 0 }
 .jd-analysis canvas { display:block; width:100%; max-width:40rem; background:#08131c }
+
+.jd-rack .js-row { display:flex; flex-wrap:wrap; gap:.3rem; align-items:center }
+.jd-rack .js-wave { width:100%; height:7rem; background:#0b1524; --mint:#71efd1 }
+.jd-rack :is(input,label) { max-inline-size:100%; min-inline-size:0 }
+.jd-rack button.jd-knob-auto { min-width:1.55rem; min-height:1.55rem }

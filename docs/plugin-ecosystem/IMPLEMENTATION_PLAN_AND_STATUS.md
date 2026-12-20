@@ -22,6 +22,9 @@ Compare full browser exports from both studios including routing and master. Che
 
 ## Work log
 
+Production now reuses the automation curve editor. Added keyboard point creation and value changes for both editors. Chromium confirmed MIDI CC mapping with synthetic events, ignored a different CC, edited a lane by keyboard, and measured the output of a running AudioContext before and after a wet control update. Local 60 tests passed. No physical MIDI device involved.
+
+
 Both studios now offer the local mix planner. Vocal fader review does not modify the project until applied. Sample Match supports ranked multi-file retrieval. Chromium checked a known sample against itself and displayed the Vocal mix proposal. Local 60 tests passed. Actions 221 and 222 succeeded.
 
 

@@ -37,7 +37,10 @@ test(
     try {
       await server.listen();
       const origin = 'http://127.0.0.1:' + server.httpServer.address().port;
-      browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ['--mute-audio'] });
+      browser = await chromium.launch({
+        executablePath: process.env.CHROMIUM_PATH,
+        args: ['--mute-audio', '--autoplay-policy=no-user-gesture-required'],
+      });
       const page = await browser.newPage();
       await page.route('**/*', (route) => {
         const url = route.request().url();
@@ -112,6 +115,11 @@ test(
       assert.ok(output.every((x) => x.channels === 2 && x.power > 0));
       for (const i of [0, 1]) assert.ok(output[i + 2].power < output[i].power * 0.5, JSON.stringify(output));
       await page.evaluate(async () => {
+        window.cc = new EventTarget();
+        window.cc.id = 'fixture';
+        Object.defineProperty(navigator, 'requestMIDIAccess', {
+          value: async () => ({ inputs: new Map([['fixture', window.cc]]) }),
+        });
         const { ProductionRack } = await import('/src/suite/ProductionRack.tsx');
         const { Editor } = await import('/src/suite/Editor.tsx');
         const { createElement, createRoot } = await import('/fixture-ui.js');
@@ -133,6 +141,44 @@ test(
             }),
           );
       });
+      const live = await page.evaluate(async () => {
+        const { suiteGraph, prepareSuite } = await import('/src/suite/graph.ts');
+        const { device } = await import('/src/suite/spec.ts');
+        const fx = device('jd-filter');
+        fx.params.frequency = 125;
+        const routing = { tracks: [[fx]], aux: [{}], tempo: { bpm: 120 } };
+        const ctx = new AudioContext({ sampleRate: 48000 });
+        try {
+          await ctx.resume();
+          await prepareSuite(ctx, routing);
+          const graph = suiteGraph(ctx, routing, 0, 0);
+          const source = ctx.createOscillator(),
+            meter = ctx.createAnalyser();
+          source.frequency.value = 1500;
+          const mute = ctx.createGain();
+          mute.gain.value = 0;
+          graph.insert(source, 0).connect(meter).connect(mute).connect(ctx.destination);
+          source.start();
+          async function read() {
+            const time = ctx.currentTime + 0.2;
+            for (let i = 0; i < 100 && ctx.currentTime < time; i++)
+              await new Promise((r) => setTimeout(r, 20));
+            const data = new Float32Array(meter.fftSize);
+            meter.getFloatTimeDomainData(data);
+            return Math.max(...data);
+          }
+          const wet = await read();
+          fx.params.mix = 0;
+          graph.syncParameters(routing);
+          const dry = await read();
+          source.stop();
+          graph.close();
+          return { wet, dry };
+        } finally {
+          await ctx.close();
+        }
+      });
+      assert.ok(live.wet > 0.06 && live.wet < 0.11 && live.dry > 0.97, JSON.stringify(live));
       const response = await page.evaluate(async () => {
         const { suiteGraph, prepareSuite } = await import('/src/suite/graph.ts');
         const { device } = await import('/src/suite/spec.ts');
@@ -174,6 +220,42 @@ test(
       await page.locator('.jd-rack > summary').press('Enter');
       await page.getByLabel('Add JD effect').selectOption('jd-chorus');
       await page.locator('.jd-rack summary').filter({ hasText: 'JD Chorus' }).click();
+      await page.getByLabel('MIDI parameter').last().selectOption('depth');
+      await page.getByRole('button', { name: 'Learn', exact: true }).last().click();
+      await page.getByText('Stop · Move a controller', { exact: true }).waitFor();
+      await page.evaluate(() => {
+        for (const [cc, v] of [
+          [11, 127],
+          [12, 0],
+        ]) {
+          const e = new Event('midimessage');
+          e.data = new Uint8Array([176, cc, v]);
+          window.cc.dispatchEvent(e);
+        }
+      });
+      await page.getByText('Stop · CC 11', { exact: true }).click();
+      assert.equal(
+        await page.evaluate(
+          () =>
+            window.fixture.useDawStore
+              .getState()
+              .mixerChannels.flatMap((c) => c.jdRack ?? [])
+              .find((d) => d.id === 'jd-chorus').params.depth,
+        ),
+        100,
+      );
+      await page.getByRole('button', { name: 'Automate Mix %', exact: true }).last().click();
+      await page.getByRole('button', { name: 'Add point', exact: true }).click();
+      await page.getByLabel('Mix % · project ticks value').press('ArrowLeft');
+      const lane = await page.evaluate(
+        () =>
+          window.fixture.useDawStore
+            .getState()
+            .mixerChannels.flatMap((c) => c.jdRack ?? [])
+            .find((d) => d.id === 'jd-chorus').automation.mix,
+      );
+      assert.equal(lane.points.length, 1);
+      assert.ok(lane.points[0][1] < 100);
       await page.getByRole('button', { name: 'Bypass', exact: true }).last().click();
       assert.match(
         await page.locator('.jd-rack summary').filter({ hasText: 'JD Chorus' }).innerText(),
