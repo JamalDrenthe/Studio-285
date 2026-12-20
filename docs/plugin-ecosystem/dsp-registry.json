@@ -413,7 +413,8 @@
       "id": "jd-chorus",
       "formula": "Stereo sine modulated fractional taps at 18 ms, mixed with dry.",
       "source": "src/suite/creativeDSP.ts",
-      "license": "Original project implementation. No external code or model imported."
+      "license": "Original project implementation. No external code or model imported.",
+      "reference": "https://www.dsprelated.com/freebooks/pasp/Flanging.html"
     },
     {
       "group": "Creative",
@@ -425,7 +426,8 @@
       "id": "jd-flanger",
       "formula": "Short swept comb with bounded feedback at 3 ms.",
       "source": "src/suite/creativeDSP.ts",
-      "license": "Original project implementation. No external code or model imported."
+      "license": "Original project implementation. No external code or model imported.",
+      "reference": "https://www.dsprelated.com/freebooks/pasp/Flanging.html"
     },
     {
       "group": "Creative",
@@ -528,7 +530,8 @@
       "id": "jd-shift",
       "formula": "Windowed 63 tap Hilbert transformer with delayed in phase signal and complex rotation.",
       "source": "src/suite/creativeDSP.ts",
-      "license": "Original project implementation. No external code or model imported."
+      "license": "Original project implementation. No external code or model imported.",
+      "reference": "https://www.dsprelated.com/freebooks/sasp/Filtering_Windowing_Ideal_Hilbert_Transform.html"
     },
     {
       "group": "Creative",
@@ -540,7 +543,8 @@
       "id": "jd-granular",
       "formula": "Two staggered Hann weighted read heads with interval set by pitch ratio.",
       "source": "src/suite/creativeDSP.ts",
-      "license": "Original project implementation. No external code or model imported."
+      "license": "Original project implementation. No external code or model imported.",
+      "reference": "https://www.dsprelated.com/freebooks/sasp/Overlap_Add_OLA_STFT_Processing.html"
     },
     {
       "group": "Creative",
@@ -552,7 +556,8 @@
       "id": "jd-shimmer",
       "formula": "Octave grain pair in a damped delay feedback loop.",
       "source": "src/suite/creativeDSP.ts",
-      "license": "Original project implementation. No external code or model imported."
+      "license": "Original project implementation. No external code or model imported.",
+      "reference": "https://www.dsprelated.com/freebooks/sasp/Overlap_Add_OLA_STFT_Processing.html"
     },
     {
       "group": "Creative",
@@ -607,7 +612,8 @@
       "id": "jd-master-eq",
       "formula": "Three shared parametric bands with mastering defaults.",
       "source": "src/suite/masterDSP.ts",
-      "license": "Original project implementation. No external code or model imported."
+      "license": "Original project implementation. No external code or model imported.",
+      "reference": "https://www.w3.org/TR/audio-eq-cookbook/"
     },
     {
       "group": "Mastering",
@@ -701,17 +707,19 @@
       "status": "offline analysis implemented; scope and limits in algorithm; UI validation pending",
       "runtime": "inspect.worker.ts",
       "source": "src/suite/inspect.ts and Inspector.tsx",
-      "license": "Original implementation with existing suite FFT."
+      "license": "Original implementation with existing suite FFT.",
+      "reference": "https://www.dsprelated.com/freebooks/sasp/Overlap_Add_OLA_STFT_Processing.html"
     },
     {
       "group": "Analysis",
       "name": "Loudness",
-      "algorithm": "Stereo unweighted RMS in dBFS. No LUFS claim.",
+      "algorithm": "Integrated stereo LUFS for the captured interval. K weighting and dual gating. Not certified.",
       "validation": "integration; reference vectors",
       "status": "offline analysis implemented; scope and limits in algorithm; UI validation pending",
       "runtime": "inspect.worker.ts",
-      "source": "src/suite/inspect.ts and Inspector.tsx",
-      "license": "Original implementation with existing suite FFT."
+      "source": "https://www.itu.int/dms_pubrec/itu-r/rec/bs/R-REC-BS.1770-5-202311-I!!PDF-E.pdf",
+      "license": "Original implementation with existing suite FFT.",
+      "formula": "400 ms blocks at 100 ms hop. Sum channel powers. Gate above -70 and 10 dB below preliminary loudness. L = -0.691 + 10 log10(mean retained power)."
     },
     {
       "group": "Analysis",
@@ -771,7 +779,8 @@
       "status": "offline analysis implemented; scope and limits in algorithm; UI validation pending",
       "runtime": "inspect.worker.ts",
       "source": "src/suite/inspect.ts and Inspector.tsx",
-      "license": "Original implementation with existing suite FFT."
+      "license": "Original implementation with existing suite FFT.",
+      "reference": "https://www.dsprelated.com/freebooks/sasp/Overlap_Add_OLA_STFT_Processing.html"
     },
     {
       "group": "AI",
@@ -897,7 +906,8 @@
       "id": "jd-legacy",
       "formula": "Approximate JD vocal stages using the existing peaking filters, side split and rumble high pass. Does not enable the classic track chain.",
       "source": "src/suite/adaptiveDSP.ts",
-      "license": "Original project implementation. No external code or model imported."
+      "license": "Original project implementation. No external code or model imported.",
+      "reference": "https://www.w3.org/TR/audio-eq-cookbook/"
     }
   ]
 }

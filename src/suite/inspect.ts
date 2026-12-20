@@ -1,3 +1,4 @@
+import { integrated } from './loudness';
 import { transform, sineWindow } from './spectral';
 
 export type Capture = { left: Float32Array; right: Float32Array; rate: number };
@@ -87,6 +88,7 @@ export function inspect({ left, right, rate }: Capture) {
     prev = c;
   }
   return {
+    lufs: integrated(left, right, rate, length),
     rate,
     length,
     spectrum,

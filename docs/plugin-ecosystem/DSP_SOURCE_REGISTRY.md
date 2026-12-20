@@ -196,3 +196,14 @@ Independent math in src/suite/adaptiveDSP.ts. No new dependencies, model weights
 Independent math in src/suite/adaptiveDSP.ts. No new dependencies, model weights or third party code. Controls and presets in spec.ts.
 
 AI Mix uses the existing local review path in Production. No cloud requests initiated in verification. The local DSP group does not supply trained source separation, voice identification, or mastering models. Legacy references src/vocal/model.ts controls and reuses PeakBand. Verify against existing offline presets before claiming parity.
+
+## Follow up reference review
+
+Reference mathematics only. No external code, text or assets included. The stereo loudness worker uses Annex 1 filter parameters at 48 kHz, a bilinear rate transformation and dual gating. Calibration tests cover a 997 Hz signal and suppression of quiet blocks. Not a complete EBU compliance suite. RMS remains visible independently. The EBU reference concerns meter validation. The other references support modulation, biquads, overlapping windows and Hilbert filtering, not equivalence to any commercial product.
+
+* https://www.itu.int/dms_pubrec/itu-r/rec/bs/R-REC-BS.1770-5-202311-I!!PDF-E.pdf
+* https://tech.ebu.ch/docs/tech/tech3341.pdf
+* https://www.dsprelated.com/freebooks/pasp/Flanging.html
+* https://www.w3.org/TR/audio-eq-cookbook/
+* https://www.dsprelated.com/freebooks/sasp/Overlap_Add_OLA_STFT_Processing.html
+* https://www.dsprelated.com/freebooks/sasp/Filtering_Windowing_Ideal_Hilbert_Transform.html

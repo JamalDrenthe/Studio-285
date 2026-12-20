@@ -139,7 +139,12 @@ function Display({ d, reference: r, mode }: { d: Reading; reference?: Reading; m
       );
     else if (mode === 'Phase Meter' || mode === 'Loudness') {
       c.fillStyle = '#71efd1';
-      c.fillRect(0, 65, 480 * (mode === 'Phase Meter' ? (1 + d.phase) / 2 : Math.max(0, 1 + d.rms / 80)), 50);
+      c.fillRect(
+        0,
+        65,
+        480 * (mode === 'Phase Meter' ? (1 + d.phase) / 2 : Math.max(0, 1 + (d.lufs ?? -80) / 80)),
+        50,
+      );
     } else {
       draw(
         d.spectrum.map((v) => -2 * v),
@@ -192,7 +197,9 @@ function Display({ d, reference: r, mode }: { d: Reading; reference?: Reading; m
               : mode === 'Phase Meter'
                 ? 'Correlation from −1 to +1'
                 : mode === 'Loudness'
-                  ? 'Unweighted RMS, −80 to 0 dBFS'
+                  ? d.lufs === null
+                    ? 'Below gate or shorter than 400 ms'
+                    : d.lufs.toFixed(1) + ' LUFS · captured interval'
                   : '0 to ' + (d.rate / 2000).toFixed(1) + ' kHz';
   return (
     <figure>
