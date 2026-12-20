@@ -25,3 +25,7 @@ Prior four Actions runs passed. Extended 44 scene mappings to 107 parameter link
 ## WebGL
 
 Renamed reserved GLSL keyword centroid and corrected the double alpha application in the volume shader. Chromium with SwiftShader rendered nonempty WebGL2 pixels for 2D, 3D and 4D. Tested context loss with Canvas fallback and restored WebGL2, plus a downloaded PNG header and size check. This proves software rendering, not physical GPU performance.
+
+## Vocal workflow
+
+Guided track preset, Air and Space use a draft over existing Vocal controls. Preview isolates the clip, retains the master and attenuates the louder version to the lower RMS. Single Apply writes a named history entry. H shows the existing undo stack. Six local tests passed. Tested cancel with no history mutation, RMS difference below 0.000001, changed samples, unchanged source session, three synthetic takes and a three segment comp at 48 kHz including a Production round trip with the original Vocal document. Physical recording and cold cloud restore remain unverified.

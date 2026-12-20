@@ -1,3 +1,5 @@
+import {History as EditHistory} from '../booth/History';
+import {VocalChain} from '../booth/VocalChain';
 import {Commands} from '../booth/Commands';
 import {Host} from "../booth/Host";
 import {Editor as SuiteEditor} from '../suite/Editor'
@@ -141,6 +143,7 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
   const pluginOpener = useRef<HTMLElement | null>(null);
   const chromeMenu = useRef<HTMLDivElement>(null);
   const menuToggle = useRef<HTMLButtonElement>(null);
+  const [chainOpen,guide]=useState(false);
   const [autoVisible,showAuto] = useState(true);
   const [mixerVisible, setMixerVisible] = useState(true);
   const mixerToggle = useRef<HTMLButtonElement>(null);
@@ -306,6 +309,8 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
     [title, name] = useState('My vocal');
   const [autoDb, level] = useState(0),
     [offset, latency] = useState(0);
+  const [historyOpen,showHistory]=useState(false);
+  const editLabels=useRef(new WeakMap<Session,string>());
   const history = useRef<Session[]>([]),
     future = useRef<Session[]>([]),
     last = useRef(0),
@@ -383,8 +388,9 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
     });
   }
   const error = (e: unknown) => message(e instanceof Error ? e.message : String(e));
-  function change(next: Session, group = false) {
+  function change(next: Session, group = false, label?:string) {
     next=syncFolders(next);
+    if(label)editLabels.current.set(next,label);
     if(next.takeFolders?.some(f=>f.end>1200.0001)){
       message('Keep the full take folder within the 20 minute timeline.');return;
     }
@@ -1167,11 +1173,13 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
       }} actions={[
         ['File','Open session',showFiles,'Mod O',running||locked?'Stop transport':undefined],
         ['File','Save session',write,'Mod S',locked?'Busy':undefined],
+        ['Edit','Session history',()=>showHistory(true),'H',running||locked?'Stop transport':undefined],
         ['Edit','Undo',()=>undo(),'Mod Z',running||locked||!history.current.length?'Unavailable':undefined],
         ['Edit','Redo',()=>undo(true),'Mod Shift Z',running||locked||!future.current.length?'Unavailable':undefined],
         ['Track','JD Instrument',()=>instantiateVocalInstrument('jd-electrik-piano'),undefined,running||locked?'Stop transport':undefined],
         ['Clip','Split at playhead',split,'S',running||locked||!src?'Select clip and stop':undefined],
         ['Clip','Waveform editor',()=>showEditor(true),'E',running||locked||!src?'Select clip and stop':undefined],
+        ['Mix','Vocal Chain',()=>guide(true),undefined,running||locked||monitorId?'Stop transport and monitoring':undefined],
         ['Mix','Mixer rack',()=>setMixerVisible(v=>!v),'X'],
         ['Mix','Master rack',()=>setMasterVisible(v=>!v)],
         ['View','Plugin browser',()=>openPluginCatalog(menuToggle.current),'B',running||locked?'Stop transport':undefined],
@@ -1180,6 +1188,9 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
         ['Window','Production',()=>void run(switchMode),undefined,running||locked?'Stop transport':undefined],
         ['Help','Session tools',()=>tools(true),undefined,running||locked?'Stop transport':undefined]
       ]}/>
+      {historyOpen&&<EditHistory p={p} past={history.current} future={future.current} labels={editLabels.current} step={undo} close={()=>showHistory(false)}/> }
+      {chainOpen&&<VocalChain p={p} t={t} audio={audio} clip={c} choose={pick} importer={()=>importer(t)} close={()=>guide(false)}
+        apply={next=>{change({...p,tracks:p.tracks.map(row=>row===t?next:row)},false,'Vocal Chain · '+t.name+' · '+next.mix.style);message('Vocal Chain applied · '+next.mix.style)}}/>}
       <Host vocal={{p,selected:t.id,audio,locked:running||locked||!!monitorId,change}} />
       <PluginCatalog onSuite={req=>{pluginCatalog.current?.close();suite(req)}} panel={pluginCatalog} track={t} onPick={pickStudioPlugin} onClip={pickClipPlugin}
         clipUnavailable={!c || !src ? 'Selecteer eerst een audioclip om deze effecten te openen.' : locked || running ? 'Stop de opname of wacht tot de bewerking klaar is.' : ''} onDismiss={finishPluginCatalog} />
@@ -1606,6 +1617,7 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
               }}><X size={15} /></button>
             </header>
           <div className="v-sidebar">
+            <button type="button" className="jd-launch" disabled={running||locked||!!monitorId} onClick={()=>guide(true)}>Vocal Chain</button>
             <div className="v-row">
               <h3 className="v-grow">
                 <Mic2 size={16} />

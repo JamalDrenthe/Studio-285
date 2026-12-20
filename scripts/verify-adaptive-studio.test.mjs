@@ -45,6 +45,20 @@ test('Studio layout, controls and state survive viewport changes · ' + engine, 
       await page.locator("dialog.jb .jb-map").waitFor({timeout:8000});
       await page.keyboard.press("Escape");
       await page.locator("dialog.jb").waitFor({state:"detached",timeout:4000});
+      if(vocal){
+        await page.keyboard.press('Control+k');
+        await palette.getByRole('searchbox').fill('Vocal Chain');
+        await palette.getByRole('searchbox').press('Enter');
+        const guide=page.getByRole('dialog',{name:'Vocal Chain'});
+        await guide.getByLabel('Chain preset').selectOption('Clean Lead');
+        await guide.getByLabel('Chain air').press('ArrowRight');
+        await guide.getByRole('button',{name:'Cancel'}).click();
+        await page.keyboard.press('h');
+        const history=page.getByRole('dialog',{name:'Session history'});
+        await history.waitFor({timeout:4000});
+        assert.doesNotMatch(await history.innerText(),/Vocal Chain/);
+        await history.getByRole('button',{name:'Close'}).click();
+      }
       await menu.press('Space');
       await shell.getByRole('button',{name:'Studio Booth',exact:true}).click();
       const booth=page.locator('dialog.jb');

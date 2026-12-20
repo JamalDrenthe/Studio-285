@@ -207,6 +207,45 @@ test(
         [48000, 44100, 48000, 44100],
       );
       assert.ok(output.every((x) => x.channels === 2 && x.power > 0));
+      const vocalProof=await page.evaluate(async()=>{
+        const {p,audio}=window.fixture;
+        const {shapeVoice,voicePair}=await import('/src/booth/VocalChain.tsx');
+        const {preset,session,track}=await import('/src/vocal/model.ts');
+        const {captureTake,swipe,activeComp,renderComp,recipe}=await import('/src/vocal/takes.ts');
+        const {vocalToProduction,productionToVocal}=await import('/src/vocal/sharedArrangement.ts');
+        const original=JSON.stringify(p);
+        const shaped=shapeVoice(p.tracks[0],preset('Clean Lead'),9,15);
+        const pair=await voicePair(p,p.clips[0],shaped,audio);
+        function energy({buffer,level}){
+          let sum=0;
+          for(let c=0;c<buffer.numberOfChannels;c++)for(const x of buffer.getChannelData(c))sum+=(x*level)**2;
+          return Math.sqrt(sum/(buffer.numberOfChannels*buffer.length))
+        }
+        let project=session();
+        const lead=track('Cycle fixture',0,'Flat');
+        project.tracks=[lead];project.clips=[];
+        const waves=new Map();
+        for(let i=1;i<=3;i++){
+          const wave=new AudioBuffer({length:48000,numberOfChannels:1,sampleRate:48000});
+          wave.getChannelData(0).fill(i/10);
+          const {take,next}=captureTake(project,lead,{start:0,end:1},wave,{runId:'test',folderId:'three',preserve:true,markers:[],partial:false,shiftMs:0,recordedAt:i});
+          waves.set(take.asset,wave);project=next;
+        }
+        let f=project.takeFolders[0];
+        f=swipe(f,f.takes[1],16000,32000);
+        f=swipe(f,f.takes[2],32000,48000);
+        project.takeFolders=[f];
+        const mixed=await renderComp(recipe(f),async k=>waves.get(k),true);
+        const restored=productionToVocal(JSON.parse(JSON.stringify(vocalToProduction(project))),project);
+        const folder=restored.takeFolders[0];
+        return {same:original===JSON.stringify(p),energy:pair.map(energy),diff:pair[0].buffer.getChannelData(0).some((x,i)=>Math.abs(x-pair[1].buffer.getChannelData(0)[i])>.0001),
+        order:activeComp(folder).segments.map(s=>f.takes.findIndex(t=>t.id===s.takeId)),id:folder.id,count:restored.clips.length,
+        samples:[8000,24000,40000].map(i=>Math.round(mixed.getChannelData(0)[i]*10))};
+      });
+      assert.ok(vocalProof.same&&vocalProof.diff&&vocalProof.energy[0]>0);
+      assert.ok(Math.abs(vocalProof.energy[0]-vocalProof.energy[1])<1e-6);
+      assert.equal(vocalProof.count,1);assert.equal(vocalProof.id,'three');
+      assert.deepEqual(vocalProof.order,[0,1,2]);assert.deepEqual(vocalProof.samples,[1,2,3]);
       for (const i of [0, 1]) assert.ok(output[i + 2].power < output[i].power * 0.5, JSON.stringify(output));
       await page.evaluate(async () => {
         window.cc = new EventTarget();
