@@ -49,3 +49,7 @@ Lane address changes are now observable when already in Playlist. Each target ha
 ## Program analysis
 
 Connected Studio analysis tools to the Booth with separate capture and design views. Full mix worker reads the 16 bit stereo WAV, reports duration, rate, sample peak, reconstructed peak and gated integrated loudness. Tests at 44.1 and 48 kHz cover silence, late signal after 9 seconds, 1 kHz and a quarter rate phase offset tone with intersample peaks. Both export paths decoded to stereo WAV and MP3 with under 100 ms duration difference and under 3 dB RMS difference on the fixture. No claims of independent metrology certification.
+
+## Stack selection
+
+WebKit timed out on a checkbox in run 50638740890. Switched to labelled full width toggle buttons with 44 px hit areas. The adaptive test now checks the pressed state before creating the group. Chromium passed locally. WebKit pending CI.

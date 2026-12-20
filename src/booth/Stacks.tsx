@@ -116,16 +116,11 @@ export function StackPanel({ vocal }: { vocal?: Vocal }) {
         {sources
           .filter(([id]) => !stacks.some((s) => s.members.includes(id)))
           .map(([id, title]) => (
-            <label key={id}>
-              <input
-                type="checkbox"
-                checked={members.includes(id)}
-                onChange={(e) =>
-                  select(e.target.checked ? [...members, id] : members.filter((k) => k !== id))
-                }
-              />
-              {title}
-            </label>
+            <button type="button" className="jd-member" key={id}
+              aria-pressed={members.includes(id)}
+              onClick={() => select(list => list.includes(id) ? list.filter(k => k !== id) : [...list,id])}>
+              <span aria-hidden="true">{members.includes(id) ? '✓' : '+'}</span> {title}
+            </button>
           ))}
         <button
           disabled={!members.length || !name.trim()}

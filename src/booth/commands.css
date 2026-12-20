@@ -103,3 +103,5 @@ dialog.jd-stack{margin:auto;position:fixed;inset:0;padding:16px;background:#111d
 .jd-stack :is(input,select,button){accent-color:#74efcf;max-width:100%;margin:4px}
 .jd-stack :is(button,input:not([type=checkbox]),select){min-height:40px;padding:6px;border-radius:6px;background:#1a304a;border:1px solid #385674}
 .jd-stack :is(button:disabled,fieldset:disabled){opacity:.6}
+.jd-stack button.jd-member{display:block;width:calc(100% - 8px);min-height:44px;text-align:left;overflow-wrap:anywhere}
+.jd-stack button.jd-member[aria-pressed=true]{background:#153f42;border-color:#74efcf;color:#adffed}
