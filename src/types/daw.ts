@@ -157,6 +157,7 @@ export interface MixerChannel {
   jdSourceId?: string;
   jdBypass?:boolean;
   jdRack?:import('../suite/spec').Device[];
+  jdPreAux?: string[];
   jdAux?:Record<string,number>;
   jdSuite?:import('../suite/spec').Suite;
   id: number; // 1..20

@@ -94,7 +94,7 @@ export function vocalToProduction(session: Session, previous?: DawProjectSnapsho
         ...ch, muted:false, solo:false, routedToMaster:true, reverbWet:0, delayWet:0,
         activeBadges:[], fxSlots:ch.fxSlots.map(slot=>({...slot, enabled:false})),
       };
-      return { ...dry, jdSourceId:t.id, jdClassicSlots:t.plugins?.filter(s=>!isDevice(s)).length??0, jdRack:t.plugins?.filter(isDevice),jdBypass:t.mix.bypass,jdAux:t.aux,name:t.name, color:t.color, volumeDb:t.volume, pan:t.pan / 100, muted:false, solo:false };
+      return { ...dry, jdSourceId:t.id, jdClassicSlots:t.plugins?.filter(s=>!isDevice(s)).length??0, jdRack:t.plugins?.filter(isDevice),jdBypass:t.mix.bypass,jdAux:t.aux,jdPreAux:t.preAux,name:t.name, color:t.color, volumeDb:t.volume, pan:t.pan / 100, muted:false, solo:false };
     }),
   };
 }
@@ -127,7 +127,7 @@ export function productionToVocal(p: DawProjectSnapshot, original: Session, name
     }
     return {
       productionId:t.id,
-      vocal:{...prev,...(strip?.jdRack?{plugins,aux:strip.jdAux}:{}), name:t.name, color:t.color, mute:t.muted || !!strip?.muted, solo:t.solo || !!strip?.solo,
+      vocal:{...prev,...(strip?.jdRack?{plugins,aux:strip.jdAux,preAux:strip.jdPreAux}:{}), name:t.name, color:t.color, mute:t.muted || !!strip?.muted, solo:t.solo || !!strip?.solo,
         volume:clamp(strip?.volumeDb ?? 0,-60,10), pan:clamp((strip?.pan ?? 0)*100,-100,100),
         bus:current ? current.bus : t.category === 'vocal' ? 'Vocals' : 'Music'},
     };

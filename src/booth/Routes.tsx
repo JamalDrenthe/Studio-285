@@ -1,0 +1,114 @@
+import { useState } from 'react';
+import { useDawStore as useStore } from '../store/useDawStore';
+import { device, blank, names, fields, validRack, automatable, type Lane } from '../suite/spec';
+import { Curve } from '../suite/Curves';
+import { barTick } from '../tempo/projectTempo';
+
+let address: { project: string | null; channel: number; uid: string; key: string } | undefined;
+export function openLane(channel: number, uid: string, key: string) {
+  address = { project: useStore.getState().activeProjectId, channel, uid, key };
+  useStore.getState().setActiveView('playlist');
+}
+export function PlaylistLane() {
+  const rows = useStore((s) => s.mixerChannels);
+  const project = useStore((s) => s.activeProjectId);
+  const end = useStore((s) =>
+    s.playlistClips.reduce((v, c) => Math.max(v, barTick(c.startBar + c.lengthBars)), barTick(2)),
+  );
+  const [closed, close] = useState(false);
+  const [undo, setUndo] = useState<Lane[]>([]);
+  if (!address || address.project !== project || closed) return null;
+  const { channel, uid, key } = address;
+  const row = rows.find((c) => c.id === channel);
+  const d = row?.jdRack?.find((x) => x.uid === uid);
+  if (!row || !d || !automatable(d.id, key)) return null;
+  const [label, , min, max] = fields[d.id][key],
+    lane: Lane = d.automation?.[key] ?? { shape: 'linear', points: [] };
+  function commit(next: Lane, restore = false) {
+    const channels = useStore.getState().mixerChannels;
+    const rack = channels
+      .find((c) => c.id === channel)
+      ?.jdRack?.map((x) => (x.uid !== uid ? x : { ...x, automation: { ...x.automation, [key]: next } }));
+    if (!rack || !validRack(rack)) return;
+    setUndo((prev) => (restore ? prev.slice(0, -1) : [...prev.slice(-19), lane]));
+    useStore.setState({
+      mixerChannels: channels.map((c) => (c.id === channel ? { ...c, jdRack: rack } : c)),
+    });
+  }
+  return (
+    <div
+      className="jd-rack"
+      style={{ maxHeight: '34dvh', overflow: 'auto', background: '#111a2b', padding: 8 }}
+    >
+      <button disabled={!undo.length} onClick={() => commit(undo[undo.length - 1], true)}>
+        Undo lane
+      </button>
+      <button
+        onClick={() => {
+          address = undefined;
+          close(true);
+        }}
+      >
+        Close lane
+      </button>
+      <Curve
+        label={row.name + ' · ' + names[d.id] + ' · ' + label}
+        lane={lane}
+        base={d.params[key]}
+        min={min}
+        max={max}
+        span={Math.max(end, lane.points.at(-1)?.[0] ?? 0)}
+        commit={(v) => commit(v)}
+      />
+    </div>
+  );
+}
+export function RoomRoute({ channelId }: { channelId: number }) {
+  const rows = useStore((s) => s.mixerChannels);
+  const row = rows.find((x) => x.id === channelId);
+  const suite = rows[0]?.jdSuite ?? blank();
+  const room = suite.returns.find((x) => x.id === 'jd-space');
+  if (!row) return null;
+  function send(level: number, pre: boolean) {
+    const fx = room ?? device('jd-space');
+    if (!room && suite.returns.length >= 2) return;
+    const next = room ? suite : { ...suite, returns: [...suite.returns, fx] };
+    useStore.setState({
+      mixerChannels: rows.map((c, i) => {
+        const updated = i === 0 ? { ...c, jdSuite: next } : c;
+        if (c.id !== channelId) return updated;
+        const list = (c.jdPreAux ?? []).filter((k) => k !== fx.uid);
+        return {
+          ...updated,
+          jdRack: c.jdRack ?? [],
+          jdPreAux: pre ? [...list, fx.uid] : list,
+          jdAux: { ...c.jdAux, [fx.uid]: level },
+        };
+      }),
+    });
+  }
+  if (!room)
+    return (
+      <button disabled={suite.returns.length >= 2} onClick={() => send(20, false)}>
+        Add Room send
+      </button>
+    );
+  const level = row.jdAux?.[room.uid] ?? 0,
+    pre = !!row.jdPreAux?.includes(room.uid);
+  return (
+    <details>
+      <summary>
+        Room · {level}% · {pre ? 'Pre' : 'Post'}
+        {room.enabled ? '' : ' · Bypassed'}
+      </summary>
+      <label>
+        Room send {level}%
+        <input type="range" min="0" max="100" value={level} onChange={(e) => send(+e.target.value, pre)} />
+      </label>
+      <button aria-pressed={pre} onClick={() => send(level, !pre)}>
+        {pre ? 'Pre fader' : 'Post fader'}
+      </button>
+      <button onClick={() => send(0, pre)}>Clear send</button>
+    </details>
+  );
+}

@@ -47,6 +47,7 @@ interface ChannelNodes {
   compressor: DynamicsCompressorNode;
   panner3d: PannerNode;
   stereoPan: StereoPannerNode;
+  preSend: GainNode;
   fader: GainNode;
   reverbSend: GainNode;
   delaySend: GainNode;
@@ -171,7 +172,7 @@ class DawAudioEngine {
       if(!strip)return
       strip.input.disconnect()
       rack.insert(strip.input,i).connect(strip.eqLow)
-      rack.send(strip.fader,i)
+      rack.send(strip.fader,i,strip.preSend)
     })
     rack.returns(this.masterFilter!)
     this.masterGain!.disconnect()
@@ -341,6 +342,9 @@ class DawAudioEngine {
     eqHigh.connect(compressor);
     compressor.connect(panner3d);
     panner3d.connect(stereoPan);
+    const preSend = ctx.createGain();
+    preSend.gain.value = ch.muted ? 0 : 1;
+    stereoPan.connect(preSend);
     stereoPan.connect(fader);
     fader.connect(analyser);
     analyser.connect(this.masterFilter!);
@@ -358,7 +362,7 @@ class DawAudioEngine {
       eqHigh,
       compressor,
       panner3d,
-      stereoPan,
+      stereoPan,preSend,
       fader,
       reverbSend,
       delaySend,
@@ -468,6 +472,7 @@ class DawAudioEngine {
       apply(nodes.stereoPan.pan, ch.pan, now, 0.02);
 
       const audible = !ch.muted && (!anySolo || ch.solo);
+      apply(nodes.preSend.gain, audible ? 1 : 0, now, 0.015);
       apply(nodes.fader.gain, audible ? dbToGain(ch.volumeDb) : 0, now, 0.015);
       apply(nodes.reverbSend.gain, reverbEnabled ? ch.reverbWet : 0, now, 0.02);
       apply(nodes.delaySend.gain, delayEnabled ? ch.delayWet : 0, now, 0.02);

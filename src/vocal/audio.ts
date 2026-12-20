@@ -114,7 +114,7 @@ function mixGraph(ctx: BaseAudioContext, p: Session, at: number, from: number, p
     lfo.connect(depth).connect(pan.pan);
     lfo.start(at);
     suite.insert(input,i).connect(clean).connect(eq.input);
-    suite.send(fader,i)
+    suite.send(fader,i,automation)
     const dry = ctx.createGain();
     let trackGlue: ReturnType<typeof createGlueLimiter> | undefined;
     let wet: GainNode | undefined;
@@ -566,9 +566,10 @@ export class VocalAudio {
     }
     return encodeStereoWav(await this.renderMix(p));
   }
-  private requestInput(device: string) {
+  inputSettings?: MediaTrackSettings;
+  private async requestInput(device: string) {
     if (!navigator.mediaDevices?.getUserMedia) throw Error('Use HTTPS or localhost to access a microphone');
-    return navigator.mediaDevices.getUserMedia({
+    const stream = await navigator.mediaDevices.getUserMedia({
       audio: {
         deviceId: device ? { exact: device } : undefined,
         channelCount: 1,
@@ -577,6 +578,8 @@ export class VocalAudio {
         noiseSuppression: false,
       },
     });
+    this.inputSettings = stream.getAudioTracks()[0]?.getSettings?.();
+    return stream;
   }
   async openInput(device: string) {
     const ctx = await this.init();

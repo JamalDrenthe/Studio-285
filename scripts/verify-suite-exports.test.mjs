@@ -49,6 +49,36 @@ test(
         return url.startsWith(origin + '/') || url.startsWith('blob:') ? route.continue() : route.abort();
       });
       await page.goto(origin + '/fixture');
+      const routeCheck = await page.evaluate(async () => {
+        const { device } = await import('/src/suite/spec.ts');
+        const { prepareSuite, suiteGraph } = await import('/src/suite/graph.ts');
+        const room=device('jd-space'),comp=device('jd-compressor');
+        comp.sidechain='lead';
+        async function render(pre, detector) {
+          const ctx=new OfflineAudioContext(2,48000,48000);
+          const routing={tempo:{bpm:120},sources:['lead','music'],tracks:[[],[comp]],
+            suite:{v:1,master:[],returns:detector?[]:[room]},aux:[{[room.uid]:40},{}],preAux:[pre?[room.uid]:[],[]]};
+          await prepareSuite(ctx,routing);
+          const graph=suiteGraph(ctx,routing,0,0);
+          const lead=ctx.createOscillator(),music=ctx.createOscillator();
+          const source=graph.insert(lead,0),post=ctx.createGain();
+          post.gain.value=0;
+          source.connect(post);
+          graph.send(post,0,source);
+          graph.returns(ctx.destination);
+          if(detector){
+            const level=ctx.createGain();level.gain.value=0.01;
+            music.connect(level);graph.insert(level,1).connect(ctx.destination);music.start();
+          }
+          if(detector!==2)lead.start();
+          const data=(await ctx.startRendering()).getChannelData(0);
+          graph.close();
+          return data.slice(12000).reduce((a,v)=>a+v*v,0);
+        }
+        return [await render(false,0),await render(true,0),await render(false,1),await render(false,2)];
+      });
+      assert.equal(routeCheck[0],0);
+      assert.ok(routeCheck[1]>0 && routeCheck[2]<routeCheck[3]*.9,JSON.stringify(routeCheck));
       const measured = await page.evaluate(async () => {
         const { device } = await import('/src/suite/spec.ts');
         const { Processor } = await import('/src/suite/dsp.ts');

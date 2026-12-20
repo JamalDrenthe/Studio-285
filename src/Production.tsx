@@ -1,3 +1,4 @@
+import { PlaylistLane } from './booth/Routes';
 import { ProductionShortcuts } from './components/shared/ProductionShortcuts';
 import { MixCopilot } from './components/ai/MixCopilot';
 import { AiCommandModal } from './components/ai/AiCommandModal';
@@ -29,6 +30,7 @@ export default function Production({ vocal }: { vocal: (command?:VocalEntryComma
         </p>
       )}
       <main className="flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden">
+        {activeView === 'playlist' && <PlaylistLane />}
         {activeView === 'playlist' && <PlaylistView editPitch={id=>vocal(undefined,id)} />}
         {activeView === 'channelRack' && <ChannelRackView />}
         {activeView === 'pianoRoll' && <PianoRollView />}

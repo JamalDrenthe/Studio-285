@@ -1190,6 +1190,7 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
             <Menu size={22} />
           </button>
           <div className="v-menu-panel" id="v-studio-menu" hidden={!studioMenu}>
+            {audio.inputSettings && <p role="status">Input · {audio.inputSettings.sampleRate ?? 'Unknown'} Hz · Browser processing {['echoCancellation','autoGainControl','noiseSuppression'].filter(k=>audio.inputSettings?.[k as keyof MediaTrackSettings]===true).join(', ') || 'none reported'}</p>}
             <StudioMenu id="v-studio-settings" onDismiss={() => setStudioMenu(false)}
               input={input} devices={devices} onInput={value=>{device(value);writeStudioInputDevice(value)}}
               inputBlocked={running||locked||monitorBusy||!!monitorId} meter={<Meter node={() => audio.input} />}

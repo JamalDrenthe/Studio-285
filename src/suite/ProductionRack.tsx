@@ -1,3 +1,4 @@
+import { RoomRoute,openLane } from '../booth/Routes';
 import { ResponsePanel } from './ResponsePanel';
 import { startAiMix } from '../components/ai/copilotEvents';
 import { Curve } from './Curves';
@@ -63,6 +64,7 @@ export function ProductionRack({ channelId }: { channelId: number }) {
       <button type="button" onClick={() => startAiMix(undefined, true)}>
         AI Mix · local review
       </button>
+      {!master && <RoomRoute channelId={channelId}/>}
       <OfflineRepair />
       <Inspector
         label="Analyze mix"
@@ -169,7 +171,7 @@ export function ProductionRack({ channelId }: { channelId: number }) {
                       onChange={(e) => update({ sidechain: e.target.value || undefined })}
                     >
                       <option value="">Internal</option>
-                      {channels.map((c) => (
+                      {channels.filter(c=>master||c.id!==channelId).map((c) => (
                         <option key={c.id} value={c.jdSourceId ?? 'insert:' + c.id}>
                           {c.name}
                         </option>
@@ -214,6 +216,7 @@ export function ProductionRack({ channelId }: { channelId: number }) {
                     ),
                   )}
                 </div>
+                {lane && !master && <button type="button" onClick={()=>openLane(channelId,d.uid,lane)}>Edit in Playlist</button>}
                 {lane && fields[d.id][lane] && (
                   <Curve
                     key={lane}

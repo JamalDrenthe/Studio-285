@@ -162,7 +162,7 @@ export function checkSession(p: Session) {
     p.tracks.length > 48 ||
     p.tracks.some(
       (t) =>
-        !validPreset(t.mix) || (t.aux!==undefined&&(!t.aux||typeof t.aux!=='object'||Object.values(t.aux).some(v=>!num(v,0,100)))) ||
+        !validPreset(t.mix) || (t.preAux!==undefined && (!Array.isArray(t.preAux)||t.preAux.some(k=>typeof k!=="string"))) || (t.aux!==undefined&&(!t.aux||typeof t.aux!=='object'||Object.values(t.aux).some(v=>!num(v,0,100)))) ||
         (t.plugins !== undefined && !validTrackPlugins(t.plugins)) ||
         (t.tuneX !== undefined && !validTuneX(t.tuneX)) ||
         !['Vocals', 'Music', 'Master'].includes(t.bus) ||

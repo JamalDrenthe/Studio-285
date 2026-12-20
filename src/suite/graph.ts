@@ -15,8 +15,9 @@ import {
 } from './spec';
 import type { Session } from '../vocal/model';
 import type { MixerChannel } from '../types/daw';
-export type Routing = { sources?: string[]; tracks: Device[][]; aux: Record<string, number>[]; suite?: Suite; tempo: TempoProject };
+export type Routing = { preAux?:string[][]; sources?: string[]; tracks: Device[][]; aux: Record<string, number>[]; suite?: Suite; tempo: TempoProject };
 export const vocalRouting = (p: Session): Routing => ({
+  preAux:p.tracks.map(t=>t.preAux??[]),
   sources: p.tracks.map(t=>t.id),
   tracks: p.tracks.map((t) => (t.mix.bypass ? [] : (t.plugins?.filter(isDevice) ?? []))),
   aux: p.tracks.map((t) => (t.mix.bypass ? {} : (t.aux ?? {}))),
@@ -24,6 +25,7 @@ export const vocalRouting = (p: Session): Routing => ({
   tempo: { ...p.productionTempo, bpm: p.bpm },
 });
 export const dawRouting = (tracks: MixerChannel[], p: TempoProject): Routing => ({
+  preAux:tracks.map(t=>t.jdPreAux??[]),
   sources: tracks.map(t=>t.jdSourceId ?? 'insert:'+t.id),
   tracks: tracks.map((t) => (t.jdBypass ? [] : (t.jdRack ?? []))),
   aux: tracks.map((t) => (t.jdBypass ? {} : (t.jdAux ?? {}))),
@@ -307,8 +309,9 @@ export function suiteGraph(ctx: BaseAudioContext, r: Routing, at: number, from: 
     returns(master: AudioNode) {
       for (const b of returns) b.out.connect(master);
     },
-    send(edge: AudioNode, i: number) {
+    send(post: AudioNode, i: number, pre=post) {
       for (const b of returns) {
+        const edge = r.preAux?.[i]?.includes(b.id) ? pre : post;
         const level = r.aux[i]?.[b.id];
         if (level > 0 && level <= 100) {
           const n = ctx.createGain();
