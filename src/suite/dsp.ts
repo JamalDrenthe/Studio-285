@@ -1,3 +1,4 @@
+import {readBlock} from './effectBlock';
 import { LegacyInsert } from './legacyInsert';
 import { Adaptive, adaptiveIds } from './adaptiveDSP';
 import { Master, masterIds } from './masterDSP';
@@ -138,6 +139,7 @@ export class Processor {
   private fade = 1;
   private prevPattern = -1;
   private automation: string[];
+  private blockMix=false;
   private attack: number;
   private release: number;
   private high: number;
@@ -177,6 +179,7 @@ export class Processor {
       this.vocalEnd = map.ticksToSeconds(d.range[1]);
     }
     this.automation = Object.keys(d.automation ?? {});
+    this.blockMix=!!readBlock(d.automation?.mix);
     this.wait = p.detector ? 0 : latency(d, rate);
     this.left = new Peak(this.wait);
     this.right = new Peak(this.wait);
@@ -348,6 +351,7 @@ export class Processor {
     const controlTime = d.id === 'jd-multiband' || this.insert instanceof VoiceShift || this.insert instanceof VocalRepair || this.insert instanceof Creative || this.insert instanceof Master || this.insert instanceof Adaptive || this.insert instanceof LegacyInsert ? seconds - this.wait / rate : seconds;
     const t = this.map.secondsToTicks(Math.max(0, controlTime)) + 1e-8;
     if ((this.inc++ & 31) === 0) this.update(t);
+    if(this.blockMix)p.mix=valueAt(d.automation!.mix,t,0);
     if (d.id === 'jd-grid' && d.automation?.pattern && !d.automation.pattern.off)
       p.pattern = valueAt(d.automation.pattern, t, p.pattern);
     const inside = !d.range || (t >= d.range[0] && t < d.range[1]);

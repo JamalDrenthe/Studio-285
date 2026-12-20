@@ -253,6 +253,40 @@ test(
       for(const [a,b,t,u,x,y] of decoded){
         assert.ok(a===2&&b===2&&Math.abs(t-u)<.1&&x>0&&y>0&&Math.abs(20*Math.log10(x/y))<3,JSON.stringify(decoded))
       }
+      const blockLevels=await page.evaluate(async()=>{
+        const {audio,p,useDawStore}=window.fixture;
+        const {device}=await import('/src/suite/spec.ts');
+        const {placeBlock}=await import('/src/suite/effectBlock.ts');
+        const {vocalToProduction}=await import('/src/vocal/sharedArrangement.ts');
+        const {dawAudioEngine}=await import('/src/audio/DawAudioEngine.ts');
+        const {encodeStereoWav}=await import('/src/audio/wavExport.ts');
+        const saved=useDawStore.getState(),levels=[];
+        try{
+          const effects=[0,160].map(shift=>{
+            const d=device('jd-compressor');
+            Object.assign(d.params,{ratio:1,out:-6});
+            return placeBlock(d,{start:180+shift,end:630+shift,rise:48,fall:48,mix:100});
+          });
+          for(const enabled of [false,true]){
+            const session={...p,suite:undefined,tracks:[{...p.tracks[0],plugins:effects.map(d=>({...d,enabled}))}]};
+            const snapshot=JSON.parse(JSON.stringify(vocalToProduction(session)));
+            useDawStore.setState(snapshot);
+            for(const wav of [encodeStereoWav(await audio.renderMix(session,0)),await dawAudioEngine.exportArrangementWav()]){
+              const view=new DataView(await wav.arrayBuffer()),rate=view.getUint32(24,true);
+              levels.push([.045,.24,.455].map(at=>{
+                let sum=0;
+                for(let i=Math.round(rate*at);i<Math.round(rate*(at+.022));i++)sum+=view.getInt16(44+4*i,true)**2;
+                return sum;
+              }));
+            }
+          }
+        }finally{useDawStore.setState(saved)}
+        return levels;
+      });
+      for(const i of [0,1])for(const [k,target] of [0,-12,0].entries()){
+        const measured=10*Math.log10(blockLevels[i+2][k]/blockLevels[i][k]);
+        assert.ok(Math.abs(measured-target)<.2,JSON.stringify(blockLevels));
+      }
       const stems=await page.evaluate(async()=>{
         const {audio,p,useDawStore}=window.fixture;
         const {unzipSync}=await import('/fixture-ui.js');

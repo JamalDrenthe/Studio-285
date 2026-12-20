@@ -123,7 +123,7 @@ export const patterns = [
 ];
 export type Point = [number, number];
 export type Shape = 'linear' | 'smooth' | 'step';
-export type Lane = { points: Point[]; shape: Shape; off?: boolean };
+export type Lane = { block?:true; points: Point[]; shape: Shape; off?: boolean };
 export type Pattern = { name: string; color: string; time: Lane; volume: Lane };
 export type Noise = { rate: number; source: string; floor: number; power: number[] };
 export type Device = {

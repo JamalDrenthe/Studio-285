@@ -1,3 +1,4 @@
+import {BlockEditor} from '../booth/Blocks';
 import {useWorkspace} from '../booth/workspace';
 import {insertKeys,sourceKey} from './detector';
 import { RoomRoute,openLane,useRackLocation } from '../booth/Routes';
@@ -41,6 +42,7 @@ export function ProductionRack({ channelId }: { channelId: number }) {
   const [master, target] = useState(false);
   const [error, warn] = useState('');
   const root=useRef<HTMLDetailsElement>(null);
+  const transportBusy=useDawStore(s=>s.isPlaying||s.isRecording);
   const workspace=useWorkspace(s=>s.production);
   useEffect(()=>{
     if(workspace===3&&root.current){
@@ -166,9 +168,10 @@ export function ProductionRack({ channelId }: { channelId: number }) {
         return (
           <details key={d.uid} data-slot-uid={d.uid}>
             <summary>
-              {i + 1} · {names[d.id]}
+              {i + 1} · {names[d.id]} {d.automation?.mix?.block?'◷':''}
               {!d.enabled ? ' · Off' : ''}
             </summary>
+            {!master&&<BlockEditor device={d} locked={transportBusy} apply={update} duplicate={next=>save([...rack,next])}/>}
             <button type="button" aria-pressed={!d.enabled} onClick={() => update({ enabled: !d.enabled })}>
               Bypass
             </button>

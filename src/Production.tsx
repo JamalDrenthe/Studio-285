@@ -1,3 +1,4 @@
+import {PlaylistBlocks} from './booth/Blocks';
 import {Host} from "./booth/Host";
 import { PlaylistLane } from './booth/Routes';
 import { ProductionShortcuts } from './components/shared/ProductionShortcuts';
@@ -32,6 +33,7 @@ export default function Production({ vocal }: { vocal: (command?:VocalEntryComma
         </p>
       )}
       <main className="flex-1 flex flex-col min-h-0 min-w-0 overflow-hidden">
+        {activeView === 'playlist' && <PlaylistBlocks />}
         {activeView === 'playlist' && <PlaylistLane />}
         {activeView === 'playlist' && <PlaylistView editPitch={id=>vocal(undefined,id)} />}
         {activeView === 'channelRack' && <ChannelRackView />}

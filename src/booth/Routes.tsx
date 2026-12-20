@@ -45,7 +45,7 @@ function LaneEditor({ address }: { address: Address }) {
       ?.jdRack?.map((x) => {
         if (x.uid !== uid) return x;
         const automation = { ...x.automation };
-        if (next) automation[key] = next;
+        if (next) automation[key] = restore?next:{...next,block:undefined};
         else delete automation[key];
         return { ...x, automation: Object.keys(automation).length ? automation : undefined };
       });

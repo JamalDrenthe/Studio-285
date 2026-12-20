@@ -42,6 +42,12 @@ test(
         const points = await curve.getAttribute('points');
         await booth.getByRole('slider', { name: 'Threshold dB', exact: true }).first().press('ArrowLeft');
         assert.notEqual(await curve.getAttribute('points'), points);
+        await booth.locator('.jd-block summary').click();
+        await hit('Create block');
+        await hit('Duplicate block');
+        assert.equal(await instance.locator('option').count(),3);
+        assert.equal(await instance.inputValue(),uid);
+        await hit('Whole track');
         await hit('Output scope');
         await booth.locator('canvas[data-drawn="silent"]').waitFor();
         assert.match(await booth.locator('.jb-stage output').innerText(),/No signal/);

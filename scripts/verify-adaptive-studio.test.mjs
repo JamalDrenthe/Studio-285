@@ -50,7 +50,9 @@ test('Studio layout, controls and state survive viewport changes · ' + engine, 
       await palette.getByRole('searchbox').press('Enter');
       const stacks=page.getByRole('dialog',{name:'Track stacks'});
       const member=stacks.locator('button.jd-member').first();
-      await member.click({timeout:5000});
+      await member.waitFor({state:'visible',timeout:8000});
+      await horizontalFit(member,'First track in stack dialog');
+      await member.tap({timeout:15000});
       assert.equal(await member.getAttribute('aria-pressed'),'true');
       await stacks.getByRole('button',{name:'Create stack'}).click();
       await stacks.getByRole('button',{name:'Collapse Drums'}).click();

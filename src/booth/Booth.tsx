@@ -1,3 +1,4 @@
+import {BlockEditor} from './Blocks';
 import {Transfer} from './Transfer';
 import {Program} from "./Program";
 import {startAiMix} from "../components/ai/copilotEvents";
@@ -500,6 +501,8 @@ export default function Booth({
                       )}
                     </>
                   )}
+                  {!master&&!draft&&<BlockEditor key={fx.uid} device={fx} locked={locked} apply={update}
+                    duplicate={next=>save([...rack,next],'Duplicate · '+names[next.id])}/>}
                   <button
                     disabled={locked}
                     aria-pressed={!fx.enabled}

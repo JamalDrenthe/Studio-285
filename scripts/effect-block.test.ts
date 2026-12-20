@@ -1,0 +1,56 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { blockLane, readBlock, placeBlock } from '../src/suite/effectBlock';
+import { device, validRack } from '../src/suite/spec';
+import { Processor } from '../src/suite/dsp';
+import { TempoMap } from '../src/tempo/tempoMap';
+const block = { start: 240, end: 1200, rise: 120, fall: 120, mix: 100 };
+test('Effect blocks preserve other automation and reject existing Mix curves', () => {
+  const d = device('jd-compressor');
+  d.automation = { ratio: { points: [[0, 2]], shape: 'linear' } };
+  const a = placeBlock(d, block);
+  assert.equal(a.uid, d.uid);
+  assert.deepEqual(readBlock(a.automation?.mix), block);
+  assert.deepEqual(placeBlock(a), d);
+  assert.throws(() => blockLane({ ...block, rise: 1000 }));
+  assert.throws(() =>
+    placeBlock({ ...d, automation: { mix: { shape: 'linear', points: [[0, 70]] } } }, block),
+  );
+  assert.equal(
+    validRack(
+      Array(17)
+        .fill(a)
+        .map((d, i) => ({ ...d, uid: String(i) })),
+    ),
+    false,
+  );
+});
+for (const bpm of [90, 150])
+  test('Overlapping blocks preserve dry samples, fades and timing at ' + bpm, () => {
+    const map = new TempoMap(bpm);
+    const units = [0, 480].map((offset) => {
+      const d = device('jd-compressor');
+      Object.assign(d.params, { ratio: 1, out: -6, mix: 100 });
+      return new Processor(
+        placeBlock(d, { ...block, start: block.start + offset, end: block.end + offset }),
+        48000,
+        map,
+      );
+    });
+    let prev = 0.25,
+      maximum = 0;
+    for (let i = 0; i < Math.ceil(map.ticksToSeconds(1920) * 48000); i++) {
+      const time = i / 48000,
+        tick = map.secondsToTicks(time);
+      let x = 0.25;
+      for (const u of units) {
+        u.run(x, x, time);
+        x = u.l;
+      }
+      if (tick < 239 || tick > 1681) assert.equal(x, 0.25);
+      if (tick > 850 && tick < 1070) assert.ok(Math.abs(x - 0.25 * 10 ** (-12 / 20)) < 1e-6);
+      maximum = Math.max(maximum, Math.abs(x - prev));
+      prev = x;
+    }
+    assert.ok(maximum < 0.0002);
+  });
