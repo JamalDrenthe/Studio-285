@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { type Device, names, automatable } from '../suite/spec';
+import { type Device, automatable } from '../suite/spec';
 import { type Block, defaultBlock, fits, placeBlock, readBlock } from '../suite/effectBlock';
 import { PPQN } from '../tempo/tempoMap';
 import { useDawStore } from '../store/useDawStore';
-import { openLane, openInsert } from './Routes';
+import { BlockRow } from './BlockRow';
 import './blocks.css';
 
 export function BlockEditor({
@@ -136,28 +136,14 @@ export function PlaylistBlocks() {
       .reverse(),
   );
   if (!rows.length) return null;
-  const end = Math.max(4 * PPQN, ...rows.map(({ b }) => b.end));
+  const end = Math.max(4 * PPQN, ...rows.map(({ b }) => (Math.floor(b.end / (4 * PPQN)) + 1) * 4 * PPQN));
   return (
     <details className="jd-block-list">
       <summary>
         Effect blocks · {rows.length} · 0 to {(end / PPQN).toFixed(2)} beats
       </summary>
       {rows.map(({ ch, d, b }) => (
-        <div key={ch.id + ':' + d.uid}>
-          <button onClick={() => openInsert(ch.id, false, d.uid)}>
-            {ch.name} · {names[d.id]}
-            {d.enabled ? '' : ' · Bypassed'}
-          </button>
-          <div className="jd-block-track">
-            <button
-              style={{ left: (100 * b.start) / end + '%', width: (100 * (b.end - b.start)) / end + '%' }}
-              onClick={() => openLane(ch.id, d.uid, 'mix')}
-              aria-label={'Edit ' + names[d.id] + ' block'}
-            >
-              {b.mix}%
-            </button>
-          </div>
-        </div>
+        <BlockRow key={ch.id + ':' + d.uid} {...{ ch, d, b, end }} />
       ))}
     </details>
   );

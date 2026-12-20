@@ -46,3 +46,21 @@ export function placeBlock(d: Device, block?: Block): Device {
 export function defaultBlock(d: Device, start = 0): Block {
   return { start, end: start + 4 * PPQN, rise: PPQN / 8, fall: PPQN / 8, mix: d.params.mix || 100 };
 }
+
+export function moveBlock(b: Block, edge: 'start' | 'end' | 'move', delta: number): Block {
+  const min = b.rise + b.fall + 1;
+  if (edge === 'start') return { ...b, start: Math.min(b.end - min, Math.max(0, b.start + delta)) };
+  if (edge === 'end') return { ...b, end: Math.min(2e7, Math.max(b.start + min, b.end + delta)) };
+  const shift = Math.max(-b.start, Math.min(delta, 2e7 - b.end));
+  return { ...b, start: b.start + shift, end: b.end + shift };
+}
+export function splitBlock(d: Device, tick: number): Device[] {
+  const b = readBlock(d.automation?.mix);
+  if (!b) throw Error('Select a block first.');
+  const fade = Math.min(24, Math.floor(tick - b.start - b.rise - 1), Math.floor(b.end - tick - b.fall - 1));
+  if (fade < 1) throw Error('Place the playhead inside the block, between the fades.');
+  return [
+    placeBlock(d, { ...b, end: tick, fall: fade }),
+    { ...placeBlock(d, { ...b, start: tick, rise: fade }), uid: crypto.randomUUID() },
+  ];
+}

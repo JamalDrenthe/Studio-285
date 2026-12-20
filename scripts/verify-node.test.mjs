@@ -60,6 +60,26 @@ test(
         );
         await editor.waitFor();
         assert.equal(await editor.getAttribute('data-slot-uid'), uid);
+        if(!vocal){
+          await page.getByRole('tab',{name:'Playlist',exact:true}).click();
+          await page.locator('.jd-block-list summary').click();
+          const block=page.getByRole('button',{name:'Edit JD Compressor block'});
+          const rect=await block.boundingBox();
+          const before=await block.innerText();
+          await page.mouse.move(rect.x+rect.width/2,rect.y+rect.height/2);
+          await page.mouse.down();
+          await page.mouse.move(rect.x+rect.width/2+80,rect.y+rect.height/2,{steps:5});
+          await page.mouse.up();
+          assert.notEqual(await block.innerText(),before);
+          await page.keyboard.press('Control+z');
+          assert.equal(await block.innerText(),before);
+          await block.click({button:'right'});
+          const actions=page.getByRole('dialog',{name:'Effect block actions'});
+          await actions.getByRole('button',{name:'Copy block'}).click();
+          assert.equal(await block.count(),2);
+          await page.keyboard.press('Control+z');
+          assert.equal(await block.count(),1);
+        }
         await page.close();
       }
     } finally {

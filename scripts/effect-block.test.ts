@@ -54,3 +54,18 @@ for (const bpm of [90, 150])
     }
     assert.ok(maximum < 0.0002);
   });
+import { moveBlock, splitBlock } from '../src/suite/effectBlock';
+test('Block movement preserves lengths, split keeps old uid and gives the second part its own uid', () => {
+  const a = placeBlock(device('jd-compressor'), block);
+  const moved = moveBlock(block, 'move', -900);
+  assert.equal(moved.start, 0);
+  assert.equal(moved.end, 960);
+  assert.equal(moveBlock(block, 'end', -5000).end, 481);
+  assert.equal(moveBlock(block, 'start', 5000).start, 959);
+  const pair = splitBlock(a, 720);
+  assert.equal(pair[0].uid, a.uid);
+  assert.notEqual(pair[1].uid, a.uid);
+  assert.ok(validRack(pair));
+  assert.equal(readBlock(pair[1].automation?.mix)?.start, 720);
+  assert.throws(() => splitBlock(a, 260));
+});

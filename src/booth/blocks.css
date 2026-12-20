@@ -9,3 +9,4 @@
 .jd-block-list button{color:#dce7ff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}
 .jd-block-track{background:repeating-linear-gradient(90deg,#17324c,#17324c 1px,#0d1d32 1px,#0d1d32 12.5%);position:relative;height:32px;overflow:hidden}
 .jd-block-track>*{height:100%;position:absolute;top:0;background:#19595a;border-inline:1px solid #6be4ce;border-radius:4px;color:#dcfffa}
+.jd-block-list .jd-block-track>button{border-inline:4px solid #65d8c6;min-width:8px}.jd-block-list dialog button{white-space:normal;overflow-wrap:anywhere}
