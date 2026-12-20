@@ -58,6 +58,19 @@ test('Studio layout, controls and state survive viewport changes · ' + engine, 
       await stacks.getByRole('button',{name:'Expand Drums'}).click();
       await stacks.getByRole('button',{name:'Ungroup'}).click();
       await stacks.getByRole('button',{name:'Close'}).click();
+      if(!vocal){
+        await page.keyboard.press('Control+k');
+        await palette.getByRole('searchbox').fill('Export mixer stems');
+        await palette.getByRole('searchbox').press('Enter');
+        const stems=page.getByRole('dialog',{name:'Export mixer stems'});
+        await stems.waitFor({timeout:6000});
+        await horizontalFit(stems,'Mixer stem selector');
+        const zip=stems.getByRole('button',{name:/Export ZIP/});
+        assert.ok(await zip.isDisabled());
+        await stems.locator('.jd-member').first().click();
+        assert.ok(await zip.isEnabled());
+        await stems.getByRole('button',{name:'Close'}).click();
+      }
       if(vocal){
         await page.keyboard.press('Control+k');
         await palette.getByRole('searchbox').fill('Vocal Chain');

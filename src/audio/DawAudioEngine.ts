@@ -1186,12 +1186,27 @@ class DawAudioEngine {
     return this.renderArrangementWav(useDawStore.getState());
   }
 
+  public async exportMixerStems(ids:number[],signal:AbortSignal,progress:(s:string)=>void){
+    const state=useDawStore.getState();
+    if(state.isRecording)throw Error('Stop recording before exporting.');
+    const {stemZip}=await import('./stemZip');
+    const solo=state.mixerChannels.some(ch=>ch.solo);
+    const rows=state.mixerChannels.filter(ch=>ids.includes(ch.id)&&!ch.muted&&(!solo||ch.solo));
+    if(rows.length!==new Set(ids).size)throw Error('A selected insert is muted or unavailable.');
+    return stemZip(rows.map(row=>({
+      name:row.name,
+      render:()=>this.renderArrangementWav({...state,
+        mixerChannels:state.mixerChannels.map(ch=>({...ch,solo:ch.id===row.id,muted:ch.id!==row.id}))
+      },undefined,signal)
+    })),signal,progress);
+  }
+
   public async renderMixExcerpt(state:DawState,bar:number):Promise<Blob>{
     if(!Number.isSafeInteger(bar)||bar<1||bar>256)throw Error('Kies een maat van 1 tot 256.');
     return this.renderArrangementWav(state,{bar,seconds:8});
   }
 
-  private async renderArrangementWav(input:DawState,excerpt?:{bar:number;seconds:number}):Promise<Blob> {
+  private async renderArrangementWav(input:DawState,excerpt?:{bar:number;seconds:number},signal?:AbortSignal):Promise<Blob> {
     const state: DawState = { ...input, transportMode: 'song', loopEnabled: false };
     const clips = state.playlistClips.filter((clip) =>
       !clip.muted && lowLightClipInSource(clip,state.lowLightSource) && state.playlistTracks.some((track) => track.id === clip.trackId && !track.muted));
@@ -1285,7 +1300,9 @@ class DawAudioEngine {
       const now=at(tickFromStep(i));
       offline.scheduleStep(i,now,at(tickFromStep(i+1))-now,state,false,Boolean(excerpt)&&i===first,tempo,at,floor);
     }
+    signal?.throwIfAborted();
     const result=trimLatency(await ctx.startRendering(),config.total);
+    signal?.throwIfAborted();
     if(!excerpt)return encodeStereoWav(result);
     const from=Math.round((rangeStart-renderStart)*sampleRate);
     const length=Math.min(Math.round(excerpt.seconds*sampleRate),result.length-from);

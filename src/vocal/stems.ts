@@ -1,4 +1,5 @@
-import {suiteTail} from '../suite/graph'
+import { stemZip } from '../audio/stemZip';
+import { suiteTail } from '../suite/graph';
 import { encodeStereoWav } from '../audio/wavExport';
 import { VocalAudio } from './audio';
 import { type Session } from './model';
@@ -9,10 +10,12 @@ export async function stemArchive(
   progress: (s: string) => void,
   signal: AbortSignal,
 ) {
-  const { zipSync } = await import('fflate');
+  signal.throwIfAborted();
   const tracks = p.tracks.filter(
     (t) =>
-      !t.mute && (!p.tracks.some((q) => q.solo) || t.solo) && p.clips.some((c) => c.track === t.id && !c.muted),
+      !t.mute &&
+      (!p.tracks.some((q) => q.solo) || t.solo) &&
+      p.clips.some((c) => c.track === t.id && !c.muted),
   );
   const midi = p.midiOverlays?.filter((o) => !o.muted && !p.tracks.some((q) => q.solo)) ?? [];
   const rows = [
@@ -26,22 +29,33 @@ export async function stemArchive(
     })),
   ];
   if (!rows.length) throw Error('No audible stems');
-  const waves: Record<string, Uint8Array> = {};
+
   const render = new VocalAudio();
   render.assets = audio.assets;
-  const all = await render.prepare(p, 0);
-  const seconds = render.duration(p, all) - suiteTail(p) + tail;
-  const frames = Math.ceil(seconds * 48000);
-  if (frames * 4 * rows.length > 300_000_000) throw Error('Stem archive too large. Solo a smaller group.');
-  for (const [i, row] of rows.entries()) {
-    if (signal.aborted) throw Error('Cancelled');
-    progress('Stem ' + (i + 1) + ' / ' + rows.length + ' · ' + row.name);
-    const output = await render.renderMix(row.session, tail);
-    const aligned = new AudioBuffer({ sampleRate: 48000, length: frames, numberOfChannels: 2 });
-    for (let j = 0; j < 2; j++) aligned.getChannelData(j).set(output.getChannelData(j).subarray(0, frames));
-    waves[i + 1 + ' ' + row.name.replace(/[^\w .]/g, '_') + '.wav'] = new Uint8Array(
-      await encodeStereoWav(aligned).arrayBuffer(),
+  const stop = () => render.cancel?.();
+  signal.addEventListener('abort', stop, { once: true });
+  try {
+    const all = await render.prepare(p, 0);
+    signal.throwIfAborted();
+    const seconds = render.duration(p, all) - suiteTail(p) + tail;
+    const frames = Math.ceil(seconds * 48000);
+    if (frames * 4 * rows.length > 300_000_000) throw Error('Stem archive too large. Solo a smaller group.');
+    return await stemZip(
+      rows.map((row) => ({
+        name: row.name,
+        render: async () => {
+          const output = await render.renderMix(row.session, tail);
+          signal.throwIfAborted();
+          const aligned = new AudioBuffer({ sampleRate: 48000, length: frames, numberOfChannels: 2 });
+          for (let j = 0; j < 2; j++)
+            aligned.getChannelData(j).set(output.getChannelData(j).subarray(0, frames));
+          return encodeStereoWav(aligned);
+        },
+      })),
+      signal,
+      progress,
     );
+  } finally {
+    signal.removeEventListener('abort', stop);
   }
-  return new Blob([Uint8Array.from(zipSync(waves, { level: 0 }))], { type: 'application/zip' });
 }

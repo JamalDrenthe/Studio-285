@@ -1,3 +1,4 @@
+import {MixerStems} from '../../booth/MixerStems';
 import {Commands} from '../../booth/Commands';
 import {useEffect,useRef,useState} from 'react';
 import {dawAudioEngine} from '../../audio/DawAudioEngine';
@@ -18,6 +19,7 @@ export function ProductionShortcuts({ vocal }: { vocal:(command?:VocalCommand)=>
   const dialog=useRef<HTMLDialogElement>(null);
   const exporting=useRef(false);
   const [info,setInfo]=useState<KeyboardDialog>(null);
+  const [stems,showStems]=useState(false);
   const [announcement,setAnnouncement]=useState('');
   const [midi,setMidi]=useState<MIDIAccess|null>(null);
   const [device,setDevice]=useState('');
@@ -168,6 +170,7 @@ export function ProductionShortcuts({ vocal }: { vocal:(command?:VocalCommand)=>
   const clips=useDawStore(s=>s.playlistClips.length);
   const notes=useDawStore(s=>s.pianoRollNotes.length);
   return <>
+    {stems&&<MixerStems close={()=>showStems(false)}/>}
     <Commands mode="production" name={name} layout={i=>{
       const s=useDawStore.getState();
       s.setActiveView((['playlist','channelRack','playlist','mixer','playlist','playlist'] as const)[i]);
@@ -177,6 +180,7 @@ export function ProductionShortcuts({ vocal }: { vocal:(command?:VocalCommand)=>
       ['File','Open project',()=>useDawStore.getState().setActiveModal('projects'),'Mod O',blocked],
       ['File','Save project',()=>actions.current.write(),'Mod S',blocked],
       ['File','Export WAV',()=>actions.current.wav(),'Mod R',blocked],
+      ['File','Export mixer stems',()=>showStems(true),undefined,blocked],
       ['File','Export MP3',()=>actions.current.mp3(),'Mod Shift R',blocked],
       ['File','Export MIDI',()=>actions.current.midi(),'Mod Shift M',blocked],
       ['Edit','Undo',()=>actions.current.undo(),'Mod Z',blocked],

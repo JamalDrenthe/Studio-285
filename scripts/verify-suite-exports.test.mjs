@@ -18,13 +18,13 @@ test(
           },
           load(id) {
             if (id === '/fixture-ui.js')
-              return "export {createElement} from 'react';export {createRoot} from 'react-dom/client'";
+              return "export {unzipSync} from 'fflate';export {createElement} from 'react';export {createRoot} from 'react-dom/client'";
           },
         },
       ],
       server: { host: '127.0.0.1', port: 0, hmr: false },
       optimizeDeps: {
-        include: ['react', 'react-dom/client', 'react/jsx-runtime', '@audio/dynamics-limiter','@breezystack/lamejs'],
+        include: ['react', 'react-dom/client', 'react/jsx-runtime', '@audio/dynamics-limiter','@breezystack/lamejs','fflate'],
         entries: [
           'src/suite/Editor.tsx',
           'src/vocal/audio.ts',
@@ -252,6 +252,56 @@ test(
       });
       for(const [a,b,t,u,x,y] of decoded){
         assert.ok(a===2&&b===2&&Math.abs(t-u)<.1&&x>0&&y>0&&Math.abs(20*Math.log10(x/y))<3,JSON.stringify(decoded))
+      }
+      const stems=await page.evaluate(async()=>{
+        const {audio,p,useDawStore}=window.fixture;
+        const {unzipSync}=await import('/fixture-ui.js');
+        const {stemArchive}=await import('/src/vocal/stems.ts');
+        const {vocalToProduction}=await import('/src/vocal/sharedArrangement.ts');
+        const {dawAudioEngine}=await import('/src/audio/DawAudioEngine.ts');
+        const {track}=await import('/src/vocal/model.ts');
+        const saved=useDawStore.getState();
+        const tracks=['Early','Late'].map((name,i)=>({...track(name,i,'Flat'),volume:-12}));
+        const clips=tracks.map((t,i)=>({...p.clips[0],track:t.id,id:'stem'+i,start:i*.75}));
+        const session={...p,tracks,clips,suite:undefined};
+        const before=JSON.stringify(session);
+        const snapshot=vocalToProduction(session);
+        const ids=snapshot.playlistTracks.filter(row=>row.vocalTrackId).map(row=>row.mixerInsert);
+        const results=[];
+        try{
+          useDawStore.setState(snapshot);
+          for(const clip of snapshot.playlistClips)dawAudioEngine.decodedAssets.set(clip.audioAssetId,audio.assets.get('fixture'));
+          for(const vocal of [true,false]){
+            const render=(signal,notify)=>vocal?stemArchive(session,audio,.25,notify,signal):dawAudioEngine.exportMixerStems(ids,signal,notify);
+            const ctl=new AbortController();
+            let stopped=false,count=0;
+            try{await render(ctl.signal,()=>{if(++count===2)ctl.abort()})}
+            catch(e){if(e.name!=='AbortError')throw e;stopped=true}
+            if(!stopped||count!==2)throw Error('Partial archive returned on cancel');
+            const zip=await render(new AbortController().signal,()=>{});
+            const data=unzipSync(new Uint8Array(await zip.arrayBuffer()));
+            const decoder=new OfflineAudioContext(2,1,vocal?48000:44100);
+            const files=[];
+            for(const [name,bytes] of Object.entries(data)){
+              const wave=await decoder.decodeAudioData(bytes.slice().buffer);
+              const x=wave.getChannelData(0),rate=wave.sampleRate;
+              const energy=at=>x.slice(Math.round(at*rate),Math.round((at+.15)*rate)).reduce((a,v)=>a+v*v,0);
+              files.push({name,rate,length:wave.length,early:energy(.1),late:energy(.85)});
+            }
+            results.push(files);
+          }
+          if(JSON.stringify(session)!==before||useDawStore.getState().mixerChannels!==snapshot.mixerChannels)
+            throw Error('Stem export changed project');
+        }finally{useDawStore.setState(saved)}
+        return results;
+      });
+      for(const [i,files] of stems.entries()){
+        assert.equal(files.length,2);
+        const early=files.find(f=>f.name.includes('Early')),late=files.find(f=>f.name.includes('Late'));
+        assert.equal(early.length,late.length);
+        assert.equal(early.rate,i?44100:48000);
+        assert.ok(i?early.length>=5.25*44100:early.length===72000,JSON.stringify(files));
+        assert.ok(early.early>0&&late.late>0&&late.early===0,JSON.stringify(files));
       }
       const stacks=await page.evaluate(async()=>{
         const {audio,p,useDawStore}=window.fixture;

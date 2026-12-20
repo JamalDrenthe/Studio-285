@@ -73,3 +73,7 @@ Mapped Production insert keys to Vocal track ids for stack membership and unambi
 ## Automation transport
 
 GitHub run 50640766994 passed 321 test executions on 0dcc344. Production now tells existing worklet instances when the transport wraps or the tempo map changes. Each instance accounts for preceding rack delay. The test starts beyond tick 480, wraps at 100 and 500 ms and changes from 120 to 60 BPM. Eight windows of rendered PCM verify the ratio step, reset and new step position. Local build and 16 focused tests passed. This checks worklet scheduling with an offline audio clock, not a physical output device.
+
+## Stem export
+
+Production File menu and command search now offer selected mixer inserts as stereo PCM in a ZIP. Production uses 44100 Hz with the existing minimum four second effects tail. Vocal uses 48000 Hz and its explicit tail. Both export paths isolate sources with returns and master processing and use the same archive writer. Processed stems are not additive guarantees. The current offline pass may finish after cancellation, but no partial file is downloaded. Chromium decoded early and late stems, checked alignment and energy, cancellation at the second source and unchanged mixer and session state. Separate tests cover cancellation during the final render, unequal lengths and mobile selector access. All four targeted tests passed locally.
