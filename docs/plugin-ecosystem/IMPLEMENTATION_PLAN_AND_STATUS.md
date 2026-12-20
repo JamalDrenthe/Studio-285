@@ -47,6 +47,8 @@ Open in Vocal Studio een JD effect. Kies in Production de mixer, een insert en d
 
 ## Work log
 
+Na a4899b6. In beide editors tonen de 51 nieuwe inserts het effect op een vaste proef via dezelfde Processor. Envelope, Spectrum en Stereo met piekwaarschuwing en compensatie. De oorspronkelijke gespecialiseerde Vocal weergaven blijven behouden. 30 lokale tests geslaagd, inclusief vier groepen van maximaal 16. Los paneel in Chromium op 16 breedtes van 230 tot 3840 px bij 100 en 200 procent tekstgrootte zonder horizontale overloop. AudioContext actief op 44100 Hz met gerapporteerde basisvertraging 10 ms. Geen fysieke apparaten zichtbaar. Geen gemeten hardwarevertraging.
+
 Na f6a8537. Automatische instrumentscheiding geparkeerd voor Suno op verzoek van Jamal. Geen API gekoppeld. DeClip herstelt korte vlakke pieken met beide flanken en 64 samples compensatie. Gescheiden galmdetectie voor laag en hoog, adaptieve EQ met twee banden en gekoppeld herstel na masteringpieken. Lokale DSP, geen getrainde modellen. 26 lokale tests geslaagd. Zie AUDIO_ENGINE_AUDIT.md voor zes metingen.
 
 Na 00a70c4. Automatische correctie van een kleine vaste verschuiving in Subtract instrumental. Vijf lokale tests geslaagd, inclusief beide grenzen van 10 ms. Controle op vier mixen met vijf verschuivingen per mix. Zie AUDIO_ENGINE_AUDIT.md.

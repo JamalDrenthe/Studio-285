@@ -220,6 +220,16 @@ test(
       await page.locator('.jd-rack > summary').press('Enter');
       await page.getByLabel('Add JD effect').selectOption('jd-chorus');
       await page.locator('.jd-rack summary').filter({ hasText: 'JD Chorus' }).click();
+      {
+        const panel = page.getByRole('region', { name: 'JD Chorus test response' });
+        await panel.scrollIntoViewIfNeeded();
+        await panel.locator('.jd-trace-stats').waitFor();
+        for (const mode of ['Spectrum', 'Stereo', 'Envelope']) {
+          await panel.getByLabel('Response view').selectOption(mode);
+          await panel.getByRole('img', { name: new RegExp(mode) }).waitFor();
+          assert.ok(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+        }
+      }
       await page.getByLabel('MIDI parameter').last().selectOption('depth');
       await page.getByRole('button', { name: 'Learn', exact: true }).last().click();
       await page.getByText('Stop · Move a controller', { exact: true }).waitFor();
@@ -335,6 +345,16 @@ test(
       await dialog.waitFor();
       await dialog.locator('.jd-device-choice').filter({ hasText: 'JD DeClick' }).press('Enter');
       await dialog.getByRole('heading', { name: 'JD DeClick' }).waitFor();
+      {
+        const panel = dialog.getByRole('region', { name: 'JD DeClick test response' });
+        await panel.scrollIntoViewIfNeeded();
+        await panel.locator('.jd-trace-stats').waitFor();
+        for (const mode of ['Spectrum', 'Stereo', 'Envelope']) {
+          await panel.getByLabel('Response view').selectOption(mode);
+          await panel.getByRole('img', { name: new RegExp(mode) }).waitFor();
+          assert.ok(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+        }
+      }
       await dialog.getByText('Analysis · Spectrum', { exact: true }).click();
       await dialog.getByRole('button', { name: /Analyze source/ }).click();
       await dialog.locator('.jd-analysis figcaption').waitFor();

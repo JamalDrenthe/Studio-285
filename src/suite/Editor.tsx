@@ -1,3 +1,4 @@
+import { ResponsePanel } from './ResponsePanel';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, Disc3, Hourglass, RadioTower, Shield, SlidersHorizontal, X } from 'lucide-react';
 import { encodeStereoWav } from '../audio/wavExport';
@@ -756,6 +757,7 @@ export function Editor(props: Props) {
               </select>
             </label>}
             {d.id==='jd-vocal-align'&&<AlignControl source={b} apply={value=>change('offsetMs',value)}/>}
+            {!(["jd-key","jd-space","jd-clean","jd-echo","jd-grid","jd-guard"].includes(id)) && <ResponsePanel d={d} />}
                 <ControlLearn key={d.uid} d={d} change={change}/>
             <div className="js-controls">
               {Object.entries(fields[id])

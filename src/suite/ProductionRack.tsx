@@ -1,3 +1,4 @@
+import { ResponsePanel } from './ResponsePanel';
 import { startAiMix } from '../components/ai/copilotEvents';
 import { Curve } from './Curves';
 import { barTick } from '../tempo/projectTempo';
@@ -177,6 +178,7 @@ export function ProductionRack({ channelId }: { channelId: number }) {
                   </label>
                 )}
                 {d.id === 'jd-vocal-align' && <AlignControl apply={(value) => change('offsetMs', value)} />}
+                {d.id !== "jd-key" && <ResponsePanel d={d} />}
                 <ControlLearn d={d} change={change} />
                 <div className="jd-dials">
                   {Object.entries(fields[d.id]).map(([k, [label, init, min, max, step, options]]) =>
