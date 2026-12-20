@@ -105,3 +105,7 @@ Migrated common buttons, instrument and clip controls, screen reader labels, cat
 ## Matrix navigation
 
 Reviewed desktop at 1366 by 850 and phone at 390 by 844 with software WebGL. The bottom of the radial graph used to extend below the laptop viewport. The fitted view now shows the full ring with labeled family hubs. Added zoom up to 500%, scroll and drag, selection centering, arrow keys and Enter or double click to return to the Booth. The browser test checks all 63 node elements and the same selection across Radial, Mesh and Booth in both studios. Flow remains the actual project route view. Local Chromium passed this extended scenario after 25 checks passed on the preceding build. Run 50672292753 passed 327 executions.
+
+## Freeze and Bounce
+
+The previous Freeze path copied active Tune X harmony after VocalAudio.prepare had already printed it. The new track bypasses Tune X and legacy processing, gives copied live inserts new ids and points matching automation anchors at the frozen clip. Originals stay intact. Unit checks cover the settings, ids and anchors. Chromium imported a one second WAV, froze it, reloaded, unfroze, bounced dry and bounced before the mixer. IndexedDB checks verified mute, asset identity and timing. This does not claim waveform parity for every bus or sidechain configuration.
