@@ -151,3 +151,7 @@ Unit fixtures at 44100 and 48000 Hz rejected silence, excess delay and inconsist
 ## TRACK 01 · Music folder
 
 A Production Channel Rack with folder stacks offers each member insert as an explicit destination. The selector names the insert, warns that processing and sends are shared and defaults to automatic assignment. No extra mixer channel is created. Chromium selected the Music folder at an existing compressed insert, checked the selector at 320, 390, 768 and 1250 px, added a ChiptuneSynth, replaced it with Electrik Keys, deleted the track and restored all three snapshots by undo. The separate two clip test retains the original note and mix settings. Cross studio persistence is a separate LINK check.
+
+## Tune X · immediate Escape
+
+The local 39 test run exposed an intermittent Escape failure. The browser could see the preset before the native dialog acquired focus. Open the dialog in a layout effect, and explicitly assert native open state and keyboard focus after reopening. The focused test passed three consecutive runs covering desktop, 320 px portrait and 667 px landscape, including the expanded editor.
