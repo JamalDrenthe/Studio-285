@@ -74,6 +74,19 @@ export const ChannelRackView: React.FC = () => {
   useEffect(() => { setOpenPads([]); setActiveInstClipId(null); }, [activeProjectId]);
   const [meterLevels, setMeterLevels] = useState<number[]>(() => Array(21).fill(0));
 
+  const channels = useDawStore(s => s.mixerChannels);
+  const [destination, chooseDestination] = useState('');
+  useEffect(() => chooseDestination(''), [activeProjectId]);
+  // Production folders address inserts. Share only the insert explicitly chosen by the user.
+  const destinations = (channels[0]?.jdSuite?.stacks ?? []).flatMap(stack =>
+    stack.kind === 'folder' ? channels.flatMap(ch => {
+      const key = ch.jdSourceId ?? 'insert:' + ch.id;
+      return ch.id > 0 && stack.members.includes(key)
+        ? [{ key: JSON.stringify([stack.id, key]), id: ch.id, label: stack.name + ' · Insert ' + ch.id + ' · ' + ch.name }]
+        : [];
+    }) : []
+  );
+  const target = destinations.find(option => option.key === destination);
   const instantiateJDInstrument = (instId: JDInstrumentId) => {
     const s = useDawStore.getState();
     const inst = createInstrumentInstance(instId);
@@ -83,7 +96,7 @@ export const ChannelRackView: React.FC = () => {
       ...s.stepRows.map((r) => r.mixerInsert),
       ...s.playlistTracks.map((t) => t.mixerInsert),
     ]);
-    const freeInsert = s.mixerChannels.find((ch) => ch.id > 0 && !occupied.has(ch.id))?.id ?? 9;
+    const freeInsert = target?.id ?? s.mixerChannels.find((ch) => ch.id > 0 && !occupied.has(ch.id))?.id ?? 9;
     const nextTrackId = Math.max(0, ...s.playlistTracks.map((t) => t.id)) + 1;
     const clipId = crypto.randomUUID();
     const color = INSTRUMENT_CATALOG[instId].color;
@@ -114,7 +127,7 @@ export const ChannelRackView: React.FC = () => {
       selectedMidiClipId: clipId,
     });
     setActiveInstClipId(clipId);
-    setPatternMessage(`${inst.name} geïnstantieerd op Insert ${freeInsert}.`);
+    setPatternMessage(`${inst.name} created on Insert ${freeInsert}.`);
   };
 
   const updateClipInstrument = (clipId: string, nextInst: JDInstrumentInstance) => {
@@ -306,6 +319,18 @@ export const ChannelRackView: React.FC = () => {
         {/* JD Playable Instruments Catalog Launcher */}
         <section aria-label={uiEn.addInstrument} className="shrink-0 border-b border-white/10 bg-[#101828] px-2.5 py-1.5 flex flex-wrap items-center gap-1.5 text-[10.5px]">
           <span className="text-[10px] uppercase tracking-wider text-teal-300 font-semibold mr-1">+ JD Instrument:</span>
+          {destinations.length > 0 && (
+            <label className="flex items-center gap-2 min-w-0 max-w-full">
+              Folder
+              <select aria-label="Instrument folder and shared insert"
+                className="min-w-0 max-w-full min-h-11 rounded bg-slate-800 px-2 text-xs text-white"
+                value={target?.key ?? ''} onChange={event => chooseDestination(event.target.value)}>
+                <option value="">Automatic insert</option>
+                {destinations.map(option => <option key={option.key} value={option.key}>{option.label}</option>)}
+              </select>
+            </label>
+          )}
+          {target && <span role="status">Shares the insert, effects and sends with other tracks.</span>}
           {JD_INSTRUMENT_IDS.map((cid) => (
             <button
               key={cid}

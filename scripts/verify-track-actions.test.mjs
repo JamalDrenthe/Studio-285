@@ -91,6 +91,60 @@ test(
       assert.deepEqual(await read(), replaced);
       await page.keyboard.press('Control+z');
       assert.deepEqual(await read(), before);
+
+      await page.evaluate(async () => {
+        const store = (await import('/src/store/useDawStore.ts')).useDawStore;
+        const { blank } = await import('/src/suite/spec.ts');
+        const s = store.getState();
+        const channel = s.mixerChannels.find(
+          (c) => c.id === s.playlistTracks.find((t) => t.name === 'Fixture').mixerInsert,
+        );
+        const stack = {
+          id: 'music',
+          name: 'Music',
+          kind: 'folder',
+          members: [channel.jdSourceId ?? 'insert:' + channel.id],
+          mute: false,
+          db: 0,
+        };
+        store.setState({
+          mixerChannels: s.mixerChannels.map((c, i) =>
+            i === 0 ? { ...c, jdSuite: { ...blank(), stacks: [stack] } } : c,
+          ),
+        });
+      });
+      const folder = await read();
+      await page.getByRole('tab', { name: /Channel Rack/ }).click();
+      const select = page.getByLabel('Instrument folder and shared insert');
+      assert.match(await select.locator('option').nth(1).innerText(), /Music/);
+      await select.selectOption({ index: 1 });
+      for (const width of [320, 390, 768, 1250]) {
+        await page.setViewportSize({ width, height: 840 });
+        await select.scrollIntoViewIfNeeded();
+        const rect = await select.boundingBox();
+        assert.ok(rect && rect.width > 0 && rect.x >= -1 && rect.x + rect.width <= width + 1, JSON.stringify(rect));
+      }
+      await click('+ JD ChiptuneSynth');
+      await click('Sluit instrumentvenster');
+      const added = await read();
+      assert.equal(
+        added.tracks.at(-1).mixerInsert,
+        folder.tracks.find((t) => t.name === 'Fixture').mixerInsert,
+      );
+      assert.deepEqual(added.channels, folder.channels);
+      await page.getByRole('tab', { name: /Playlist/ }).click();
+      await click('Track actions ' + added.tracks.at(-1).name);
+      await click('Replace with JD Electrik Keys');
+      const changed = await read();
+      assert.equal(changed.clips.at(-1).midi.jdInstrument.id, 'jd-electrik-piano');
+      await click('Track actions ' + added.tracks.at(-1).name);
+      await click('Delete track');
+      await click('Confirm delete');
+      assert.deepEqual(await read(), folder);
+      for (const expected of [changed, added, folder]) {
+        await page.keyboard.press('Control+z');
+        assert.deepEqual(await read(), expected);
+      }
     } finally {
       await browser?.close();
       await vite.close();
