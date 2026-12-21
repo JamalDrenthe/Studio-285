@@ -10,6 +10,11 @@ export const workspaces = [
 
 export const uiEn = {
   close: 'Close',
+  checkCancelled: 'Mic check cancelled',
+  micDisconnected: 'Microphone disconnected. Check the input and try again.',
+  micInterrupted: 'Input interrupted. Check microphone access.',
+  partialCapture: 'Partial take recovered. Check the ending.',
+  noCapture: 'Recording interrupted before any audio arrived.',
   settings: 'Settings',
   play: 'Play',
   add: 'Add',

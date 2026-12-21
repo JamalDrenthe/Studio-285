@@ -596,9 +596,10 @@ export class VocalAudio {
     this.silentInput = undefined;
     this.input = undefined;
   }
-  private async requestInput(device: string, ctx: AudioContext) {
+  private async requestInput(device: string, ctx: AudioContext, signal?: AbortSignal) {
+    signal?.throwIfAborted();
     if (!navigator.mediaDevices?.getUserMedia) throw Error('Use HTTPS or localhost to access a microphone');
-    const stream = await navigator.mediaDevices.getUserMedia({
+    const pending = navigator.mediaDevices.getUserMedia({
       audio: {
         deviceId: device ? { exact: device } : undefined,
         channelCount: 1,
@@ -607,10 +608,26 @@ export class VocalAudio {
         noiseSuppression: false,
       },
     });
+    // getUserMedia cannot be cancelled. Return the transport to idle immediately
+    // and release a stream if the user answers the permission sheet afterwards.
+    const stream = signal ? await new Promise<MediaStream>((resolve, reject) => {
+      const cancel = () => reject(signal.reason);
+      signal.addEventListener('abort',cancel,{once:true});
+      pending.then(value=>{
+        signal.removeEventListener('abort',cancel);
+        if (signal.aborted) value.getTracks().forEach(track=>track.stop());
+        else resolve(value);
+      },error=>{
+        signal.removeEventListener('abort',cancel);
+        reject(error);
+      });
+    }) : await pending;
     try {
+      signal?.throwIfAborted();
       // A permission sheet or a hardware route change can interrupt iOS audio.
       if (ctx !== this.ctx || ctx.state === 'closed') throw Error('Audio session ended.');
       if (ctx.state !== 'running') await this.init();
+      signal?.throwIfAborted();
       const track = stream.getAudioTracks()[0];
       if (!track || track.readyState === 'ended') throw Error('Microphone disconnected. Select an input and retry.');
       this.inputSettings = track.getSettings?.();
@@ -629,7 +646,7 @@ export class VocalAudio {
     try {
       const ctx = await this.init();
       controller.signal.throwIfAborted();
-      stream = await this.requestInput(device, ctx);
+      stream = await this.requestInput(device, ctx, controller.signal);
       controller.signal.throwIfAborted();
       return await measureLoopback(ctx, ctx.createMediaStreamSource(stream), controller.signal);
     } finally {
@@ -637,10 +654,11 @@ export class VocalAudio {
       this.calibration = undefined;
     }
   }
-  async openInput(device: string) {
+  async openInput(device: string, signal?: AbortSignal) {
     const ctx = await this.init();
-    const stream = await this.requestInput(device, ctx);
+    const stream = await this.requestInput(device, ctx, signal);
     try {
+      signal?.throwIfAborted();
       this.mic = ctx.createMediaStreamSource(stream);
       this.connectInput(this.mic);
     } catch (e) {
@@ -766,7 +784,7 @@ export class VocalAudio {
   async play(
     p: Session,
     from: number,
-    record?: { track: Track; monitor: boolean; device: string; leadIn: number; countBars?:number; awaitInput?:AbortSignal },
+    record?: { track: Track; monitor: boolean; device: string; leadIn: number; countBars?:number; awaitInput?:AbortSignal; signal?:AbortSignal },
     cycle?:CycleTransport,
   ) {
     const ctx = await this.init();
@@ -781,7 +799,8 @@ export class VocalAudio {
       await Promise.all([this.prepare(playback, from),fetchMidiWaves(p.midiOverlays??[],ctx,true)]);
     if (record) {
       if(record.awaitInput?.aborted)throw record.awaitInput.reason;
-      await this.openInput(record.device);
+      await this.openInput(record.device,record.signal);
+      record.signal?.throwIfAborted();
       if(record.awaitInput){
         this.progress('Waiting for microphone signal · R or Escape cancels');
         await this.waitForSignal(record.awaitInput);
@@ -859,14 +878,35 @@ export class VocalAudio {
         chunks=[];
         return b;
       };
-      this.recorded = new Promise((resolve) => {
-        this.capture!.port.onmessage = ({ data }) => {
-          if (data === 'done') {
+      this.partialCapture = false;
+      const capture = this.capture!;
+      // If the processor never flushes, recover exactly what had arrived at Stop.
+      // Later silence from a detached input must not extend or overwrite a take.
+      let delivered: Float32Array[] | undefined;
+      this.snapshotCapture = () => { delivered = chunks.slice(); };
+      this.recorded = new Promise((resolve,reject) => {
+        const finish = (partial:boolean) => {
+          capture.port.onmessage = null;
+          this.finishCapture = undefined;
+          this.snapshotCapture = undefined;
+          this.partialCapture = partial;
+          if (partial && delivered) chunks=delivered;
+          try {
             const b=finishBuffer();
             if(cycle&&b)cycle.take?.(b,true);
             resolve(cycle?null:b);
-            if(cycle&&this.capture)cycle.complete?.();
+          } catch (error) {
+            reject(error);
+          }
+          if(cycle && this.capture===capture)cycle.complete?.();
+        };
+        this.finishCapture = finish;
+        capture.port.onmessage = ({ data }) => {
+          if (data === 'done') {
+            finish(false);
           } else if(data.type==='pass'){
+            // A complete pass is persisted separately, never recover it twice.
+            if (delivered) delivered=[];
             const b=finishBuffer();
             if(cycle&&b)cycle.take?.(b,false);
             this.wave=[];
@@ -888,6 +928,9 @@ export class VocalAudio {
   get masterStereo() { return this.graph?.stereo ?? this.monitored?.graph.stereo; }
   wave: number[] = [];
   recorded?: Promise<AudioBuffer | null>;
+  partialCapture = false;
+  private snapshotCapture?: ()=>void;
+  private finishCapture?: (partial:boolean)=>void;
   position() {
     if(!this.ctx)return 0;
     const elapsed=this.ctx.currentTime-this.at-this.monitorDelay;
@@ -935,13 +978,25 @@ export class VocalAudio {
     this.mic = undefined;
     this.disconnectMeter();
     if (capture) {
-      capture.port.postMessage('stop');
       this.capture = undefined;
-      const result = await this.recorded;
-      capture.disconnect();
-      capture.port.close();
-      this.recorded = undefined;
-      return result;
+      // On an OS interruption the worklet may never acknowledge stop. Ask it
+      // to flush first. Only recover complete buffers already received if stalled.
+      this.snapshotCapture?.();
+      const finish = this.finishCapture;
+      const timer = setTimeout(()=> {
+        if (finish && this.finishCapture === finish) finish(true);
+      }, 2000);
+      try {
+        capture.port.postMessage('stop');
+        if (this.ctx && this.ctx.state !== 'running' && this.ctx.state !== 'closed')
+          void this.ctx.resume().catch(()=>{});
+        return await this.recorded;
+      } finally {
+        clearTimeout(timer);
+        capture.disconnect();
+        capture.port.close();
+        this.recorded = undefined;
+      }
     }
   }
 }

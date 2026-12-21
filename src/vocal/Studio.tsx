@@ -732,6 +732,7 @@ export default function Studio({ produce, initialCommand, initialPitch, entryAud
     select(target.id);
     seek(start);
     message(
+      (recorded && audio.partialCapture ? uiEn.partialCapture + ' · ' : '') +
       (analysis.peak < -60
         ? 'Low input'
         : analysis.peak >= -0.1
@@ -783,14 +784,19 @@ export default function Studio({ produce, initialCommand, initialPitch, entryAud
     setMonitorId('');
     setMode('busy');
     message('Opening microphone…');
+    const controller = new AbortController();
+    waiting.current = controller;
     try {
-      await audio.openInput(input);
+      await audio.openInput(input, controller.signal);
       enumerate();
       check(true);
     } catch (e) {
       await audio.stop();
-      error(e);
+      if (controller.signal.aborted) message(uiEn.checkCancelled);
+      else error(e);
       setMode('idle');
+    } finally {
+      if (waiting.current===controller) waiting.current=null;
     }
   }
   useEffect(() => {
@@ -799,6 +805,13 @@ export default function Studio({ produce, initialCommand, initialPitch, entryAud
     const samples = new Float32Array(2048),
       start = Date.now();
     const timer = setInterval(() => {
+      const stream = audio.mic?.mediaStream;
+      const track = stream?.getAudioTracks()[0];
+      if (!track || !stream?.active || track.readyState==='ended') {
+        message(uiEn.micDisconnected);
+        check(false);
+        return;
+      }
       audio.input?.getFloatTimeDomainData(samples);
       for (const v of samples) peak = Math.max(peak, Math.abs(v));
       const left = 8 - Math.floor((Date.now() - start) / 1000);
@@ -808,7 +821,7 @@ export default function Studio({ produce, initialCommand, initialPitch, entryAud
           ' s · Peak ' +
           db(peak).toFixed(1) +
           ' dB · ' +
-          (peak > 0.9 ? 'Reduce input gain' : peak < 0.03 ? 'Low signal' : 'Signal detected'),
+          (track.muted || audio.ctx?.state !== 'running' ? uiEn.micInterrupted : peak > 0.9 ? 'Reduce input gain' : peak < 0.03 ? 'Low signal' : 'Signal detected'),
       );
       if (left <= 0) check(false);
     }, 60);
@@ -853,14 +866,14 @@ export default function Studio({ produce, initialCommand, initialPitch, entryAud
     }
     setMode('busy');
     message(record ? 'Opening input…' : 'Preparing audio…');
-    const controller=waitForInput&&!cycle?new AbortController():null;
+    const controller=target ? new AbortController() : null;
     waiting.current=controller;
     try {
       const from = !cycle && !record && point >= end(next) && end(next) > 0 ? 0 : point;
       await audio.play(
         next,
         from,
-        target ? {track:target,monitor:monitorTake,device:input,leadIn:!cycle&&range.countIn&&!controller?seconds*range.countIn:0,countBars:range.countIn,awaitInput:controller?.signal} : undefined,
+        target ? {track:target,monitor:monitorTake,device:input,leadIn:!cycle&&range.countIn&&!waitForInput?seconds*range.countIn:0,countBars:range.countIn,signal:controller?.signal,awaitInput:waitForInput&&!cycle?controller?.signal:undefined} : undefined,
         cycle?(cycleRun.current??{range:cycle,shiftMs:0}):undefined,
       );
       enumerate();
@@ -908,7 +921,7 @@ export default function Studio({ produce, initialCommand, initialPitch, entryAud
           true, skip,
         );
       } else {
-        message('Ready');
+        message(target && audio.partialCapture ? uiEn.noCapture : 'Ready');
         if (rewind) {
           seek(0);
           if (lane.current) lane.current.scrollLeft = 0;
@@ -1282,8 +1295,12 @@ export default function Studio({ produce, initialCommand, initialPitch, entryAud
           </button>
           <button
             title="Stop"
-            disabled={mode === 'busy' && !checking}
-            onClick={() => (checking ? check(false) : void stop(true))}
+            disabled={mode === 'busy' && !checking && !waiting.current}
+            onClick={() => {
+              if (waiting.current) waiting.current.abort();
+              else if (checking) check(false);
+              else void stop(true);
+            }}
           >
             <Square size={17} fill="currentColor" />
           </button>
