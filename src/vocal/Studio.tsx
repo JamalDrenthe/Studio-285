@@ -1,3 +1,4 @@
+import { accountEn } from '../i18n/en';
 import { uiEn } from '../i18n/en';
 import {followVocalClips} from './anchors';
 import {Dock} from "../booth/Dock";
@@ -500,6 +501,7 @@ export default function Studio({ produce, initialCommand, initialPitch, entryAud
     }
     if (next !== untouchedStarter.current) await saveSession(next);
   }
+  useEffect(()=>consent(false),[p.id]);
   async function open(next: Session, lib = undefined as Awaited<ReturnType<typeof restore>> | undefined) {
     lib ??= await restore(next);
     audio.stopMonitoring();
@@ -2046,7 +2048,7 @@ export default function Studio({ produce, initialCommand, initialPitch, entryAud
           }}
         />
       )}
-      <dialog ref={dialog} className="v-files">
+      <dialog ref={dialog} className="v-files" onClose={()=>consent(false)}>
         <div className="v-row">
           <h3 className="v-grow">Vocal sessions</h3>
           <button onClick={() => dialog.current?.close()}>
@@ -2263,25 +2265,26 @@ export default function Studio({ produce, initialCommand, initialPitch, entryAud
             Private cloud
           </h4>
           {!user ? (
-            <p>Sign in via Account to sync presets. Audio backup requires owner access.</p>
+            <p>{accountEn.guest}</p>
           ) : (
             <>
-              <label>
+              {ownerUid===user ? <label>
                 <input type="checkbox" checked={rights} onChange={(e) => consent(e.target.checked)} /> I own
                 this audio and want a private R2 backup
-              </label>
+              </label> : <p>{accountEn.restricted}</p>}
               <div className="v-row">
-                <button
+                {ownerUid===user && <button
                   disabled={locked || !rights}
                   onClick={() =>
                     void run(async () => {
+                      consent(false);
                       await backup(p, audio.assets, user);
                       message('Session backed up');
                     })
                   }
                 >
                   Back up session
-                </button>
+                </button>}
                 {p.midiOverlays?.length && ownerUid ? <button disabled={locked}
                   onClick={()=>void run(async()=>{
                     await saveMidiBackup(p,ownerUid);

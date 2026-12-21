@@ -244,7 +244,7 @@ test('Studio layout, controls and state survive viewport changes · ' + engine, 
 
       await page.setViewportSize({width: 320, height: 660});
       await menu.press('Space');
-      const account = shell.getByRole('button', {name: 'Accountcentrum', exact: true});
+      const account = shell.getByRole('button', {name: 'Account center', exact: true});
       await account.waitFor();
       await horizontalFit(account, mode + ' menu');
       await account.press('Escape');

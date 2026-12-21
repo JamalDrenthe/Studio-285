@@ -64,15 +64,59 @@ test(
         const eq = device('jd-eq'),
           routing = { tracks: [[eq, compressor]], aux: [{}], tempo: { bpm: 120 } };
         await prepareSuite(ctx, routing);
-        const graph = suiteGraph(ctx, routing, 0, 0),
-          tone = ctx.createOscillator(),
+        let graph;
+        const tone = ctx.createOscillator(),
           level = ctx.createGain(),
           mute = ctx.createGain();
         level.gain.value = 0.5;
         mute.gain.value = 0;
         tone.frequency.value = 440;
         tone.connect(level);
-        graph.insert(level, 0).connect(mute).connect(ctx.destination);
+        // Monitor the actual output, before the silent test sink. Do not infer
+        // physical device underruns from callback timing or frame rate.
+        const url = URL.createObjectURL(
+          new Blob(
+            [
+              `
+          registerProcessor('continuity',class extends AudioWorkletProcessor {
+            constructor(){
+              super();
+              this.next=0; this.blocks=0; this.missing=0; this.invalid=0;
+              this.port.onmessage=()=>{this.blocks=0;this.next=0;this.missing=0;this.invalid=0};
+            }
+            process(inputs,outputs){
+              const data=inputs[0][0], n=outputs[0][0].length;
+              if(this.next && currentFrame!==this.next)this.missing++;
+              this.next=currentFrame+n;
+              let peak=0;
+              if(data)for(let i=0;i<data.length;i++) peak=Math.max(peak,Math.abs(data[i]));
+              if(!(peak>.01 && peak<1))this.invalid++;
+              if(++this.blocks%32===0)this.port.postMessage({blocks:this.blocks,missing:this.missing,invalid:this.invalid});
+              return true;
+            }
+          })`,
+            ],
+            { type: 'text/javascript' },
+          ),
+        );
+        await ctx.audioWorklet.addModule(url);
+        URL.revokeObjectURL(url);
+        const probe = new AudioWorkletNode(ctx, 'continuity');
+        level.connect(probe).connect(mute).connect(ctx.destination);
+        probe.port.onmessage = (e) => (window.stats = e.data);
+        window.enableEffects = () => {
+          level.disconnect(probe);
+          graph = suiteGraph(ctx, routing, ctx.currentTime, 0);
+          graph.insert(level, 0).connect(probe);
+        };
+        window.resetProbe = () => {
+          window.stats = undefined;
+          probe.port.postMessage('reset');
+        };
+        window.hideCount = 0;
+        document.addEventListener('visibilitychange', () => {
+          if (document.hidden) window.hideCount++;
+        });
         tone.start();
         const root = createRoot(document.querySelector('main'));
         window.show = (mode, raw = false) =>
@@ -90,7 +134,8 @@ test(
         window.cleanup = async () => {
           root.unmount();
           tone.stop();
-          graph.close();
+          graph?.close();
+          probe.port.close();
           await ctx.close();
         };
         window.stopTone = () => tone.stop();
@@ -118,6 +163,7 @@ test(
       await wait(-9.03);
       const samples = [];
       for (const raw of [true, false]) {
+        if (!raw) await page.evaluate(() => window.enableEffects());
         for (const mode of ['2d', '3d', '4d']) {
           await page.evaluate(([mode, raw]) => window.show(mode, raw), [mode, raw]);
           await wait(raw ? -9.03 : -15.03);
@@ -125,7 +171,10 @@ test(
             (mode) => document.querySelector('[data-drawn="output"]')?.dataset.dimension === mode,
             mode,
           );
-          await page.evaluate(() => (window.framesDrawn = []));
+          await page.evaluate(() => {
+            window.framesDrawn = [];
+            window.resetProbe();
+          });
           await page.waitForFunction(() => window.framesDrawn.length >= 30, null, { timeout: 8000 });
           samples.push(
             await page.evaluate(
@@ -153,6 +202,18 @@ test(
           const count = await page.evaluate(() => window.framesDrawn.length);
           await page.waitForTimeout(200);
           assert.equal(await page.evaluate(() => window.framesDrawn.length), count);
+          if (mode === '3d') {
+            const other = await browser.newPage();
+            await other.bringToFront();
+            await other.waitForTimeout(300);
+            await page.bringToFront();
+            await other.close();
+          }
+          const stats = await page.evaluate(() => window.stats);
+          assert.ok(stats?.blocks > 64, 'Output worklet advanced through open and folded views');
+          assert.equal(stats.invalid, 0, 'No silent or invalid blocks during the steady test tone');
+          assert.equal(stats.missing, 0, 'Contiguous audio frame indices');
+          Object.assign(samples.at(-1), stats);
           await page.getByText('Expand scene', { exact: true }).click();
         }
       }
@@ -164,7 +225,14 @@ test(
       );
       await page.evaluate(() => window.cleanup());
       assert.deepEqual(errors, []);
-      t.diagnostic(JSON.stringify({ browser: browser.version(), sampleRate: 48000, intervalMs: samples }));
+      t.diagnostic(
+        JSON.stringify({
+          browser: browser.version(),
+          sampleRate: 48000,
+          hiddenEvents: await page.evaluate(() => window.hideCount),
+          intervalMs: samples,
+        }),
+      );
     } finally {
       await browser?.close();
       await server.close();

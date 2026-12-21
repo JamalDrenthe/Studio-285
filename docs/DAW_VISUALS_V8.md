@@ -129,3 +129,11 @@ Click the track number or name, or use the header context menu. Search and previ
 ## CYM and NODE · Studio Desk
 
 All 51 unique rack targets among the 63 designs now expose at least one directly linked desk control, with 119 links in total. Added DeClick, Vocoder, Vocal Align, Dither, Auto Master, Smart Dynamics and Legacy. Dither displays its real 16, 20 and 24 bit choices. Artwork conversions leave stored values unchanged. Design preview and visual controls remain separate from meters. Catalog targets without an insert do not claim DSP. Chromium added, edited, checked the matching rack parameter and removed each of the seven in both workspaces. Unit tests checked both boundaries of each mapped parameter.
+
+## PERF 01 · output continuity
+
+The test starts with no insert chain, then connects an EQ and compressor in the same context. A test worklet before the silent sink checks output frame continuity and nonzero finite peaks while the 440 Hz tone runs. Local Chromium observed 4288 audio blocks in six open and folded 2D, 3D and 4D runs at 48 kHz with zero missing frame indices or invalid blocks. Median drawing interval was 50 ms, p95 was 50 to 53 ms. JS heap snapshots ranged from 10.8 to 16.4 MB, not a long duration leak check. Bringing another tab forward produced zero hidden events in this headless run, so genuine background operation and physical underruns remain unverified.
+
+## BACKUP 01 and I18N 01 · private audio
+
+Account center labels now use the English dictionary. Guest and member views explain that automatic audio backup is off. Vocal Studio keeps cloud preset access and only offers the manual session backup to the existing owner identity. Server checks remain authoritative. Reset the consent checkbox when changing sessions, closing the session dialog or starting a backup. Added emulator assertions that checking the box does not itself upload anything and consent resets. No member quota or automatic upload is enabled. Plan section 11 requires owner decisions on eligibility and cost, isolated quota enforcement and privacy terms before activation.

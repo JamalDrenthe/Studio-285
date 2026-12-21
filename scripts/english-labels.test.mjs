@@ -10,7 +10,7 @@ test('I18N-01 built UI excludes legacy Dutch control labels', async () => {
   for (const name of chunks) {
     const source = await readFile(new URL(name, assets), 'utf8');
     // Match compound labels too, but allow words such as "uitsluitend".
-    const matches = source.match(/toevoegen|\bsluiten\b|instellingen|kwinten|clipeffecten|speel/gi);
+    const matches = source.match(/toevoegen|\bsluiten\b|instellingen|kwinten|clipeffecten|speel|accountcentrum|aanmelding controleren|inloggen met gebruikersnaam/gi);
     if (matches) hits.push([name, ...new Set(matches)]);
   }
   assert.deepEqual(hits, []);

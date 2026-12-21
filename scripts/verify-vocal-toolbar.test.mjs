@@ -32,7 +32,7 @@ test('Vocal toolbar fits mobile, preserves menu actions and toggles Mixer and Ma
       await button('Decrease BPM').click();
       assert.equal(+await bpm.inputValue(),before);
       await button('Studio menu').press('Space');
-      await button('Accountcentrum').waitFor();
+      await button('Account center').waitFor();
       const count = button('Count-in');
       const old = await count.getAttribute('aria-pressed');
       await count.click();
