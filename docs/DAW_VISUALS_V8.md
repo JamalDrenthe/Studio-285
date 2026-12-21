@@ -117,3 +117,7 @@ Run 50673148468 exposed eight browser tests and the synthetic cloud recovery sce
 ## REC 01 · microphone recovery
 
 Main 5a8dec7 passed 332 executions. A live domain check opened Studio Booth, switched from Vocal Studio to Production and opened Node Matrix and Flow. Follow up work starts here. The monitor previously did not feed the input analyser. Mic check had no connected downstream sink. Both now feed a silent sink and a visible footer meter. The existing VocalAudio instance is unlocked by the Production gesture before linked project sync. It uses the hardware context rate for realtime work, retains the offline export rate and checks the context again after permission. Chromium with a simulated suspend during getUserMedia showed a nonzero meter in monitoring, capture and Production mic check, stored the take, reloaded and released streams. Physical iPhone microphone, route interruptions and measured loopback offset remain unverified.
+
+## REC 01 · sample rate correction
+
+The new interrupted permission test passed at 44.1 kHz, but the wider local suite detected that this also changed Dry WAV from the established 48 kHz format. Restored the existing 48 kHz context setting while retaining recovery, silent metering and gesture handling. The unchanged Vocal session export assertion and the new capture test both passed together. This supersedes the hardware rate choice in the previous entry.

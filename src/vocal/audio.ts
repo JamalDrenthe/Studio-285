@@ -369,7 +369,7 @@ export class VocalAudio {
     if (!this.ctx) {
       if (!globalThis.AudioContext || !globalThis.AudioWorkletNode)
         throw Error('Web Audio is unavailable. Use a current browser via HTTPS or localhost.');
-      this.ctx = new AudioContext({ latencyHint: 'interactive' });
+      this.ctx = new AudioContext({ latencyHint: 'interactive', sampleRate: 48000 });
       this.ready = Promise.all([
         this.ctx.audioWorklet.addModule(moduleURL),
         this.ctx.audioWorklet
