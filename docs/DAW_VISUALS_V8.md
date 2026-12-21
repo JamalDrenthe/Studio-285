@@ -137,3 +137,7 @@ The test starts with no insert chain, then connects an EQ and compressor in the 
 ## BACKUP 01 and I18N 01 · private audio
 
 Account center labels now use the English dictionary. Guest and member views explain that automatic audio backup is off. Vocal Studio keeps cloud preset access and only offers the manual session backup to the existing owner identity. Server checks remain authoritative. Reset the consent checkbox when changing sessions, closing the session dialog or starting a backup. Added emulator assertions that checking the box does not itself upload anything and consent resets. No member quota or automatic upload is enabled. Plan section 11 requires owner decisions on eligibility and cost, isolated quota enforcement and privacy terms before activation.
+
+## CI · Freeze and Output
+
+Run 50705559386 exposed a null IndexedDB key during first save and a trace assertion based on one bright pixel. Wait for the session key before querying and require a multi pixel cyan stroke distinct from labels and grid even with antialiasing. Both targeted Chromium tests passed locally after the change. The preceding local subset passed 37 of 37.

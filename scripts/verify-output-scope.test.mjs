@@ -185,7 +185,13 @@ test(
                   .sort((a, b) => a - b);
                 const canvas = document.querySelector('[data-drawn="output"]');
                 const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
-                if (!pixels.some((v, i) => i % 4 === 1 && v > 220)) throw Error('Missing trace');
+                // Count a visible cyan stroke, including antialiased edges. Exclude the grid and labels.
+                let tracePixels = 0;
+                for (let i = 0; i < pixels.length; i += 4) {
+                  const green = pixels[i + 1];
+                  if (green > 130 && green > pixels[i + 2] && green - pixels[i] > 55) tracePixels++;
+                }
+                if (tracePixels < 20) throw Error('Missing trace in ' + mode + ' at ' + tracePixels + ' pixels');
                 return {
                   mode,
                   source: raw ? 'input' : 'insert',
