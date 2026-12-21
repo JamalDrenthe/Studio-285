@@ -1592,7 +1592,7 @@ export default function Studio({ produce, initialCommand, initialPitch, entryAud
                   pitch={(take,source)=>{audio.assets.set(take.asset,source);pitchTake({folder:f,take,source})}}/>)}
                 </Fragment>
               ))}
-              {p.midiOverlays?.map((o,i)=>(
+              {p.midiOverlays?.map((o,i)=>o.stackSource && foldedSources.has(o.stackSource) ? null : (
                 <div className="v-track v-midi-row" style={tint(o.instrument ? INSTRUMENT_CATALOG[o.instrument.id].color : '#60d7cd')} data-vocal-midi={o.name} key={i}>
                   <div className="v-label">
                     <span><Music2 size={16}/></span>

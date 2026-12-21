@@ -155,3 +155,9 @@ A Production Channel Rack with folder stacks offers each member insert as an exp
 ## Tune X · immediate Escape
 
 The local 39 test run exposed an intermittent Escape failure. The browser could see the preset before the native dialog acquired focus. Open the dialog in a layout effect, and explicitly assert native open state and keyboard focus after reopening. The focused test passed three consecutive runs covering desktop, 320 px portrait and 667 px landscape, including the expanded editor.
+
+## LINK 01 · MIDI and Production integration
+
+The Vocal MIDI path previously bypassed all stack gains. Preserve the source key for a grouped Production insert and route the aligned output through the existing StackRouter. Folding also hides the linked MIDI row. Group metadata alone must not trigger MIDI reconstruction. A Chromium fixture opened a linked session, added pitch 67 to pitch 60 through the Piano Roll store, saved and read it from IndexedDB and rendered it in Vocal Studio. The active signal peaked above 0.001 and the muted Drums group below 0.000001. The saved Production group remained unmuted and both notes and the clip id survived reopening the linked project. Multiple audio tracks sharing a detector remain a separate case.
+
+Run 50706825588 isolated a remaining Production toolbar assertion waiting for the old Dutch account label. Updated that exact selector and verified desktop and mobile locally. The previous missing key and scope failures did not recur on that run. Recheck all GitHub jobs for the current PR head before release.

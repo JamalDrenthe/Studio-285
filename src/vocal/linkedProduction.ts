@@ -13,7 +13,10 @@ export function openLinkedProduction(p: Session, assets?: ReadonlyMap<string, Au
   const existing = s.savedProjects.find(x=>x.snapshot.vocalSessionId===p.id);
   const snapshot = vocalToProduction(p, existing?.snapshot);
   const gridBpm=p.midiGridBpm??p.bpm;
-  if (p.midiOverlays !== undefined && JSON.stringify(p.midiOverlays)!==JSON.stringify(captureMidiOverlays({...snapshot,bpm:gridBpm}))) {
+  // Adding a stack or upgrading an older session must not recreate its MIDI clips.
+  const midiContent = (rows: NonNullable<Session['midiOverlays']>) =>
+    JSON.stringify(rows.map(({stackSource, ...row}) => row));
+  if (p.midiOverlays !== undefined && midiContent(p.midiOverlays)!==midiContent(captureMidiOverlays({...snapshot,bpm:gridBpm}))) {
     const priorMidi = new Set(snapshot.playlistClips.filter(c => c.midi).map(c => c.id));
     const priorTracks = new Set(snapshot.playlistClips.filter(c => c.midi).map(c => c.trackId));
     snapshot.playlistClips = snapshot.playlistClips.filter(c => !c.midi);

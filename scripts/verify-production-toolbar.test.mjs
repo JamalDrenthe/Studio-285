@@ -27,7 +27,7 @@ test('one compact Production toolbar keeps primary controls accessible on deskto
     assert.equal(await playlist.getAttribute('aria-selected'), 'true');
 
     const more = header.getByRole('button', { name: 'Studio menu' });
-    const account = header.getByRole('button', { name: 'Accountcentrum', exact: true });
+    const account = header.getByRole('button', { name: 'Account center', exact: true });
     assert.equal(await account.count(), 0);
     await more.click();
     await account.waitFor();

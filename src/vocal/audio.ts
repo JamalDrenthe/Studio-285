@@ -216,9 +216,8 @@ function mixGraph(ctx: BaseAudioContext, p: Session, at: number, from: number, p
     if (last.time <= from) automation.gain.setValueAtTime(gain(last.db), at);
     return { input, meter, sync, comp, lfo, clean, duck, closeTrackGlue };
   });
-  const midiGains=(p.midiOverlays??[]).map(()=>{
-    const node=ctx.createGain();suite.align(node).connect(buses.Music);return node;
-  });
+  const midiGains=(p.midiOverlays??[]).map(()=>ctx.createGain());
+  const midiOutputs=midiGains.map(node=>suite.align(node));
   function sync(p: Session) {
     suite.syncParameters(vocalRouting(p));
     const m = p.master;
@@ -233,6 +232,9 @@ function mixGraph(ctx: BaseAudioContext, p: Session, at: number, from: number, p
       const t=p.tracks[i];if(!t)return;
       s.sync(t,solo);
       stacks.route(s.meter,buses[t.bus as keyof typeof buses],t.id,p.suite?.stacks);
+    });
+    midiOutputs.forEach((output,i)=>{
+      stacks.route(output,buses.Music,p.midiOverlays?.[i]?.stackSource ?? '',p.suite?.stacks);
     });
     stacks.prune(p.suite?.stacks);
     midiGains.forEach((g,i)=>g.gain.setTargetAtTime(solo||(p.midiOverlays?.[i]?.muted ?? false)?0:1,ctx.currentTime,.007));
