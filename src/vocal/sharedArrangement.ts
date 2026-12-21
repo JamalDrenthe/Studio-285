@@ -1,4 +1,4 @@
-import {sourceKey} from '../suite/detector';
+import {detectorKey,sourceKey} from '../suite/detector';
 import type {Device} from '../suite/spec';
 import {isDevice} from '../suite/spec'
 import { audioMode, barTick, clipRefBpm, getTempoMap, gridBar, lengthFromTick, offsetSeconds, sourceSeconds } from '../tempo/projectTempo';
@@ -44,11 +44,24 @@ export function vocalToProduction(session: Session, previous?: DawProjectSnapsho
     return channel && !occupiedInserts.has(channel) ? [channel] : [];
   })]);
   let nextTrackId = Math.max(0, ...nativeTracks.map(t=>t.id), ...Array.from(linked.values(),t=>t.id)) + 1;
+  const sharedInserts = new Map<string, number>();
+  // Prefer the saved insert even when a different member now appears first.
+  for (const t of session.tracks) {
+    const insert = linked.get(t.id)?.mixerInsert;
+    if (!t.sharedSource) continue;
+    const saved = insert ?? base.mixerChannels.find(ch=>ch.id>0 && sourceKey(ch)===t.sharedSource && !reserved.has(ch.id))?.id;
+    if (saved && !occupiedInserts.has(saved)) {
+      sharedInserts.set(t.sharedSource,saved);
+      reserved.add(saved);
+    }
+  }
   const rows = session.tracks.map(t => {
     const before = linked.get(t.id);
     const keep = before && !occupiedInserts.has(before.mixerInsert);
-    const insert = keep ? before.mixerInsert : base.mixerChannels.find(ch => ch.id > 0 && !reserved.has(ch.id))?.id;
+    const shared = t.sharedSource ? sharedInserts.get(t.sharedSource) : undefined;
+    const insert = shared ?? (keep ? before.mixerInsert : base.mixerChannels.find(ch => ch.id > 0 && !reserved.has(ch.id))?.id);
     if (!insert) throw Error('Production has too few free mixer inserts for this session.');
+    if (t.sharedSource) sharedInserts.set(t.sharedSource, insert);
     reserved.add(insert);
     const trackId = before?.id ?? nextTrackId++;
     const row: PlaylistTrack = {
@@ -96,7 +109,7 @@ export function vocalToProduction(session: Session, previous?: DawProjectSnapsho
         ...ch, muted:false, solo:false, routedToMaster:true, reverbWet:0, delayWet:0,
         activeBadges:[], fxSlots:ch.fxSlots.map(slot=>({...slot, enabled:false})),
       };
-      return { ...dry, jdSourceId:t.id, jdClassicSlots:t.plugins?.filter(s=>!isDevice(s)).length??0, jdRack:t.plugins?.filter(isDevice),jdBypass:t.mix.bypass,jdAux:t.aux,jdPreAux:t.preAux,name:t.name, color:t.color, volumeDb:t.volume, pan:t.pan / 100, muted:false, solo:false };
+      return { ...dry, jdSourceId:detectorKey(t), jdClassicSlots:t.plugins?.filter(s=>!isDevice(s)).length??0, jdRack:t.plugins?.filter(isDevice),jdBypass:t.mix.bypass,jdAux:t.aux,jdPreAux:t.preAux,name:t.name, color:t.color, volumeDb:t.volume, pan:t.pan / 100, muted:false, solo:false };
     }),
   };
 }
@@ -127,26 +140,35 @@ export function productionToVocal(p: DawProjectSnapshot, original: Session, name
       plugins.push(...strip.jdRack.slice(index));
       if(plugins.length>16)throw Error('Remove an insert before linking. Maximum 16 slots including classic vocal effects.');
     }
-    return {
-      productionId:t.id,source:strip&&sourceKey(strip),
-      vocal:{...prev,...(strip?.jdRack?{plugins,aux:strip.jdAux,preAux:strip.jdPreAux}:{}), name:t.name, color:t.color, mute:t.muted || !!strip?.muted, solo:t.solo || !!strip?.solo,
+    const vocal: Track = {...prev,...(strip?.jdRack?{plugins}:{}),
+        aux:strip ? strip.jdAux : prev.aux, preAux:strip ? strip.jdPreAux : prev.preAux, name:t.name, color:t.color, mute:t.muted || !!strip?.muted, solo:t.solo || !!strip?.solo,
         volume:clamp(strip?.volumeDb ?? 0,-60,10), pan:clamp((strip?.pan ?? 0)*100,-100,100),
-        bus:current ? current.bus : t.category === 'vocal' ? 'Vocals' : 'Music'},
-    };
+        bus:current ? current.bus : t.category === 'vocal' ? 'Vocals' : 'Music'};
+    delete vocal.sharedSource;
+    return {productionId:t.id,source:strip&&sourceKey(strip),vocal};
   });
   // Native Production inserts initially use insert:N. Vocal tracks use stable project ids.
   const aliases=new Map<string,string[]>();
   for(const {source,vocal} of rows){
     if(source)aliases.set(source,[...aliases.get(source)??[],vocal.id]);
   }
+  const midiTracks = new Set(p.playlistClips.filter(c=>c.midi).map(c=>c.trackId));
+  const midiInserts = new Set(p.playlistTracks.filter(t=>midiTracks.has(t.id)).map(t=>t.mixerInsert));
+  const shared = new Set(p.mixerChannels.filter(ch =>
+    (aliases.get(sourceKey(ch))?.length ?? 0) > 1 || midiInserts.has(ch.id)
+  ).map(sourceKey));
+  for (const {source,vocal} of rows) {
+    if(source && shared.has(source)) vocal.sharedSource = source;
+  }
   function remap(d:Device){
+    if(d.sidechain && shared.has(d.sidechain)) return d;
     const matches=d.sidechain&&aliases.get(d.sidechain);
     return matches&&matches.length===1&&matches[0]!==d.sidechain?{...d,sidechain:matches[0]}:d;
   }
   const baseSuite=p.mixerChannels[0]?.jdSuite??original.suite;
   const suite=baseSuite&&{...baseSuite,master:baseSuite.master.map(remap),returns:baseSuite.returns.map(remap),
     ...(baseSuite.stacks?{stacks:baseSuite.stacks.map(stack=>({...stack,
-      members:Array.from(new Set(stack.members.flatMap(key=>aliases.get(key)??[key])))
+      members:Array.from(new Set(stack.members.map(key=>shared.has(key) ? key : aliases.get(key)?.[0] ?? key)))
     }))}:{})};
   for(const {vocal} of rows)if(vocal.plugins)vocal.plugins=vocal.plugins.map(slot=>isDevice(slot)?remap(slot):slot);
   const map = new Map(rows.map(t=>[t.productionId,t.vocal.id]));

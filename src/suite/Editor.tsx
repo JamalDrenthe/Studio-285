@@ -1,4 +1,4 @@
-import {vocalKeys} from './detector';
+import {vocalKeys,vocalDetectors} from './detector';
 import { ResponsePanel } from './ResponsePanel';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, Disc3, Hourglass, RadioTower, Shield, SlidersHorizontal, X } from 'lucide-react';
@@ -299,7 +299,8 @@ export function Editor(props: Props) {
       status(String(e));
     }
   }
-  const allowedKeys=vocalKeys(p.tracks,t.id);
+  const allowedKeys=vocalKeys(p.tracks,t.id,p.midiOverlays);
+  const detectors=vocalDetectors(p);
   function save(remove = false) {
     try {
       if (!remove && d.enabled && id === 'jd-clean' && q.mode === 1 && !d.profile)
@@ -757,7 +758,9 @@ export function Editor(props: Props) {
             {(id==='jd-compressor'||id==='jd-master-comp') && <label>Sidechain
               <select value={d.sidechain??''} onChange={e=>patch({sidechain:e.target.value||undefined})}>
                 <option value="">Internal</option>
-                {p.tracks.filter(track=>target!=='insert'||allowedKeys.has(track.id)).map(track=><option key={track.id} value={track.id}>{track.name}</option>)}
+                {d.sidechain && !detectors.has(d.sidechain) && <option disabled value={d.sidechain}>Missing source · No signal</option>}
+                {Array.from(detectors,([key,name])=>target!=='insert'||allowedKeys.has(key)
+                  ? <option key={key} value={key}>{name}</option> : null)}
               </select>
             </label>}
             {d.id==='jd-vocal-align'&&<AlignControl source={b} apply={value=>change('offsetMs',value)}/>}

@@ -169,6 +169,8 @@ export type ClassicSlot =
 export type TrackPluginSlot = ClassicSlot | Device;
 export type TrackPluginId = ClassicSlot['id'];
 export type Track = ReturnType<typeof track> & {
+  // Multiple playlist rows can feed the same pre-insert Production detector.
+  sharedSource?: string;
   plugins?: TrackPluginSlot[];
   preAux?: string[];
   aux?: Record<string, number>;

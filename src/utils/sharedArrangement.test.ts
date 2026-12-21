@@ -1,3 +1,6 @@
+import { vocalDetectors, vocalKeys } from '../suite/detector';
+import { captureMidiOverlays } from './midiRows';
+
 import { encodeStereoWav } from '../audio/wavExport';
 import { Processor } from '../suite/dsp';
 import { TempoMap } from '../tempo/tempoMap';
@@ -156,4 +159,50 @@ test('linked classic slots preserve order and reserve space under the 16 slot ca
   assert.deepEqual(productionToVocal(snap,p).tracks[0].plugins,[a,classic,b]);
   channel.jdRack=Array.from({length:16},()=>device('jd-filter'));
   assert.throws(()=>productionToVocal(snap,p),/16 slots/);
+});
+
+test('Shared key has a single label, blocks indirect cycles and detaches when ungrouped',()=>{
+  const p=example();
+  p.tracks.push(track('Backing',2,'Flat'),track('Bus',3,'Flat'));
+  const snap=vocalToProduction(p);
+  const [a,b,c,d]=snap.playlistTracks;
+  const originalInsert=c.mixerInsert;
+  c.mixerInsert=a.mixerInsert;
+  const strip=(id:number)=>snap.mixerChannels.find(ch=>ch.id===id)!;
+  delete strip(a.mixerInsert).jdSourceId;
+  const key='insert:'+a.mixerInsert;
+  strip(b.mixerInsert).jdRack=[{...device('jd-compressor'),sidechain:key}];
+  strip(d.mixerInsert).jdRack=[{...device('jd-compressor'),sidechain:p.tracks[1].id}];
+  const mapped=productionToVocal(snap,p);
+  assert.equal(vocalDetectors(mapped).get(key),'Lead + Backing');
+  for(const t of [mapped.tracks[0],mapped.tracks[2]]) {
+    assert.equal(vocalKeys(mapped.tracks,t.id).size,0);
+  }
+  assert.deepEqual([...vocalKeys(mapped.tracks,mapped.tracks[1].id)],[key]);
+  const restored=vocalToProduction(JSON.parse(JSON.stringify(mapped)));
+  assert.equal(restored.playlistTracks[0].mixerInsert,restored.playlistTracks[2].mixerInsert);
+  c.mixerInsert=originalInsert;
+  const split=productionToVocal(snap,mapped);
+  assert.ok(split.tracks.every(t=>!t.sharedSource));
+  assert.equal(vocalDetectors(split).size,4);
+  assert.deepEqual(split.tracks[1].plugins,[{...strip(b.mixerInsert).jdRack![0],sidechain:p.tracks[0].id}]);
+});
+
+test('Audio and MIDI share a detector with no pre-existing folder or stack',()=>{
+  const p=example(),snap=vocalToProduction(p);
+  const [a,b]=snap.playlistTracks;
+  const strip=snap.mixerChannels.find(ch=>ch.id===a.mixerInsert)!;
+  delete strip.jdSourceId;
+  const key='insert:'+strip.id;
+  const midi={...a,id:80,vocalTrackId:undefined};
+  snap.playlistTracks.push(midi);
+  snap.playlistClips.push({type:'pattern',midi:{},name:'Keys',trackId:midi.id,startBar:1,lengthBars:1,id:'m',color:a.color});
+  snap.pianoRollNotes.push({id:'n',pitch:60,midiClipId:'m',startStep:0,durationSteps:2,velocity:1,pan:0,release:.5,pitchFine:0,cutoff:.5,resonance:0,color:a.color});
+  snap.mixerChannels.find(ch=>ch.id===b.mixerInsert)!.jdRack=[{...device('jd-compressor'),sidechain:key}];
+  const linked=productionToVocal(snap,p);
+  linked.midiOverlays=captureMidiOverlays(snap);
+  assert.equal(linked.midiOverlays[0].stackSource,key);
+  assert.equal(vocalDetectors(linked).get(key),'Lead + Keys');
+  assert.equal(vocalKeys(linked.tracks,linked.tracks[0].id,linked.midiOverlays).has(key),false);
+  assert.ok(vocalKeys(linked.tracks,linked.tracks[1].id,linked.midiOverlays).has(key));
 });

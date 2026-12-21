@@ -172,11 +172,13 @@ class DawAudioEngine {
     if(!config.devices.length&&!config.guard)return
     const rack=suiteGraph(ctx,routing,at,from)
     this.suite=rack
+    const solo = state.mixerChannels.some(ch=>ch.solo);
     state.mixerChannels.forEach((ch,i)=>{
       const strip=this.channels.get(ch.id)
       if(!strip)return
       strip.input.disconnect()
       rack.insert(strip.input,i).connect(strip.eqLow)
+      rack.setDetectorActive(i,!ch.muted && (!solo || ch.solo))
       rack.send(strip.fader,i,strip.preSend)
     })
     rack.returns(this.masterFilter!)
@@ -452,7 +454,7 @@ class DawAudioEngine {
     this.stacks.prune(groups);
     const anySolo = state.mixerChannels.some((c) => c.solo);
 
-    state.mixerChannels.forEach((ch) => {
+    state.mixerChannels.forEach((ch,index) => {
       const nodes = this.channels.get(ch.id);
       if (!nodes) return;
 
@@ -483,6 +485,7 @@ class DawAudioEngine {
       apply(nodes.stereoPan.pan, ch.pan, now, 0.02);
 
       const audible = !ch.muted && (!anySolo || ch.solo);
+      this.suite?.setDetectorActive(index,audible);
       apply(nodes.preSend.gain, audible ? 1 : 0, now, 0.015);
       apply(nodes.fader.gain, audible ? dbToGain(ch.volumeDb) : 0, now, 0.015);
       apply(nodes.reverbSend.gain, reverbEnabled ? ch.reverbWet : 0, now, 0.02);

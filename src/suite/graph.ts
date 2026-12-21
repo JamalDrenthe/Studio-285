@@ -13,12 +13,16 @@ import {
   type Suite,
   type Noise,
 } from './spec';
+import { detectorKey } from './detector';
 import type { Session } from '../vocal/model';
 import type { MixerChannel } from '../types/daw';
-export type Routing = { preAux?:string[][]; sources?: string[]; tracks: Device[][]; aux: Record<string, number>[]; suite?: Suite; tempo: TempoProject };
+export type Routing = {
+  midiSources?: (string | undefined)[];
+  preAux?:string[][]; sources?: string[]; tracks: Device[][]; aux: Record<string, number>[]; suite?: Suite; tempo: TempoProject };
 export const vocalRouting = (p: Session): Routing => ({
   preAux:p.tracks.map(t=>t.preAux??[]),
-  sources: p.tracks.map(t=>t.id),
+  sources: p.tracks.map(detectorKey),
+  midiSources: p.midiOverlays?.map(o=>o.stackSource),
   tracks: p.tracks.map((t) => (t.mix.bypass ? [] : (t.plugins?.filter(isDevice) ?? []))),
   aux: p.tracks.map((t) => (t.mix.bypass ? {} : (t.aux ?? {}))),
   suite: p.suite,
@@ -208,9 +212,20 @@ export function suiteGraph(ctx: BaseAudioContext, r: Routing, at: number, from: 
   const reductions=new Map<string,{reductionDb:number;t:number}>();
   const wantsTelemetry = isRealtime || previewTelemetry;
   // Pre-insert taps allow later channels to key earlier ones, without feedback.
+  const detectorSources = [...r.sources ?? [], ...r.midiSources ?? []];
   const keys = new Map<string, GainNode>();
+  const gates = new Map<number, GainNode>();
+  function connectDetector(edge: AudioNode, i: number) {
+    const key = keys.get(detectorSources[i] ?? '');
+    if (!key) return;
+    const gate = ctx.createGain();
+    nodes.push(gate);
+    gates.set(i,gate);
+    edge.connect(gate).connect(key);
+    connections.push({from:edge,to:gate});
+  }
   for (const d of config.devices) {
-    if (d.sidechain && r.sources?.includes(d.sidechain) && !keys.has(d.sidechain)) {
+    if (d.sidechain && detectorSources.includes(d.sidechain) && !keys.has(d.sidechain)) {
       const tap = ctx.createGain();
       nodes.push(tap);
       keys.set(d.sidechain, tap);
@@ -337,12 +352,13 @@ export function suiteGraph(ctx: BaseAudioContext, r: Routing, at: number, from: 
         }
       }
     },
+    connectDetector,
+    setDetectorActive(i: number, active: boolean) {
+      const gate = gates.get(i);
+      if (gate) gate.gain.value = active ? 1 : 0;
+    },
     insert(edge: AudioNode, i: number) {
-      const key = keys.get(r.sources?.[i] ?? '');
-      if (key) {
-        edge.connect(key);
-        connections.push({ from: edge, to: key });
-      }
+      connectDetector(edge, i);
       return align(chain(edge, r.tracks[i]), config.channel - rackDelay(r.tracks[i], rate));
     },
     close() {

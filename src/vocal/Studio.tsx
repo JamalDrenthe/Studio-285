@@ -1,3 +1,4 @@
+import { detectorKey } from '../suite/detector';
 import { accountEn } from '../i18n/en';
 import { uiEn } from '../i18n/en';
 import {followVocalClips} from './anchors';
@@ -1430,7 +1431,7 @@ export default function Studio({ produce, initialCommand, initialPitch, entryAud
                   ))}
                 </div>
               </div>
-              {p.tracks.map((a, i) => foldedSources.has(a.id)?null:(
+              {p.tracks.map((a, i) => foldedSources.has(detectorKey(a))?null:(
                 <Fragment key={a.id}>
                 <div data-track={a.id} className={'v-track ' + (a === t ? 'focus' : '')} style={tint(a.color)}>
                   <div

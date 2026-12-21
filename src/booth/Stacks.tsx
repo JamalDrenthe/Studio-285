@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { vocalDetectors } from '../suite/detector';
 import { blank, validSuite, type Suite } from '../suite/spec';
 import type { Stack } from '../suite/stacks';
 import { useDawStore as store } from '../store/useDawStore';
@@ -35,7 +36,7 @@ export function StackPanel({ vocal }: { vocal?: Vocal }) {
     stacks = suite.stacks ?? [];
   useFolded(stacks);
   const sources = project
-    ? project.tracks.map((t) => [t.id, t.name])
+    ? Array.from(vocalDetectors(project))
     : channels.map((ch) => [ch.jdSourceId ?? 'insert:' + ch.id, ch.name]);
   useEffect(() => {
     const open = () => {

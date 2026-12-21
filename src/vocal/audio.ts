@@ -1,4 +1,5 @@
 import { measureLoopback } from './loopback';
+import { detectorKey } from '../suite/detector';
 import {StackRouter} from '../suite/stacks';
 import {vocalRouting,plan,suiteGraph,prepareSuite,trimLatency,suiteTail,type Meter} from '../suite/graph'
 import type { SuiteTelemetryMap } from '../suite/telemetry'
@@ -180,7 +181,9 @@ function mixGraph(ctx: BaseAudioContext, p: Session, at: number, from: number, p
       pan.pan.value = t.pan / 100;
       depth.gain.value = on ? v.depth / 100 : 0;
       lfo.frequency.value = v.rate;
-      gate.gain.value = t.mute || (solo && !t.solo) ? 0 : 1;
+      const audible = !t.mute && (!solo || t.solo);
+      gate.gain.value = audible ? 1 : 0;
+      suite.setDetectorActive(i,audible);
       fader.gain.value = gain(t.volume);
       duck.parameters.get('amount')!.value = on ? v.duck : 0;
       verb.gain.value = on && m.sends && pluginOn('room-and-delay') ? v.room / 100 : 0;
@@ -217,7 +220,10 @@ function mixGraph(ctx: BaseAudioContext, p: Session, at: number, from: number, p
     return { input, meter, sync, comp, lfo, clean, duck, closeTrackGlue };
   });
   const midiGains=(p.midiOverlays??[]).map(()=>ctx.createGain());
-  const midiOutputs=midiGains.map(node=>suite.align(node));
+  const midiOutputs=midiGains.map((node,i)=>{
+    suite.connectDetector(node,p.tracks.length+i);
+    return suite.align(node);
+  });
   function sync(p: Session) {
     suite.syncParameters(vocalRouting(p));
     const m = p.master;
@@ -231,7 +237,7 @@ function mixGraph(ctx: BaseAudioContext, p: Session, at: number, from: number, p
     strips.forEach((s,i)=>{
       const t=p.tracks[i];if(!t)return;
       s.sync(t,solo);
-      stacks.route(s.meter,buses[t.bus as keyof typeof buses],t.id,p.suite?.stacks);
+      stacks.route(s.meter,buses[t.bus as keyof typeof buses],detectorKey(t),p.suite?.stacks);
     });
     midiOutputs.forEach((output,i)=>{
       stacks.route(output,buses.Music,p.midiOverlays?.[i]?.stackSource ?? '',p.suite?.stacks);

@@ -1,3 +1,4 @@
+import {vocalDetectors} from '../suite/detector';
 import {NodeMap} from './NodeMap';
 import {cycleGrid} from '../vocal/cycle';
 import {BlockEditor} from './Blocks';
@@ -80,6 +81,7 @@ export default function Booth({
     locked = draft || (vocal ? vocal.locked : busy),
     rows = p?.tracks ?? channels;
   const route = p ? vocalRouting(p) : dawRouting(channels, { bpm: store.getState().bpm });
+  const detectors = p ? vocalDetectors(p) : undefined;
   const racks = p
     ? p.tracks.map((t) => (t.plugins ?? []).filter(isDevice))
     : channels.map((c) => c.jdRack ?? []);
@@ -334,7 +336,7 @@ export default function Booth({
                         → {names[d.id]} {d.enabled ? '' : '· Off'}{' '}
                         {Object.entries(d.automation??{}).map(([key,lane])=>lane.points.length>0&&<small style={{color:'#d5b6ff'}} key={key}> · {key} × {lane.points.length}</small>)}
                         <span style={{color:'#d5b6ff'}}>{d.sidechain
-                          ? ' · Key ' + (rows[route.sources!.indexOf(d.sidechain)]?.name ?? 'Missing')
+                          ? ' · Key ' + (detectors?.get(d.sidechain) ?? rows[route.sources!.indexOf(d.sidechain)]?.name ?? 'Missing')
                           : ''}</span>
                       </button>
                     ))}

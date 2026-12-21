@@ -53,6 +53,11 @@ export async function makeMidiRows(files: File[], s: Arrangement) {
 
 export function captureMidiOverlays(s:Arrangement): MidiOverlay[] {
  const factor=15000/s.bpm;
+ const suite=s.mixerChannels?.[0]?.jdSuite;
+ const detectorKeys=new Set([
+   ...s.mixerChannels?.flatMap(ch=>ch.jdRack??[])??[],
+   ...suite?.master??[],
+ ].map(d=>d.sidechain));
  return s.playlistClips.flatMap(c=>{
   if(!c.midi)return [];
   const midi=c.midi;
@@ -71,7 +76,7 @@ export function captureMidiOverlays(s:Arrangement): MidiOverlay[] {
   const track=s.playlistTracks.find(t=>t.id===c.trackId);
   const channel=s.mixerChannels?.find(ch=>ch.id===track?.mixerInsert);
   const key=channel && sourceKey(channel);
-  const linked=key && s.mixerChannels?.[0]?.jdSuite?.stacks?.some(stack=>stack.members.includes(key));
+  const linked=key && (detectorKeys.has(key) || suite?.stacks?.some(stack=>stack.members.includes(key)));
   return notes.length || midi.jdInstrument ? [{name:c.name,...(linked?{stackSource:key}:{}),muted:!!c.muted||!!track?.muted,startMs:Math.round((c.startBar-1)*16*factor),...(sample?{sample}:{}),...(Object.keys(drums).length?{drums}:{}),...(midi.jdInstrument?{instrument:midi.jdInstrument}:{}),notes}] : [];
  });
 }

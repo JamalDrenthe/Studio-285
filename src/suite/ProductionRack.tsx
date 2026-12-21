@@ -81,6 +81,11 @@ export function ProductionRack({ channelId }: { channelId: number }) {
   const rack = master ? suite.master : (ch.jdRack ?? []);
   const reserved = master ? 0 : (ch.jdClassicSlots ?? 0);
   function save(next: Device[]) {
+    if (!master && next.some(d => d.sidechain && !allowedKeys.has(d.sidechain) &&
+        !rack.some(old => old.uid === d.uid && old.sidechain === d.sidechain))) {
+      warn('Choose an available detector outside this routing loop.');
+      return false;
+    }
     const updated = { ...suite, master: next };
     if (reserved + next.length > 16 || !validRack(next) || (master && !validSuite(updated))) {
       warn('Check rack limits or parameter values');
@@ -208,9 +213,11 @@ export function ProductionRack({ channelId }: { channelId: number }) {
                       onChange={(e) => update({ sidechain: e.target.value || undefined })}
                     >
                       <option value="">Internal</option>
+                      {d.sidechain && !channels.some(c=>sourceKey(c)===d.sidechain) &&
+                        <option disabled value={d.sidechain}>Missing source · No signal</option>}
                       {channels.filter(c=>master||allowedKeys.has(sourceKey(c))).map((c) => (
                         <option key={c.id} value={c.jdSourceId ?? 'insert:' + c.id}>
-                          {c.name}
+                          {c.name}{c.muted ? ' · Muted · No signal' : ''}
                         </option>
                       ))}
                     </select>

@@ -6,6 +6,7 @@ import { id, type Track } from './model';
 export function frozenTrack(origin: Track, sourceId: string, frozenId: string): Track {
   const copy = structuredClone(origin);
   copy.id = id();
+  delete copy.sharedSource;
   copy.name = 'Freeze · ' + origin.name;
   copy.mute = false;
   copy.mix.legacy = false;
