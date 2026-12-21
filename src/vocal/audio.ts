@@ -1,3 +1,4 @@
+import { measureLoopback } from './loopback';
 import {StackRouter} from '../suite/stacks';
 import {vocalRouting,plan,suiteGraph,prepareSuite,trimLatency,suiteTail,type Meter} from '../suite/graph'
 import type { SuiteTelemetryMap } from '../suite/telemetry'
@@ -611,6 +612,23 @@ export class VocalAudio {
     }
     return stream;
   }
+  private calibration?: AbortController;
+  async measureLatency(device: string) {
+    if (this.capture || this.mic || this.monitored || this.graph || this.calibration)
+      throw Error('Stop playback, monitoring and recording before measuring.');
+    const controller = this.calibration = new AbortController();
+    let stream: MediaStream | undefined;
+    try {
+      const ctx = await this.init();
+      controller.signal.throwIfAborted();
+      stream = await this.requestInput(device, ctx);
+      controller.signal.throwIfAborted();
+      return await measureLoopback(ctx, ctx.createMediaStreamSource(stream), controller.signal);
+    } finally {
+      stream?.getTracks().forEach(track => track.stop());
+      this.calibration = undefined;
+    }
+  }
   async openInput(device: string) {
     const ctx = await this.init();
     const stream = await this.requestInput(device, ctx);
@@ -886,6 +904,7 @@ export class VocalAudio {
     }
   }
   async stop() {
+    this.calibration?.abort();
     this.stopMonitoring();
     this.disposeLiveTune();
     this.revision++;

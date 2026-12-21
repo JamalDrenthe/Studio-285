@@ -141,3 +141,9 @@ Account center labels now use the English dictionary. Guest and member views exp
 ## CI · Freeze and Output
 
 Run 50705559386 exposed a null IndexedDB key during first save and a trace assertion based on one bright pixel. Wait for the session key before querying and require a multi pixel cyan stroke distinct from labels and grid even with antialiasing. Both targeted Chromium tests passed locally after the change. The preceding local subset passed 37 of 37.
+
+## REC 01 · cable loopback and grid zero
+
+In Vocal Studio open Studio menu, Settings, Measure latency with playback and monitoring stopped. Confirmation is required before two pulses. No direct monitoring or speaker routing for the return. The shared vocal capture worklet reads the selected input. Two normalized correlations must agree within 1 ms and fit the 250 ms range. Changing the selected input resets Rec shift. The menu distinguishes on, off and unknown for each browser speech filter. At grid zero the clip now skips the compensated samples while retaining the complete original recording.
+
+Unit fixtures at 44100 and 48000 Hz rejected silence, excess delay and inconsistent returns. At a 390 px viewport in Chromium the cancel path opened no stream. A synthetic 37 ms delay at 48000 Hz was measured as 37 ms. The raw stored impulse with its new clip offset was within 1 ms of 100 ms. This checks alignment in project data. Physical iPhone input, cable delay, hardware changes and audible timing still need independent measurement.

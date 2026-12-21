@@ -682,7 +682,7 @@ export default function Studio({ produce, initialCommand, initialPitch, entryAud
     }, 35);
     return () => clearInterval(timer);
   }, [running, mode, zoom]);
-  async function add(b: AudioBuffer, label: string, target: Track, start: number, recorded = false) {
+  async function add(b: AudioBuffer, label: string, target: Track, start: number, recorded = false, skip = 0) {
     if (b.duration > 590 || b.numberOfChannels > 2 || b.duration < 0.01)
       throw Error('Use mono or stereo audio between 10 ms and 9:50');
     const old = relink.current;
@@ -704,15 +704,15 @@ export default function Studio({ produce, initialCommand, initialPitch, entryAud
       message('Relinked' + storageError);
       return;
     }
-    const analysis = measure(b.getChannelData(0));
+    const analysis = measure(b.getChannelData(0).subarray(Math.round(skip*b.sampleRate)));
     const clip: Clip = {
       id: id(),
       asset: key,
       track: target.id,
       name: label,
       start,
-      offset: 0,
-      length: b.duration,
+      offset: skip,
+      length: b.duration - skip,
       trim: target.auto ? analysis.trim : 0,
       fadeIn: 0.003,
       fadeOut: 0.008,
@@ -895,13 +895,16 @@ export default function Studio({ produce, initialCommand, initialPitch, entryAud
         seek(capture.range.start);
         message(info.error??(info.completed+' complete'+(f?.takes.at(-1)?.partial?' · Partial recovered':'')+' · '+(info.saved===info.completed?'Saved locally':'Saving…')));
       } else if (b && target) {
+        // A take shifted before grid zero keeps its original asset and trims the leading delay.
+        const skip = Math.max(0, offset / 1000 - audio.from);
+        if (b.duration - skip < .01) throw Error('Take too short for Rec shift. Record a longer take.');
         relink.current = '';
         await add(
           b,
           target.name + ' · ' + String(current.current.clips.filter((x) => x.track === target.id).length + 1).padStart(2, '0'),
           target,
           Math.max(0, audio.from - offset / 1000),
-          true,
+          true, skip,
         );
       } else {
         message('Ready');
@@ -1235,9 +1238,12 @@ export default function Studio({ produce, initialCommand, initialPitch, entryAud
             <Menu size={22} />
           </button>
           <div className="v-menu-panel" id="v-studio-menu" hidden={!studioMenu}>
-            {audio.inputSettings && <p role="status">Input · {audio.inputSettings.sampleRate ?? 'Unknown'} Hz · Browser processing {['echoCancellation','autoGainControl','noiseSuppression'].filter(k=>audio.inputSettings?.[k as keyof MediaTrackSettings]===true).join(', ') || 'none reported'}</p>}
+            {audio.inputSettings && <p role="status">Input · {audio.inputSettings.sampleRate ?? 'Unknown'} Hz · Browser processing {(['echoCancellation','autoGainControl','noiseSuppression'] as const).map(key=>{
+              const enabled = audio.inputSettings?.[key];
+              return key + ' ' + (enabled === undefined ? 'unknown' : enabled ? 'on' : 'off');
+            }).join(' · ')}</p>}
             <StudioMenu id="v-studio-settings" onDismiss={() => setStudioMenu(false)}
-              input={input} devices={devices} onInput={value=>{device(value);writeStudioInputDevice(value)}}
+              input={input} devices={devices} onInput={value=>{if(value!==input) latency(0);device(value);writeStudioInputDevice(value)}}
               inputBlocked={running||locked||monitorBusy||!!monitorId} meter={<Meter node={() => audio.input} />}
               countIn={!!range.countIn} countBlocked={running} onCountIn={()=>leadIn(!range.countIn)}
               onPlugins={()=>openPluginCatalog(menuToggle.current)}
@@ -1248,6 +1254,18 @@ export default function Studio({ produce, initialCommand, initialPitch, entryAud
               })}
               onConnections={()=>useDawStore.getState().setActiveModal('mcpInspector')}
               checking={checking} checkBlocked={monitorBusy||running||(locked&&!checking)}
+              calibration={<button type="button" disabled={mode!=='idle'||monitorBusy||!!monitorId}
+                onClick={()=>{
+                  if(!confirm('Cable loopback only. Disconnect speakers and headphones, disable direct monitoring and connect line output to line input. Play two quiet test pulses?'))return;
+                  setStudioMenu(false);
+                  void run(async()=>{
+                    stopAudition(audio);
+                    message('Measuring round trip…');
+                    const ms=await audio.measureLatency(input);
+                    latency(ms);
+                    message('Loopback · Rec shift '+ms+' ms');
+                  });
+                }}>Measure latency</button>}
               onMicCheck={()=>checking?check(false):void testMic()}
               monitoring={monitorId===recordTarget.id} monitorBlocked={locked||monitorBusy}
               onMonitor={()=>void toggleMonitor(recordTarget)}

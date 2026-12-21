@@ -247,6 +247,13 @@ test('Studio layout, controls and state survive viewport changes · ' + engine, 
       const account = shell.getByRole('button', {name: 'Account center', exact: true});
       await account.waitFor();
       await horizontalFit(account, mode + ' menu');
+      if (vocal) {
+        const settings = shell.getByRole('button', {name:'Settings',exact:true});
+        if (await settings.getAttribute('aria-expanded') !== 'true') await settings.press('Space');
+        const measure = shell.getByRole('button', {name:'Measure latency',exact:true});
+        await measure.scrollIntoViewIfNeeded();
+        await horizontalFit(measure, 'Vocal latency calibration');
+      }
       await account.press('Escape');
       assert.ok(await menu.evaluate(el => document.activeElement === el));
       if (!vocal) {
