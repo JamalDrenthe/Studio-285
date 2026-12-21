@@ -25,7 +25,7 @@ import { catalog, groups } from './catalog.js';
 import { STUDIO_285_CYMATIC_PRESETS as designs } from './cymatics.js';
 import { openLane,openInsert } from './Routes';
 import { automatable } from '../suite/spec';
-import { targets, links } from './mapping';
+import { designValue, targets, links } from './mapping';
 import { ControlLearn } from '../suite/ControlLearn';
 import { Stage } from './Stage';
 import './booth.css';
@@ -127,7 +127,7 @@ export default function Booth({
     preview = feed === 'Design preview';
   const keys = links[idx] ?? [],
     values = scene.controls.map((c, i) =>
-      Math.min(c.max, Math.max(c.min, fx?.params[keys[i]] ?? settings[idx][i])),
+      Math.min(c.max, Math.max(c.min, fx && keys[i] ? designValue(fx.id, keys[i], fx.params[keys[i]]) : settings[idx][i])),
     );
   function focus(i: number, d?: Device) {
     choose(i);
@@ -363,10 +363,10 @@ export default function Booth({
               </div>}
               <Stage {...{ values, mode, shape, medium, four, source, preview, output }} index={idx}
                 muted={output&&(!fx?.enabled||(!master&&!route.tracks[slot]?.length))}/>
-              <p>{output?"2D shows both channels. Rotate the 3D trace to compare left, right and time. In 4D the last 16 traces fade from mint to violet.":scene.description}</p>
+              <p>{fx && !output && [15,17,18,41,42,59,62].includes(idx) ? "Design illustration. RACK controls change audio. VISUAL controls affect only the illustration. Use Output scope to measure the signal." : output?"2D shows both channels. Rotate the 3D trace to compare left, right and time. In 4D the last 16 traces fade from mint to violet.":scene.description}</p>
               {!id&&!cym&&idx!==52&&<Program key={idx} mode={scene.name} locked={locked} render={()=>vocal?vocal.audio.export(vocal.p):dawAudioEngine.exportArrangementWav()}/>}
               {idx===52&&!vocal&&<button disabled={locked} onClick={()=>{close();startAiMix(undefined,true)}}>Open local AI Mix review</button>}
-              {fx && scene.controls.some((c, i) => keys[i] && values[i] !== fx.params[keys[i]]) && (
+              {fx && scene.controls.some((c, i) => keys[i] && values[i] !== designValue(fx.id,keys[i],fx.params[keys[i]])) && (
                 <p>Some values exceed the scene scale. Rack values are preserved.</p>
               )}
             </>
@@ -542,10 +542,11 @@ export default function Booth({
                       <i
                         style={{ transform: 'rotate(' + (-140 + (280 * (n - min)) / (max - min)) + 'deg)' }}
                       />
-                      {field ? field[0] : c.label} · {n}
+                      {field ? field[0] : c.label} · {field?.[5]?.[n] ?? n}
                       {field ? '' : c.unit}
                       <input
                         aria-label={field ? field[0] : c.label}
+                        aria-valuetext={field?.[5]?.[n]}
                         type="range"
                         min={min}
                         max={max}

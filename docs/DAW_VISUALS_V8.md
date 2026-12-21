@@ -125,3 +125,7 @@ The new interrupted permission test passed at 44.1 kHz, but the wider local suit
 ## TRACK 01 · Production Playlist
 
 Click the track number or name, or use the header context menu. Search and preview JD instruments using the existing audition path. Replacement applies to all MIDI clips on the track. Deletion shows clip, note, automation, rack and send counts, leaves shared mixer channels intact and detaches clip anchors. Linked Vocal tracks are protected from deletion here. Playback and MIDI export now identify the legacy rhythm and piano rows by id rather than by their changing array positions. Chromium verified preview without state mutation, replacing two clips, cancel, delete and two exact undo steps including notes, tracks, names, colours, FX and sends. The dialog fit 320, 390, 768 and 1440 widths. This test did not cover creation inside a Music folder, drag replacement or round trips to Vocal Studio.
+
+## CYM and NODE · Studio Desk
+
+All 51 unique rack targets among the 63 designs now expose at least one directly linked desk control, with 119 links in total. Added DeClick, Vocoder, Vocal Align, Dither, Auto Master, Smart Dynamics and Legacy. Dither displays its real 16, 20 and 24 bit choices. Artwork conversions leave stored values unchanged. Design preview and visual controls remain separate from meters. Catalog targets without an insert do not claim DSP. Chromium added, edited, checked the matching rack parameter and removed each of the seven in both workspaces. Unit tests checked both boundaries of each mapped parameter.

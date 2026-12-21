@@ -24,6 +24,36 @@ test(
         await search.press('Enter');
         const booth = page.locator('dialog.jb');
         const hit = (name) => booth.getByRole('button', { name, exact: true }).click();
+        await hit('Studio Booth');
+        for (const [name, label] of [
+          ['JD DeClick', 'Spike level'],
+          ['JD Vocoder', 'Carrier Hz'],
+          ['JD Vocal Align', 'Offset ms'],
+          ['JD Dither', 'Target'],
+          ['JD Auto Master · RMS', 'Mix %'],
+          ['JD Smart Dynamics', 'Mix %'],
+          ['JD Legacy Vocal Rack ≈', 'Strength %'],
+        ]) {
+          await booth.getByLabel('Search FX').fill(name);
+          await booth.locator('.jb-list button').first().click();
+          await hit('Add ' + name);
+          const knob = booth.locator('.jb-dials').getByRole('slider', { name: label, exact: true });
+          const old = await knob.inputValue();
+          await knob.press(label === 'Mix %' ? 'ArrowLeft' : 'ArrowRight');
+          assert.notEqual(await knob.inputValue(), old);
+          if (label === 'Target') assert.equal(await knob.getAttribute('aria-valuetext'), '20 bit');
+          await booth.getByText('Rack parameters', { exact: true }).click();
+          const control = booth
+            .locator('details[open] label')
+            .filter({ hasText: label })
+            .locator('input[type=range]')
+            .first();
+          assert.equal(await control.inputValue(), await knob.inputValue());
+          await booth.getByText('Rack parameters', { exact: true }).click();
+          await hit('Remove');
+        }
+        await booth.getByLabel('Search FX').fill('Cymatics');
+        await booth.locator('.jb-list button').first().click();
         await hit('Node Matrix · 63');
         await hit('Radial');
         const graph = booth.locator('.jb-map-frame');
@@ -61,40 +91,40 @@ test(
         await booth.locator('.jd-block summary').click();
         await hit('Create block');
         await hit('Duplicate block');
-        assert.equal(await instance.locator('option').count(),3);
-        assert.equal(await instance.inputValue(),uid);
+        assert.equal(await instance.locator('option').count(), 3);
+        assert.equal(await instance.inputValue(), uid);
         await hit('Whole track');
         await hit('Output scope');
         await booth.locator('canvas[data-drawn="silent"]').waitFor();
-        assert.match(await booth.locator('.jb-stage output').innerText(),/No signal/);
+        assert.match(await booth.locator('.jb-stage output').innerText(), /No signal/);
         await hit('Design');
         await booth.locator('canvas[data-drawn="compressor"]').waitFor();
-        assert.equal(await instance.inputValue(),uid);
+        assert.equal(await instance.inputValue(), uid);
         await hit('Open in Studio');
         const editor = page.locator(
           vocal ? 'dialog.js-editor[open]' : 'details.jd-rack[open] details[data-slot-uid][open]',
         );
         await editor.waitFor();
         assert.equal(await editor.getAttribute('data-slot-uid'), uid);
-        if(!vocal){
-          await page.getByRole('tab',{name:'Playlist',exact:true}).click();
+        if (!vocal) {
+          await page.getByRole('tab', { name: 'Playlist', exact: true }).click();
           await page.locator('.jd-block-list summary').click();
-          const block=page.getByRole('button',{name:'Edit JD Compressor block'});
-          const rect=await block.boundingBox();
-          const before=await block.innerText();
-          await page.mouse.move(rect.x+rect.width/2,rect.y+rect.height/2);
+          const block = page.getByRole('button', { name: 'Edit JD Compressor block' });
+          const rect = await block.boundingBox();
+          const before = await block.innerText();
+          await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2);
           await page.mouse.down();
-          await page.mouse.move(rect.x+rect.width/2+80,rect.y+rect.height/2,{steps:5});
+          await page.mouse.move(rect.x + rect.width / 2 + 80, rect.y + rect.height / 2, { steps: 5 });
           await page.mouse.up();
-          assert.notEqual(await block.innerText(),before);
+          assert.notEqual(await block.innerText(), before);
           await page.keyboard.press('Control+z');
-          assert.equal(await block.innerText(),before);
-          await block.click({button:'right'});
-          const actions=page.getByRole('dialog',{name:'Effect block actions'});
-          await actions.getByRole('button',{name:'Copy block'}).click();
-          assert.equal(await block.count(),2);
+          assert.equal(await block.innerText(), before);
+          await block.click({ button: 'right' });
+          const actions = page.getByRole('dialog', { name: 'Effect block actions' });
+          await actions.getByRole('button', { name: 'Copy block' }).click();
+          assert.equal(await block.count(), 2);
           await page.keyboard.press('Control+z');
-          assert.equal(await block.count(),1);
+          assert.equal(await block.count(), 1);
         }
         await page.close();
       }
