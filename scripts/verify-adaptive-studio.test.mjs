@@ -152,6 +152,15 @@ test('Studio layout, controls and state survive viewport changes · ' + engine, 
       const pane=vocal?'Vocal racks':'Browser';
       const position=shell.getByLabel(pane+' position',{exact:true});
       if(!vocal)await shell.getByRole('tab',{name:'Playlist',exact:true}).click();
+      if(!vocal){
+        await shell.getByRole('button',{name:/^Track actions /}).first().click();
+        const actions=page.getByRole('dialog').filter({hasText:'rack effects'});
+        for (const width of [320,390,768,1440]){
+          await page.setViewportSize({width,height:844});
+          await horizontalFit(actions,'Track actions '+width);
+        }
+        await actions.getByRole('button',{name:'Cancel',exact:true}).click();
+      }
       await position.selectOption('Float',{timeout:6000});
       const floating=shell.locator('aside[data-jd-dock="Float"]');
       await floating.waitFor({timeout:5000});
@@ -235,9 +244,16 @@ test('Studio layout, controls and state survive viewport changes · ' + engine, 
 
       await page.setViewportSize({width: 320, height: 660});
       await menu.press('Space');
-      const account = shell.getByRole('button', {name: 'Accountcentrum', exact: true});
+      const account = shell.getByRole('button', {name: 'Account center', exact: true});
       await account.waitFor();
       await horizontalFit(account, mode + ' menu');
+      if (vocal) {
+        const settings = shell.getByRole('button', {name:'Settings',exact:true});
+        if (await settings.getAttribute('aria-expanded') !== 'true') await settings.press('Space');
+        const measure = shell.getByRole('button', {name:'Measure latency',exact:true});
+        await measure.scrollIntoViewIfNeeded();
+        await horizontalFit(measure, 'Vocal latency calibration');
+      }
       await account.press('Escape');
       assert.ok(await menu.evaluate(el => document.activeElement === el));
       if (!vocal) {

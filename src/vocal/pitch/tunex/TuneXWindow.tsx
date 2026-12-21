@@ -1,5 +1,5 @@
 import { uiEn } from '../../../i18n/en';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   ChevronDown,
@@ -166,8 +166,8 @@ export function TuneXWindow({
   const previewNodeRef = useRef<AudioBufferSourceNode | null>(null);
   const rafRef = useRef(0);
 
-  // Open non-blocking modal dialog so transport & studio remain usable
-  useEffect(() => {
+  // Set native focus before the first paint so an immediate Escape reaches the dialog.
+  useLayoutEffect(() => {
     const el = dialogRef.current;
     if (el && !el.open) el.showModal();
     return () => {

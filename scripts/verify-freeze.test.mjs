@@ -36,9 +36,10 @@ test('Freeze and bounce roundtrip', { timeout: 45000 }, async () => {
     const current = () =>
       page.evaluate(async () => {
         const get = (r) => new Promise((resolve) => (r.onsuccess = () => resolve(r.result)));
+        const key = localStorage.getItem('vocal.last');
+        if (!key) return [];
         const db = await get(indexedDB.open('Studio285-vocal'));
         try {
-          const key = localStorage.getItem('vocal.last');
           const p = await get(db.transaction('sessions').objectStore('sessions').get(key));
           return p?.clips ?? [];
         } finally {

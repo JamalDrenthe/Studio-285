@@ -104,8 +104,10 @@ test(
       await btn('Save to Firebase').click();
       await status('Preset synced');
       await page.locator('.v-files input[type=checkbox]').check();
+      assert.equal(files.size,0,'Checking consent must not upload audio');
       await btn('Back up session').click();
       await status('Session backed up');
+      assert.equal(await page.locator('.v-files input[type=checkbox]').isChecked(),false,'Consent is per backup');
       assert.equal(files.size, 1);
       await btn('New session').click();
       await btn('Midnight Session').click();

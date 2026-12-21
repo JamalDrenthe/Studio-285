@@ -1,3 +1,4 @@
+import { VocalAudio } from './vocal/audio';
 import Studio from './vocal/Studio';
 import type { VocalEntryCommand } from './components/shared/StudioMenu';
 import {FloatingCopilot} from './components/ai/FloatingCopilot';
@@ -10,6 +11,7 @@ const Production = lazy(() => import('./Production'));
 export default function App() {
   const [pitchId,requestPitch]=useState<string>()
   const [vocal, setVocal] = useState(!new URLSearchParams(location.search).has('production'));
+  const [armedAudio, setArmedAudio] = useState<VocalAudio>();
   const [recorderCommand,setRecorderCommand]=useState<VocalEntryCommand | undefined>();
   const setSunoStatus = useDawStore((s) => s.setSunoStatus);
   const setLyriaStatus = useDawStore((s) => s.setLyriaStatus);
@@ -96,19 +98,29 @@ export default function App() {
   }, [setAiAssets, setAiJob, setLyriaStatus, setSunoStatus, setTelemetry, vocal]);
 
   return <>
-    {vocal ? <Studio initialPitch={pitchId} produce={() => {setRecorderCommand(undefined);setVocal(false);}} initialCommand={recorderCommand} /> :
+    {vocal ? <Studio entryAudio={armedAudio} initialPitch={pitchId} produce={() => {setArmedAudio(undefined);setRecorderCommand(undefined);setVocal(false);}} initialCommand={recorderCommand} /> :
     <Suspense fallback={<p>Loading Production…</p>}>
       <Production
         vocal={(command,clipId) => {
           dawAudioEngine.stop();
+          // Unlock the same VocalAudio instance inside the user gesture, before project sync.
+          const entry = command && ['record','input','micCheck','monitor'].includes(command)
+            ? new VocalAudio() : undefined;
+          const ready = entry?.init().then(() => null, error => ({ error }));
           void import('./vocal/linkedProduction').then(async ({syncActiveProductionToVocal}) => {
             const synced=await syncActiveProductionToVocal(true);
             if(clipId&&!synced)throw Error('Save a project with a local audio clip before editing pitch.');
+            const failed = await ready;
+            if (failed) throw failed.error;
+            setArmedAudio(entry);
             requestPitch(clipId);
             dawAudioEngine.releaseLinkedVocalAudio();
             setRecorderCommand(command);
             setVocal(true);
-          }).catch(e => useDawStore.setState({samplePlaybackWarning:e instanceof Error ? e.message : 'Project sync failed.'}));
+          }).catch(e => {
+            void entry?.ctx?.close().catch(() => {});
+            useDawStore.setState({samplePlaybackWarning:e instanceof Error ? e.message : 'Project sync failed.'});
+          });
         }}
       />
     </Suspense>}

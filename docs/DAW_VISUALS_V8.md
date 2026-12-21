@@ -113,3 +113,51 @@ The previous Freeze path copied active Tune X harmony after VocalAudio.prepare h
 ## Browser selector correction
 
 Run 50673148468 exposed eight browser tests and the synthetic cloud recovery scenario waiting for old Dutch control names. Updated the exact selectors for the current interface, retaining the actions, assertions and timeouts. All nine scripts passed node syntax checks. The earlier anchor run 50672857047 passed 329 executions. The Freeze build passed 27 focused local tests before restoring these additional GitHub fixtures for local verification.
+
+## REC 01 · microphone recovery
+
+Main 5a8dec7 passed 332 executions. A live domain check opened Studio Booth, switched from Vocal Studio to Production and opened Node Matrix and Flow. Follow up work starts here. The monitor previously did not feed the input analyser. Mic check had no connected downstream sink. Both now feed a silent sink and a visible footer meter. The existing VocalAudio instance is unlocked by the Production gesture before linked project sync. It uses the hardware context rate for realtime work, retains the offline export rate and checks the context again after permission. Chromium with a simulated suspend during getUserMedia showed a nonzero meter in monitoring, capture and Production mic check, stored the take, reloaded and released streams. Physical iPhone microphone, route interruptions and measured loopback offset remain unverified.
+
+## REC 01 · sample rate correction
+
+The new interrupted permission test passed at 44.1 kHz, but the wider local suite detected that this also changed Dry WAV from the established 48 kHz format. Restored the existing 48 kHz context setting while retaining recovery, silent metering and gesture handling. The unchanged Vocal session export assertion and the new capture test both passed together. This supersedes the hardware rate choice in the previous entry.
+
+## TRACK 01 · Production Playlist
+
+Click the track number or name, or use the header context menu. Search and preview JD instruments using the existing audition path. Replacement applies to all MIDI clips on the track. Deletion shows clip, note, automation, rack and send counts, leaves shared mixer channels intact and detaches clip anchors. Linked Vocal tracks are protected from deletion here. Playback and MIDI export now identify the legacy rhythm and piano rows by id rather than by their changing array positions. Chromium verified preview without state mutation, replacing two clips, cancel, delete and two exact undo steps including notes, tracks, names, colours, FX and sends. The dialog fit 320, 390, 768 and 1440 widths. This test did not cover creation inside a Music folder, drag replacement or round trips to Vocal Studio.
+
+## CYM and NODE · Studio Desk
+
+All 51 unique rack targets among the 63 designs now expose at least one directly linked desk control, with 119 links in total. Added DeClick, Vocoder, Vocal Align, Dither, Auto Master, Smart Dynamics and Legacy. Dither displays its real 16, 20 and 24 bit choices. Artwork conversions leave stored values unchanged. Design preview and visual controls remain separate from meters. Catalog targets without an insert do not claim DSP. Chromium added, edited, checked the matching rack parameter and removed each of the seven in both workspaces. Unit tests checked both boundaries of each mapped parameter.
+
+## PERF 01 · output continuity
+
+The test starts with no insert chain, then connects an EQ and compressor in the same context. A test worklet before the silent sink checks output frame continuity and nonzero finite peaks while the 440 Hz tone runs. Local Chromium observed 4288 audio blocks in six open and folded 2D, 3D and 4D runs at 48 kHz with zero missing frame indices or invalid blocks. Median drawing interval was 50 ms, p95 was 50 to 53 ms. JS heap snapshots ranged from 10.8 to 16.4 MB, not a long duration leak check. Bringing another tab forward produced zero hidden events in this headless run, so genuine background operation and physical underruns remain unverified.
+
+## BACKUP 01 and I18N 01 · private audio
+
+Account center labels now use the English dictionary. Guest and member views explain that automatic audio backup is off. Vocal Studio keeps cloud preset access and only offers the manual session backup to the existing owner identity. Server checks remain authoritative. Reset the consent checkbox when changing sessions, closing the session dialog or starting a backup. Added emulator assertions that checking the box does not itself upload anything and consent resets. No member quota or automatic upload is enabled. Plan section 11 requires owner decisions on eligibility and cost, isolated quota enforcement and privacy terms before activation.
+
+## CI · Freeze and Output
+
+Run 50705559386 exposed a null IndexedDB key during first save and a trace assertion based on one bright pixel. Wait for the session key before querying and require a multi pixel cyan stroke distinct from labels and grid even with antialiasing. Both targeted Chromium tests passed locally after the change. The preceding local subset passed 37 of 37.
+
+## REC 01 · cable loopback and grid zero
+
+In Vocal Studio open Studio menu, Settings, Measure latency with playback and monitoring stopped. Confirmation is required before two pulses. No direct monitoring or speaker routing for the return. The shared vocal capture worklet reads the selected input. Two normalized correlations must agree within 1 ms and fit the 250 ms range. Changing the selected input resets Rec shift. The menu distinguishes on, off and unknown for each browser speech filter. At grid zero the clip now skips the compensated samples while retaining the complete original recording.
+
+Unit fixtures at 44100 and 48000 Hz rejected silence, excess delay and inconsistent returns. At a 390 px viewport in Chromium the cancel path opened no stream. A synthetic 37 ms delay at 48000 Hz was measured as 37 ms. The raw stored impulse with its new clip offset was within 1 ms of 100 ms. This checks alignment in project data. Physical iPhone input, cable delay, hardware changes and audible timing still need independent measurement.
+
+## TRACK 01 · Music folder
+
+A Production Channel Rack with folder stacks offers each member insert as an explicit destination. The selector names the insert, warns that processing and sends are shared and defaults to automatic assignment. No extra mixer channel is created. Chromium selected the Music folder at an existing compressed insert, checked the selector at 320, 390, 768 and 1250 px, added a ChiptuneSynth, replaced it with Electrik Keys, deleted the track and restored all three snapshots by undo. The separate two clip test retains the original note and mix settings. Cross studio persistence is a separate LINK check.
+
+## Tune X · immediate Escape
+
+The local 39 test run exposed an intermittent Escape failure. The browser could see the preset before the native dialog acquired focus. Open the dialog in a layout effect, and explicitly assert native open state and keyboard focus after reopening. The focused test passed three consecutive runs covering desktop, 320 px portrait and 667 px landscape, including the expanded editor.
+
+## LINK 01 · MIDI and Production integration
+
+The Vocal MIDI path previously bypassed all stack gains. Preserve the source key for a grouped Production insert and route the aligned output through the existing StackRouter. Folding also hides the linked MIDI row. Group metadata alone must not trigger MIDI reconstruction. A Chromium fixture opened a linked session, added pitch 67 to pitch 60 through the Piano Roll store, saved and read it from IndexedDB and rendered it in Vocal Studio. The active signal peaked above 0.001 and the muted Drums group below 0.000001. The saved Production group remained unmuted and both notes and the clip id survived reopening the linked project. Multiple audio tracks sharing a detector remain a separate case.
+
+Run 50706825588 isolated a remaining Production toolbar assertion waiting for the old Dutch account label. Updated that exact selector and verified desktop and mobile locally. The previous missing key and scope failures did not recur on that run. Recheck all GitHub jobs for the current PR head before release.

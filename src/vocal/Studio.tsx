@@ -1,3 +1,4 @@
+import { accountEn } from '../i18n/en';
 import { uiEn } from '../i18n/en';
 import {followVocalClips} from './anchors';
 import {Dock} from "../booth/Dock";
@@ -126,8 +127,8 @@ function download(blob: Blob, name: string, extension = '.wav') {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 type Mode = 'idle' | 'busy' | 'play' | 'record';
-export default function Studio({ produce, initialCommand, initialPitch }: { initialPitch?:string;  produce: () => void; initialCommand?:VocalEntryCommand }) {
-  const [audio] = useState(() => new VocalAudio()),
+export default function Studio({ produce, initialCommand, initialPitch, entryAudio }: { entryAudio?:VocalAudio; initialPitch?:string;  produce: () => void; initialCommand?:VocalEntryCommand }) {
+  const [audio] = useState(() => entryAudio ?? new VocalAudio()),
     [p, set] = useState(session),
     [selected, select] = useState(''),
     [cid, pick] = useState('');
@@ -500,6 +501,7 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
     }
     if (next !== untouchedStarter.current) await saveSession(next);
   }
+  useEffect(()=>consent(false),[p.id]);
   async function open(next: Session, lib = undefined as Awaited<ReturnType<typeof restore>> | undefined) {
     lib ??= await restore(next);
     audio.stopMonitoring();
@@ -680,7 +682,7 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
     }, 35);
     return () => clearInterval(timer);
   }, [running, mode, zoom]);
-  async function add(b: AudioBuffer, label: string, target: Track, start: number, recorded = false) {
+  async function add(b: AudioBuffer, label: string, target: Track, start: number, recorded = false, skip = 0) {
     if (b.duration > 590 || b.numberOfChannels > 2 || b.duration < 0.01)
       throw Error('Use mono or stereo audio between 10 ms and 9:50');
     const old = relink.current;
@@ -702,15 +704,15 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
       message('Relinked' + storageError);
       return;
     }
-    const analysis = measure(b.getChannelData(0));
+    const analysis = measure(b.getChannelData(0).subarray(Math.round(skip*b.sampleRate)));
     const clip: Clip = {
       id: id(),
       asset: key,
       track: target.id,
       name: label,
       start,
-      offset: 0,
-      length: b.duration,
+      offset: skip,
+      length: b.duration - skip,
       trim: target.auto ? analysis.trim : 0,
       fadeIn: 0.003,
       fadeOut: 0.008,
@@ -893,13 +895,16 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
         seek(capture.range.start);
         message(info.error??(info.completed+' complete'+(f?.takes.at(-1)?.partial?' · Partial recovered':'')+' · '+(info.saved===info.completed?'Saved locally':'Saving…')));
       } else if (b && target) {
+        // A take shifted before grid zero keeps its original asset and trims the leading delay.
+        const skip = Math.max(0, offset / 1000 - audio.from);
+        if (b.duration - skip < .01) throw Error('Take too short for Rec shift. Record a longer take.');
         relink.current = '';
         await add(
           b,
           target.name + ' · ' + String(current.current.clips.filter((x) => x.track === target.id).length + 1).padStart(2, '0'),
           target,
           Math.max(0, audio.from - offset / 1000),
-          true,
+          true, skip,
         );
       } else {
         message('Ready');
@@ -1233,9 +1238,12 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
             <Menu size={22} />
           </button>
           <div className="v-menu-panel" id="v-studio-menu" hidden={!studioMenu}>
-            {audio.inputSettings && <p role="status">Input · {audio.inputSettings.sampleRate ?? 'Unknown'} Hz · Browser processing {['echoCancellation','autoGainControl','noiseSuppression'].filter(k=>audio.inputSettings?.[k as keyof MediaTrackSettings]===true).join(', ') || 'none reported'}</p>}
+            {audio.inputSettings && <p role="status">Input · {audio.inputSettings.sampleRate ?? 'Unknown'} Hz · Browser processing {(['echoCancellation','autoGainControl','noiseSuppression'] as const).map(key=>{
+              const enabled = audio.inputSettings?.[key];
+              return key + ' ' + (enabled === undefined ? 'unknown' : enabled ? 'on' : 'off');
+            }).join(' · ')}</p>}
             <StudioMenu id="v-studio-settings" onDismiss={() => setStudioMenu(false)}
-              input={input} devices={devices} onInput={value=>{device(value);writeStudioInputDevice(value)}}
+              input={input} devices={devices} onInput={value=>{if(value!==input) latency(0);device(value);writeStudioInputDevice(value)}}
               inputBlocked={running||locked||monitorBusy||!!monitorId} meter={<Meter node={() => audio.input} />}
               countIn={!!range.countIn} countBlocked={running} onCountIn={()=>leadIn(!range.countIn)}
               onPlugins={()=>openPluginCatalog(menuToggle.current)}
@@ -1246,6 +1254,18 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
               })}
               onConnections={()=>useDawStore.getState().setActiveModal('mcpInspector')}
               checking={checking} checkBlocked={monitorBusy||running||(locked&&!checking)}
+              calibration={<button type="button" disabled={mode!=='idle'||monitorBusy||!!monitorId}
+                onClick={()=>{
+                  if(!confirm('Cable loopback only. Disconnect speakers and headphones, disable direct monitoring and connect line output to line input. Play two quiet test pulses?'))return;
+                  setStudioMenu(false);
+                  void run(async()=>{
+                    stopAudition(audio);
+                    message('Measuring round trip…');
+                    const ms=await audio.measureLatency(input);
+                    latency(ms);
+                    message('Loopback · Rec shift '+ms+' ms');
+                  });
+                }}>Measure latency</button>}
               onMicCheck={()=>checking?check(false):void testMic()}
               monitoring={monitorId===recordTarget.id} monitorBlocked={locked||monitorBusy}
               onMonitor={()=>void toggleMonitor(recordTarget)}
@@ -1572,7 +1592,7 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
                   pitch={(take,source)=>{audio.assets.set(take.asset,source);pitchTake({folder:f,take,source})}}/>)}
                 </Fragment>
               ))}
-              {p.midiOverlays?.map((o,i)=>(
+              {p.midiOverlays?.map((o,i)=>o.stackSource && foldedSources.has(o.stackSource) ? null : (
                 <div className="v-track v-midi-row" style={tint(o.instrument ? INSTRUMENT_CATALOG[o.instrument.id].color : '#60d7cd')} data-vocal-midi={o.name} key={i}>
                   <div className="v-label">
                     <span><Music2 size={16}/></span>
@@ -1904,7 +1924,11 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
         {audio.cancel && <button onClick={() => audio.cancel?.()}>Cancel render</button>}
         <i />
         <span role={writing === 'Save failed' ? 'alert' : undefined}>{writing}</span>
-        <span>48 kHz · Stereo</span>
+        {(checking || monitorId || mode === 'record' || waiting.current) &&
+          <div role="group" aria-label="Microphone level" style={{width:72, flexShrink:0}}>
+            <Meter node={() => audio.input} />
+          </div>}
+        <span>{audio.ctx ? audio.ctx.sampleRate / 1000 + ' kHz' : '48 kHz export'} · Stereo</span>
         <span>Vocal Studio 2</span>
       </footer>
       {toolsOpen&&<SessionTools launch={(clip,req)=>{pick(clip.id);select(clip.track);seek(clip.start);tools(false);suite(req)}} p={p} c={c} t={t} audio={audio} target={recordTarget} close={()=>tools(false)} change={next=>{change(next);tools(false)}}
@@ -2042,7 +2066,7 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
           }}
         />
       )}
-      <dialog ref={dialog} className="v-files">
+      <dialog ref={dialog} className="v-files" onClose={()=>consent(false)}>
         <div className="v-row">
           <h3 className="v-grow">Vocal sessions</h3>
           <button onClick={() => dialog.current?.close()}>
@@ -2259,25 +2283,26 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
             Private cloud
           </h4>
           {!user ? (
-            <p>Sign in via Account to sync presets. Audio backup requires owner access.</p>
+            <p>{accountEn.guest}</p>
           ) : (
             <>
-              <label>
+              {ownerUid===user ? <label>
                 <input type="checkbox" checked={rights} onChange={(e) => consent(e.target.checked)} /> I own
                 this audio and want a private R2 backup
-              </label>
+              </label> : <p>{accountEn.restricted}</p>}
               <div className="v-row">
-                <button
+                {ownerUid===user && <button
                   disabled={locked || !rights}
                   onClick={() =>
                     void run(async () => {
+                      consent(false);
                       await backup(p, audio.assets, user);
                       message('Session backed up');
                     })
                   }
                 >
                   Back up session
-                </button>
+                </button>}
                 {p.midiOverlays?.length && ownerUid ? <button disabled={locked}
                   onClick={()=>void run(async()=>{
                     await saveMidiBackup(p,ownerUid);

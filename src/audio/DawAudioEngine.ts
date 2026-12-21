@@ -822,8 +822,8 @@ class DawAudioEngine {
     for(const voice of this.tempoVoices) if(voice.at<=rawTime&&hasWholeStep)
       voice.set(map.bpmAtTick(tick)/voice.sourceBpm,Math.max(this.ctx.currentTime,rawTime));
 
-    const kickTrackActive = !state.playlistTracks[0]?.muted;
-    const percTrackActive = !state.playlistTracks[1]?.muted;
+    const kickTrackActive = !state.playlistTracks.find(track=>track.id===1)?.muted;
+    const percTrackActive = !state.playlistTracks.find(track=>track.id===2)?.muted;
     const rackSolo=state.stepRows.some(row=>row.solo);
     if (hasWholeStep && (state.transportMode === 'pat' || (state.legacyRackInSong && state.lowLightSource !== 'original'))) state.stepRows.forEach((row) => {
       if (row.muted || (rackSolo && !row.solo)) return;
@@ -848,7 +848,7 @@ class DawAudioEngine {
     const pianoClips = state.playlistClips.filter(clip => clip.pianoRoll && !clip.midi);
     const pianoSteps: number[] = [];
     if (!pianoClips.length && !state.pianoRollNotes.some(n => n.voice)) {
-      if (!state.playlistTracks[6]?.muted) pianoSteps.push(stepIn64);
+      if (!state.playlistTracks.find(track=>track.id===7)?.muted) pianoSteps.push(stepIn64);
     } else if (state.transportMode === 'pat') {
       pianoSteps.push(stepIn64);
     } else {

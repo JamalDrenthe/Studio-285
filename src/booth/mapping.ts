@@ -83,7 +83,10 @@ export const links: Record<number, string[]> = {
   12: ['formant', '', 'mix'],
   13: ['transpose', 'formant', 'mix'],
   14: ['', 'reduction'],
+  15: ['jump', '', 'mix'],
   16: ['cutoff', '', 'mix'],
+  17: ['', 'carrierHz', '', '', '', 'mix'],
+  18: ['mix', 'offsetMs'],
   19: ['cutoff', '', 'mix'],
   20: ['rate', '', 'mix'],
   21: ['rate', '', '', 'depth'],
@@ -106,10 +109,23 @@ export const links: Record<number, string[]> = {
   38: ['drive', 'ceiling', 'release'],
   39: ['bass', '', 'treble'],
   40: ['', '', 'mix', 'frequency'],
+  41: ['bits', '', 'mix'],
+  42: ['', '', 'mix'],
   53: ['', '', 'mix'],
   54: ['amount', 'threshold'],
   55: ['', 'amount'],
   56: ['', 'amount', 'mix'],
   57: ['amount'],
   58: ['amount', '', '', 'cutoff'],
+  59: ['mix'],
+  62: ['', '', '', 'mix', 'amount'],
 };
+
+// Project units stay in the rack. Only the artwork receives these conversions.
+export function designValue(id: DeviceId, key: string, value: number) {
+  if (id === 'jd-dither' && key === 'bits') return 16 + 4 * value;
+  if (id === 'jd-vocoder' && key === 'carrierHz') return (100 * (value - 50)) / 390;
+  if (id === 'jd-declick' && key === 'jump') return (100 * (1 - value)) / 0.99;
+  if (id === 'jd-vocal-align' && key === 'offsetMs') return Math.max(1, Math.abs(value));
+  return value;
+}

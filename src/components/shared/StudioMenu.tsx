@@ -26,6 +26,7 @@ type Props = {
   onConnections: () => void;
   checking?: boolean;
   onMicCheck: () => void;
+  calibration?: ReactNode;
   checkBlocked?: boolean;
   monitoring?: boolean;
   onMonitor: () => void;
@@ -35,7 +36,7 @@ type Props = {
 export function StudioMenu({
   id, input, devices, onInput, inputBlocked, meter, onDismiss, onPlugins, onSessionTools, sessionBlocked,
   countIn, onCountIn, countBlocked, onExport, exportBlocked, exportStatus, onConnections,
-  checking, onMicCheck, checkBlocked, monitoring, onMonitor, monitorBlocked,
+  calibration, checking, onMicCheck, checkBlocked, monitoring, onMonitor, monitorBlocked,
 }: Props) {
   const [settings, setSettings] = useState(false);
   return <>
@@ -67,6 +68,7 @@ export function StudioMenu({
       <button type="button" aria-pressed={Boolean(monitoring)} title="Use headphones to prevent feedback" disabled={monitorBlocked} onClick={onMonitor}>
         <Headphones size={16} aria-hidden="true" /> {monitoring ? 'Monitor on' : 'Monitor'}
       </button>
+      {calibration}
     </div>
     {exportStatus && <p role="status">{exportStatus}</p>}
   </>;

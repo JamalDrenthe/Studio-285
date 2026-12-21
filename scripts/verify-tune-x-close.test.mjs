@@ -32,6 +32,7 @@ test('JD Tune X close is visible in narrow layouts, preserves settings, and stil
       await close.click();
       await dialog.waitFor({state:'hidden'});
       const reopened=await open();
+      assert.ok(await reopened.evaluate(el=>el.open&&el.contains(document.activeElement)), 'Tune X opens with keyboard focus');
       assert.equal(await reopened.getByRole('combobox',{name:'Preset',exact:true}).inputValue(),initial);
       await page.keyboard.press('Escape');
       await reopened.waitFor({state:'hidden'});

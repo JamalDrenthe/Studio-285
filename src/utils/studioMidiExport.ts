@@ -53,7 +53,7 @@ export function buildStudioMidi(project:MidiExportProject, pattern=false):Uint8A
  for(const n of piano){const step=Math.round(n.startStep),group=byStep.get(step)??[];group.push(n);byStep.set(step,group);}
  const byClip=new Map<string,typeof piano>();
  for(const n of project.pianoRollNotes)if(!n.muted&&n.midiClipId){const group=byClip.get(n.midiClipId)??[];group.push(n);byClip.set(n.midiClipId,group);}
- if(pattern||(!project.playlistClips.some(c=>c.pianoRoll&&!c.midi)&&!piano.some(n=>n.voice)&&!project.playlistTracks[6]?.muted)){
+ if(pattern||(!project.playlistClips.some(c=>c.pianoRoll&&!c.midi)&&!piano.some(n=>n.voice)&&!project.playlistTracks.find(track=>track.id===7)?.muted)){
   const content:Event[]=[];for(const n of piano)note(content,n.startStep,n.durationSteps,n.pitch,n.velocity,n.voice==='sub'?1:0);
   if(content.length)tracks.push(track('Piano Roll',content));
  }
