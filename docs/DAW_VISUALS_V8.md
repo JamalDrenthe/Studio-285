@@ -113,3 +113,7 @@ The previous Freeze path copied active Tune X harmony after VocalAudio.prepare h
 ## Browser selector correction
 
 Run 50673148468 exposed eight browser tests and the synthetic cloud recovery scenario waiting for old Dutch control names. Updated the exact selectors for the current interface, retaining the actions, assertions and timeouts. All nine scripts passed node syntax checks. The earlier anchor run 50672857047 passed 329 executions. The Freeze build passed 27 focused local tests before restoring these additional GitHub fixtures for local verification.
+
+## REC 01 · microphone recovery
+
+Main 5a8dec7 passed 332 executions. A live domain check opened Studio Booth, switched from Vocal Studio to Production and opened Node Matrix and Flow. Follow up work starts here. The monitor previously did not feed the input analyser. Mic check had no connected downstream sink. Both now feed a silent sink and a visible footer meter. The existing VocalAudio instance is unlocked by the Production gesture before linked project sync. It uses the hardware context rate for realtime work, retains the offline export rate and checks the context again after permission. Chromium with a simulated suspend during getUserMedia showed a nonzero meter in monitoring, capture and Production mic check, stored the take, reloaded and released streams. Physical iPhone microphone, route interruptions and measured loopback offset remain unverified.

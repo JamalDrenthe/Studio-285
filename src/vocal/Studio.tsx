@@ -126,8 +126,8 @@ function download(blob: Blob, name: string, extension = '.wav') {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 type Mode = 'idle' | 'busy' | 'play' | 'record';
-export default function Studio({ produce, initialCommand, initialPitch }: { initialPitch?:string;  produce: () => void; initialCommand?:VocalEntryCommand }) {
-  const [audio] = useState(() => new VocalAudio()),
+export default function Studio({ produce, initialCommand, initialPitch, entryAudio }: { entryAudio?:VocalAudio; initialPitch?:string;  produce: () => void; initialCommand?:VocalEntryCommand }) {
+  const [audio] = useState(() => entryAudio ?? new VocalAudio()),
     [p, set] = useState(session),
     [selected, select] = useState(''),
     [cid, pick] = useState('');
@@ -1904,7 +1904,11 @@ export default function Studio({ produce, initialCommand, initialPitch }: { init
         {audio.cancel && <button onClick={() => audio.cancel?.()}>Cancel render</button>}
         <i />
         <span role={writing === 'Save failed' ? 'alert' : undefined}>{writing}</span>
-        <span>48 kHz · Stereo</span>
+        {(checking || monitorId || mode === 'record' || waiting.current) &&
+          <div role="group" aria-label="Microphone level" style={{width:72, flexShrink:0}}>
+            <Meter node={() => audio.input} />
+          </div>}
+        <span>{audio.ctx ? audio.ctx.sampleRate / 1000 + ' kHz' : '48 kHz export'} · Stereo</span>
         <span>Vocal Studio 2</span>
       </footer>
       {toolsOpen&&<SessionTools launch={(clip,req)=>{pick(clip.id);select(clip.track);seek(clip.start);tools(false);suite(req)}} p={p} c={c} t={t} audio={audio} target={recordTarget} close={()=>tools(false)} change={next=>{change(next);tools(false)}}

@@ -17,10 +17,17 @@ test('Vocal track headers operate the mixer, arm the correct take, and route inp
     await page.route('**/*', route => route.request().url().startsWith(origin) ? route.continue() : route.abort());
     await page.addInitScript(() => {
       const open = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+      // Simulate the OS suspending audio while permission is being granted.
+      const resume = AudioContext.prototype.resume;
+      AudioContext.prototype.resume = function () {
+        window.captureContext = this;
+        return resume.call(this);
+      };
       window.micStreams = [];
       window.micRoutes = 0;
       navigator.mediaDevices.getUserMedia = async options => {
         const stream = await open(options);
+        await window.captureContext.suspend();
         window.micStreams.push(stream);
         return stream;
       };
@@ -84,6 +91,8 @@ test('Vocal track headers operate the mixer, arm the correct take, and route inp
     assert.equal(await monitor.getAttribute('aria-pressed'),'false');
     await monitor.tap();
     await page.locator('footer').getByText('Monitoring · Double · use headphones',{exact:true}).waitFor();
+    const signal = () => page.locator('footer .v-meter span[title$=" dB"]').waitFor({timeout:6000});
+    await signal();
     assert.equal(await page.evaluate(() => window.micRoutes),1);
     assert.equal(await monitor.getAttribute('aria-pressed'),'true');
     assert.equal(await page.locator('.v-clip').count(),0, 'Monitoring does not create a take');
@@ -97,6 +106,7 @@ test('Vocal track headers operate the mixer, arm the correct take, and route inp
     await page.locator('.v-track').nth(1).locator('.v-recording').waitFor();
     assert.equal(await page.evaluate(() => window.micRoutes),3, 'Monitoring moves to the capture input');
     assert.equal(await page.evaluate(() => window.micStreams.filter(s => s.active).length),1);
+    await signal();
     // Wait a short capture window beyond the scheduled recording start.
     await page.waitForFunction(() => Number.parseFloat(document.querySelector('.v-recording')?.style.width) > 8);
     await button('Stop take').click();
@@ -108,5 +118,13 @@ test('Vocal track headers operate the mixer, arm the correct take, and route inp
     assert.equal(await arm('Double').getAttribute('aria-pressed'),'false');
     assert.equal(await monitor.getAttribute('aria-pressed'),'false');
     assert.equal(await slider('Track volume: Double').inputValue(),level);
+    await page.goto(origin+'/?production');
+    await button('Studio menu').click();
+    await button('Settings').click();
+    await button('Mic check').click();
+    await signal();
+    assert.equal(await page.evaluate(() => window.micRoutes),0,'Check never monitors the input');
+    await page.waitForFunction(()=>window.micStreams.length===1 && !window.micStreams[0].active);
+    await page.locator('footer .v-meter').waitFor({state:'detached'});
   } finally { await browser?.close(); await new Promise(resolve => server.httpServer.close(resolve)); }
 });

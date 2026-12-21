@@ -369,7 +369,7 @@ export class VocalAudio {
     if (!this.ctx) {
       if (!globalThis.AudioContext || !globalThis.AudioWorkletNode)
         throw Error('Web Audio is unavailable. Use a current browser via HTTPS or localhost.');
-      this.ctx = new AudioContext({ latencyHint: 'interactive', sampleRate: 48000 });
+      this.ctx = new AudioContext({ latencyHint: 'interactive' });
       this.ready = Promise.all([
         this.ctx.audioWorklet.addModule(moduleURL),
         this.ctx.audioWorklet
@@ -568,7 +568,26 @@ export class VocalAudio {
     return encodeStereoWav(await this.renderMix(p));
   }
   inputSettings?: MediaTrackSettings;
-  private async requestInput(device: string) {
+  private silentInput?: GainNode;
+  private connectInput(source: MediaStreamAudioSourceNode) {
+    // Keep metering active before capture and during a silent mic check.
+    // The monitor has a separate, explicitly enabled audible path.
+    const ctx = source.context;
+    const analyser = ctx.createAnalyser();
+    const sink = ctx.createGain();
+    sink.gain.value = 0;
+    this.disconnectMeter();
+    this.input = analyser;
+    this.silentInput = sink;
+    source.connect(analyser).connect(sink).connect(ctx.destination);
+  }
+  private disconnectMeter() {
+    this.input?.disconnect();
+    this.silentInput?.disconnect();
+    this.silentInput = undefined;
+    this.input = undefined;
+  }
+  private async requestInput(device: string, ctx: AudioContext) {
     if (!navigator.mediaDevices?.getUserMedia) throw Error('Use HTTPS or localhost to access a microphone');
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: {
@@ -579,20 +598,30 @@ export class VocalAudio {
         noiseSuppression: false,
       },
     });
-    this.inputSettings = stream.getAudioTracks()[0]?.getSettings?.();
+    try {
+      // A permission sheet or a hardware route change can interrupt iOS audio.
+      if (ctx !== this.ctx || ctx.state === 'closed') throw Error('Audio session ended.');
+      if (ctx.state !== 'running') await this.init();
+      const track = stream.getAudioTracks()[0];
+      if (!track || track.readyState === 'ended') throw Error('Microphone disconnected. Select an input and retry.');
+      this.inputSettings = track.getSettings?.();
+    } catch (error) {
+      stream.getTracks().forEach(t => t.stop());
+      throw error;
+    }
     return stream;
   }
   async openInput(device: string) {
     const ctx = await this.init();
-    const stream = await this.requestInput(device);
+    const stream = await this.requestInput(device, ctx);
     try {
       this.mic = ctx.createMediaStreamSource(stream);
+      this.connectInput(this.mic);
     } catch (e) {
       stream.getTracks().forEach((t) => t.stop());
       throw e;
     }
-    this.input = ctx.createAnalyser();
-    this.mic.connect(this.input);
+
   }
   private monitorGeneration = 0;
   private monitored?: { source: MediaStreamAudioSourceNode; graph: ReturnType<typeof mixGraph>; trackId: string };
@@ -608,7 +637,7 @@ export class VocalAudio {
     const generation = this.monitorGeneration;
     const ctx = await this.init();
     if (generation !== this.monitorGeneration) return false;
-    const stream = await this.requestInput(device);
+    const stream = await this.requestInput(device, ctx);
     const session = this.monitorSession(project(), trackId);
     if (generation !== this.monitorGeneration || !session) {
       stream.getTracks().forEach(track => track.stop());
@@ -627,6 +656,7 @@ export class VocalAudio {
       } else {
         source.connect(graph.strips[0].input);
       }
+      this.connectInput(source);
       this.monitored = { source, graph, trackId };
       stream.getAudioTracks().forEach(track => track.addEventListener('ended', () => {
         if (generation !== this.monitorGeneration) return;
@@ -650,6 +680,7 @@ export class VocalAudio {
     this.disposeLiveTune(active.trackId);
     active.source.mediaStream.getTracks().forEach(track => track.stop());
     active.source.disconnect();
+    this.disconnectMeter();
     active.graph.close();
   }
   private waitForSignal(signal:AbortSignal):Promise<void> {
@@ -875,7 +906,7 @@ export class VocalAudio {
     this.mic?.mediaStream.getTracks().forEach((t) => t.stop());
     this.mic?.disconnect();
     this.mic = undefined;
-    this.input = undefined;
+    this.disconnectMeter();
     if (capture) {
       capture.port.postMessage('stop');
       this.capture = undefined;
