@@ -1,3 +1,4 @@
+import {TrackActions} from './TrackActions';
 import { uiEn } from '../../i18n/en';
 import {Dock} from "../../booth/Dock";
 import {useFolded} from '../../booth/Stacks';
@@ -96,9 +97,11 @@ function ClipWaveform({ clip, width, bpm }: { clip: PlaylistClip; width: number;
 }
 
 export const PlaylistView: React.FC<{editPitch?:(id:string)=>void}> = ({editPitch}) => {
+  const [actions,setActions]=useState<number>();
   const allTracks = useDawStore((s) => s.playlistTracks);
   const stackChannels=useDawStore(s=>s.mixerChannels);
   const folded=useFolded(stackChannels[0]?.jdSuite?.stacks);
+  const actionTrack=allTracks.find(t=>t.id===actions);
   const tracks=allTracks.filter(t=>t.isAutomation||!folded.has(stackChannels.find(ch=>ch.id===t.mixerInsert)?.jdSourceId??'insert:'+t.mixerInsert));
   const clips = useDawStore((s) => s.playlistClips);
   const lowLightSource = useDawStore(s => s.lowLightSource);
@@ -473,6 +476,7 @@ export const PlaylistView: React.FC<{editPitch?:(id:string)=>void}> = ({editPitc
   return (
     <div ref={pane} data-studio-shortcuts="playlist" tabIndex={0} aria-label="Playlist workspace" className="flex-1 flex flex-col min-h-0 bg-[#0d121d] px-2 pb-1.5 pt-1">
       <div className="flex-1 flex flex-col min-h-0 daw-panel rounded-lg overflow-hidden">
+        {actionTrack&&<TrackActions track={actionTrack} close={()=>setActions(undefined)}/>}
         {/* Window Header */}
         <div className="min-h-7 gap-2 px-3 py-1 bg-[#151d2e] border-b border-white/10 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2 text-[11px] font-semibold text-slate-200">
@@ -676,22 +680,23 @@ export const PlaylistView: React.FC<{editPitch?:(id:string)=>void}> = ({editPitc
                     return (
                       <div
                         key={track.id}
+                        onContextMenu={e=>{e.preventDefault();setActions(track.id)}}
                         style={{ height: ROW_HEIGHT }}
                         className={`flex items-center border-b border-white/5 pr-1.5 transition-colors ${
                           track.muted ? 'opacity-45' : 'hover:bg-white/[0.03]'
                         }`}
                       >
-                        <div
+                        <button type="button" aria-label={'Track actions '+track.name} onClick={()=>setActions(track.id)}
                           className="w-5 h-full flex items-center justify-center text-[10px] font-bold font-mono-tabular text-[#0b0f17] shrink-0"
                           style={{ backgroundColor: track.color }}
                         >
                           {track.numberLabel}
-                        </div>
+                        </button>
                         <div className="flex-1 min-w-0 px-1.5 flex flex-col justify-center">
                           <div className="flex items-center justify-between gap-1">
-                            <span className="text-[9px] font-bold tracking-wide text-slate-100 truncate">
+                            <button type="button" onClick={()=>setActions(track.id)} className="text-[9px] font-bold tracking-wide text-slate-100 truncate">
                               {track.name}
-                            </span>
+                            </button>
                             <TrackIcon icon={track.icon} color={track.color} />
                           </div>
                           <div className="flex items-center gap-1.5 mt-0.5">

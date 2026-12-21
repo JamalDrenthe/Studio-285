@@ -152,6 +152,15 @@ test('Studio layout, controls and state survive viewport changes · ' + engine, 
       const pane=vocal?'Vocal racks':'Browser';
       const position=shell.getByLabel(pane+' position',{exact:true});
       if(!vocal)await shell.getByRole('tab',{name:'Playlist',exact:true}).click();
+      if(!vocal){
+        await shell.getByRole('button',{name:/^Track actions /}).first().click();
+        const actions=page.getByRole('dialog').filter({hasText:'rack effects'});
+        for (const width of [320,390,768,1440]){
+          await page.setViewportSize({width,height:844});
+          await horizontalFit(actions,'Track actions '+width);
+        }
+        await actions.getByRole('button',{name:'Cancel',exact:true}).click();
+      }
       await position.selectOption('Float',{timeout:6000});
       const floating=shell.locator('aside[data-jd-dock="Float"]');
       await floating.waitFor({timeout:5000});

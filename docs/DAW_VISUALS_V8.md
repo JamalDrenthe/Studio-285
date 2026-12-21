@@ -121,3 +121,7 @@ Main 5a8dec7 passed 332 executions. A live domain check opened Studio Booth, swi
 ## REC 01 · sample rate correction
 
 The new interrupted permission test passed at 44.1 kHz, but the wider local suite detected that this also changed Dry WAV from the established 48 kHz format. Restored the existing 48 kHz context setting while retaining recovery, silent metering and gesture handling. The unchanged Vocal session export assertion and the new capture test both passed together. This supersedes the hardware rate choice in the previous entry.
+
+## TRACK 01 · Production Playlist
+
+Click the track number or name, or use the header context menu. Search and preview JD instruments using the existing audition path. Replacement applies to all MIDI clips on the track. Deletion shows clip, note, automation, rack and send counts, leaves shared mixer channels intact and detaches clip anchors. Linked Vocal tracks are protected from deletion here. Playback and MIDI export now identify the legacy rhythm and piano rows by id rather than by their changing array positions. Chromium verified preview without state mutation, replacing two clips, cancel, delete and two exact undo steps including notes, tracks, names, colours, FX and sends. The dialog fit 320, 390, 768 and 1440 widths. This test did not cover creation inside a Music folder, drag replacement or round trips to Vocal Studio.
