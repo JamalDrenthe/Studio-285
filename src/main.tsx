@@ -35,12 +35,15 @@ const root = createRoot(document.getElementById('root')!);
 function start() {
   root.render(<App />);
 }
-if (location.hash.startsWith('#handoff=')) {
+if (location.pathname === '/hub') {
+  location.replace('/hub/'+location.search+location.hash);
+} else if (location.hash.startsWith('#handoff=')) {
   const code = location.hash.slice('#handoff='.length);
+  const openHub = new URLSearchParams(location.search).get('hub') === '1';
   history.replaceState(history.state, '', location.pathname + location.search);
   root.render(<p role="status" className="p-6 text-white">Aanmelden bij Studio 285…</p>);
   // Do not mount any cloud observers for the previous account during an exchange.
-  void import('./firebase/studioCloud').then(cloud => cloud.acceptHandoff(code)).then(start).catch(() => {
+  void import('./firebase/studioCloud').then(cloud => cloud.acceptHandoff(code)).then(() => { if (openHub) location.replace('/hub/'); else start(); }).catch(() => {
     root.render(<main role="alert" className="p-6 text-white">
       <p>De aanmelding is verlopen of kon niet worden bevestigd.</p>
       <a className="underline" href="https://studio285.jamaldrenthe.com/inloggen.html">Opnieuw inloggen</a>

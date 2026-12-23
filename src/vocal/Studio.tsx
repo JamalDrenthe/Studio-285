@@ -127,7 +127,7 @@ function download(blob: Blob, name: string, extension = '.wav') {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 type Mode = 'idle' | 'busy' | 'play' | 'record';
-export default function Studio({ produce, initialCommand, initialPitch, entryAudio }: { entryAudio?:VocalAudio; initialPitch?:string;  produce: () => void; initialCommand?:VocalEntryCommand }) {
+export default function Studio({ produce, initialCommand, initialPitch, initialHubProject, entryAudio }: { initialHubProject?:string; entryAudio?:VocalAudio; initialPitch?:string;  produce: () => void; initialCommand?:VocalEntryCommand }) {
   const [audio] = useState(() => entryAudio ?? new VocalAudio()),
     [p, set] = useState(session),
     [selected, select] = useState(''),
@@ -1052,6 +1052,39 @@ export default function Studio({ produce, initialCommand, initialPitch, entryAud
     dialog.current?.showModal();
     void refresh().catch(error);
   };
+  const pendingHub = useRef(initialHubProject && /^[a-zA-Z0-9]{20}$/.test(initialHubProject) ? initialHubProject : '');
+  const [hubLaunch,setHubLaunch]=useState(pendingHub.current);
+  useEffect(()=>{
+    if(ready && pendingHub.current && mode === 'idle' && !dialog.current?.open){
+      showFiles();
+      pendingHub.current='';
+    }
+  },[ready,mode]);
+  async function loadHubProject(){
+    if(!user||locked||running||!hubLaunch)return;
+    const expected=user;
+    const projectId=hubLaunch;
+    await run(async()=>{
+      const cloudModule=await import('../firebase/studioCloud');
+      const document=await cloudModule.getVocalDocument(expected,projectId);
+      const data=JSON.parse(document.payload);
+      if(document.kind==='preset'){
+        await cloudModule.studioAudioToken(expected);
+        pickPreset(data);
+        dialog.current?.close();
+      }else{
+        await save(current.current);
+        const restored=await recall(data,expected,await audio.init());
+        await cloudModule.studioAudioToken(expected);
+        await open(restored);
+      }
+      setHubLaunch('');
+      const url=new URL(location.href);
+      url.searchParams.delete('hubProject');
+      window.history.replaceState(window.history.state,'',url.pathname+url.search+url.hash);
+      message('Hub project loaded');
+    });
+  }
   const master = (key: keyof Session['master'], value: number) =>
     change({ ...p, master: { ...p.master, [key]: value } }, true);
   const switchMode = async () => {
@@ -2283,9 +2316,10 @@ export default function Studio({ produce, initialCommand, initialPitch, entryAud
             Private cloud
           </h4>
           {!user ? (
-            <p>{accountEn.guest}</p>
+            <p>{accountEn.guest}{hubLaunch&&' Sign in through the Member Hub using the account that owns this project, then retry.'}</p>
           ) : (
             <>
+              {hubLaunch&&<button disabled={locked||running} onClick={()=>void loadHubProject()}>Load selected Hub project or preset</button>}
               {ownerUid===user ? <label>
                 <input type="checkbox" checked={rights} onChange={(e) => consent(e.target.checked)} /> I own
                 this audio and want a private R2 backup

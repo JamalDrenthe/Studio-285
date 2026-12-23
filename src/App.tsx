@@ -98,7 +98,7 @@ export default function App() {
   }, [setAiAssets, setAiJob, setLyriaStatus, setSunoStatus, setTelemetry, vocal]);
 
   return <>
-    {vocal ? <Studio entryAudio={armedAudio} initialPitch={pitchId} produce={() => {setArmedAudio(undefined);setRecorderCommand(undefined);setVocal(false);}} initialCommand={recorderCommand} /> :
+    {vocal ? <Studio entryAudio={armedAudio} initialPitch={pitchId} initialHubProject={new URLSearchParams(location.search).get('hubProject') ?? undefined} produce={() => {setArmedAudio(undefined);setRecorderCommand(undefined);setVocal(false);}} initialCommand={recorderCommand} /> :
     <Suspense fallback={<p>Loading Production…</p>}>
       <Production
         vocal={(command,clipId) => {
