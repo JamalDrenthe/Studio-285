@@ -53,7 +53,11 @@ export const PianoRollView: React.FC = () => {
   const clips = useDawStore((s) => s.playlistClips);
   const projectId = useDawStore((s) => s.activeProjectId);
   const pickedMidi=useDawStore(s=>s.selectedMidiClipId);
-  const setPickedMidi=(id:string)=>useDawStore.setState({selectedMidiClipId:id});
+  const setPickedMidi=(id:string)=>useDawStore.setState(s=>{
+    const clip=s.playlistClips.find(c=>c.id===id);
+    const track=clip&&s.playlistTracks.find(t=>t.id===clip.trackId);
+    return {selectedMidiClipId:id,...(track?{selectedMixerChannelId:track.mixerInsert}:{})};
+  });
   const [drumPitch,setDrumPitch] = useState('');
   const [status,setStatus] = useState('');
   const midiClips=clips.filter(c=>c.midi);

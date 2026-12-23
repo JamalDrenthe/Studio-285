@@ -75,10 +75,11 @@ export const ChannelRackView: React.FC = () => {
   const [meterLevels, setMeterLevels] = useState<number[]>(() => Array(21).fill(0));
 
   const channels = useDawStore(s => s.mixerChannels);
+  const routeLocked=useDawStore(s=>s.isPlaying||s.isRecording);
   const [destination, chooseDestination] = useState('');
   useEffect(() => chooseDestination(''), [activeProjectId]);
   // Production folders address inserts. Share only the insert explicitly chosen by the user.
-  const destinations = (channels[0]?.jdSuite?.stacks ?? []).flatMap(stack =>
+  const folderDestinations = (channels[0]?.jdSuite?.stacks ?? []).flatMap(stack =>
     stack.kind === 'folder' ? channels.flatMap(ch => {
       const key = ch.jdSourceId ?? 'insert:' + ch.id;
       return ch.id > 0 && stack.members.includes(key)
@@ -86,6 +87,7 @@ export const ChannelRackView: React.FC = () => {
         : [];
     }) : []
   );
+  const destinations=[...folderDestinations,...channels.filter(ch=>ch.id>0).map(ch=>({key:'insert:'+ch.id,id:ch.id,label:'Insert '+ch.id+' · '+ch.name}))];
   const target = destinations.find(option => option.key === destination);
   const instantiateJDInstrument = (instId: JDInstrumentId) => {
     const s = useDawStore.getState();
@@ -95,8 +97,10 @@ export const ChannelRackView: React.FC = () => {
     const occupied = new Set([
       ...s.stepRows.map((r) => r.mixerInsert),
       ...s.playlistTracks.map((t) => t.mixerInsert),
+      ...s.stepPatterns.flatMap(p=>p.rows.map(r=>r.mixerInsert)),
     ]);
-    const freeInsert = target?.id ?? s.mixerChannels.find((ch) => ch.id > 0 && !occupied.has(ch.id))?.id ?? 9;
+    const freeInsert = target?.id ?? s.mixerChannels.find((ch) => ch.id > 0 && !occupied.has(ch.id))?.id;
+    if(freeInsert===undefined){setPatternMessage('No unused insert is available. Choose an existing mixer insert to share its effect rack.');return;}
     const nextTrackId = Math.max(0, ...s.playlistTracks.map((t) => t.id)) + 1;
     const clipId = crypto.randomUUID();
     const color = INSTRUMENT_CATALOG[instId].color;
@@ -125,9 +129,10 @@ export const ChannelRackView: React.FC = () => {
       playlistTracks: [...s.playlistTracks, newTrack],
       playlistClips: [...s.playlistClips, newClip],
       selectedMidiClipId: clipId,
+      selectedMixerChannelId:freeInsert,
     });
     setActiveInstClipId(clipId);
-    setPatternMessage(`${inst.name} created on Insert ${freeInsert}.`);
+    setPatternMessage(`${inst.name} created on Insert ${freeInsert}${occupied.has(freeInsert)?' · shared effect rack':''}.`);
   };
 
   const updateClipInstrument = (clipId: string, nextInst: JDInstrumentInstance) => {
@@ -267,9 +272,7 @@ export const ChannelRackView: React.FC = () => {
         ...state.stepPatterns.flatMap(p=>p.rows.map(r=>r.mixerInsert))]);
       const insert=state.mixerChannels.find(ch=>ch.id>0&&!occupied.has(ch.id));
       if(!insert){setPatternMessage('No unused Mixer insert is available.');return;}
-      useDawStore.setState({stepRows:state.stepRows.map(r=>r.id===row.id?{...r,mixerInsert:insert.id}:r),
-        selectedMixerChannelId:insert.id});
-      setPatternMessage(`Routed ${row.name} to Insert ${insert.id}.`);
+      if(state.setStepRowMixerInsert(row.id,insert.id))setPatternMessage(`Routed ${row.name} to Insert ${insert.id} across its saved patterns.`);
     }
     window.addEventListener('keydown',shortcut,true);
     return ()=>window.removeEventListener('keydown',shortcut,true);
@@ -321,7 +324,7 @@ export const ChannelRackView: React.FC = () => {
           <span className="text-[10px] uppercase tracking-wider text-teal-300 font-semibold mr-1">+ JD Instrument:</span>
           {destinations.length > 0 && (
             <label className="flex items-center gap-2 min-w-0 max-w-full">
-              Folder
+              Mixer insert
               <select aria-label="Instrument folder and shared insert"
                 className="min-w-0 max-w-full min-h-11 rounded bg-slate-800 px-2 text-xs text-white"
                 value={target?.key ?? ''} onChange={event => chooseDestination(event.target.value)}>
@@ -355,7 +358,7 @@ export const ChannelRackView: React.FC = () => {
                 <button type="button" className="p-1 text-cyan-200" aria-label={(track?.muted?'Unmute ':'Mute ')+c.name+' MIDI'}
                   aria-pressed={track?.muted??false} onClick={()=>toggleTrack(c.trackId)}>{track?.muted?<VolumeX size={14}/>:<Volume2 size={14}/>}</button>
                 <button type="button" className="min-w-0 flex-1 p-1 text-left" aria-label={'Piano Roll '+c.name}
-                  onClick={()=>{useDawStore.setState({selectedMidiClipId:c.id});setActiveView('pianoRoll');}}>
+                  onClick={()=>{const track=playlistTracks.find(t=>t.id===c.trackId);useDawStore.setState({selectedMidiClipId:c.id,...(track?{selectedMixerChannelId:track.mixerInsert}:{})});setActiveView('pianoRoll');}}>
                   <span className="block truncate text-[11px] font-medium">{c.name} • Piano Roll</span>
                   <span className="block truncate text-[9px] text-slate-400" title={samples}>{samples||'No instrument assigned'}</span>
                 </button>
@@ -684,6 +687,13 @@ export const ChannelRackView: React.FC = () => {
                         >
                           {row.name}
                         </button>
+                        <select aria-label={'Mixer insert for '+row.name} title={'Insert '+row.mixerInsert+' · '+(channels.find(c=>c.id===row.mixerInsert)?.name??'Unknown')}
+                          value={row.mixerInsert} disabled={routeLocked} onClick={e=>e.stopPropagation()} onChange={e=>{
+                            const insert=Number(e.target.value),state=useDawStore.getState();
+                            if(state.setStepRowMixerInsert(row.id,insert))setPatternMessage(row.name+' routed to Insert '+insert+' across its saved patterns.');
+                          }} className="max-w-[46px] shrink-0 rounded bg-[#0c111b] px-0.5 text-[9px] text-teal-200">
+                          {channels.filter(c=>c.id>0).map(c=><option value={c.id} key={c.id}>FX {c.id}</option>)}
+                        </select>
                         <button type="button" aria-label={`Solo ${row.name}`} aria-pressed={!!row.solo}
                           title="Solo channel"
                           onClick={e=>{e.stopPropagation();useDawStore.setState(s=>({stepRows:s.stepRows.map(r=>r.id===row.id?{...r,solo:!r.solo}:r)}));}}

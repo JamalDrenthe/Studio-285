@@ -13,7 +13,7 @@ export type Vocal = {
   locked: boolean;
   change: (p: Session) => void;
 };
-export type Launch = { nodes?: boolean; scene?:number; device?: Device };
+export type Launch = { nodes?: boolean; scene?:number; device?: Device; insertId?:number };
 export function Host({ vocal }: { vocal?: Vocal }) {
   const [request, set] = useState<Launch>();
   useEffect(() => {

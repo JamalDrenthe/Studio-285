@@ -19,6 +19,7 @@ import { dawAudioEngine } from '../../audio/DawAudioEngine';
 import { useDawStore } from '../../store/useDawStore';
 import { openStudioChat,startAiMix } from '../ai/copilotEvents';
 import { MixerInspector } from './MixerInspector';
+import { names } from '../../suite/spec';
 
 function StripIcon({ icon, color }: { icon: string; color: string }) {
   const cls = 'w-3.5 h-3.5';
@@ -287,9 +288,9 @@ export const MixerView: React.FC = () => {
         <div className="flex-1 flex min-h-0 overflow-hidden">
           {/* Left Master Strip */}
           <div className="w-[116px] shrink-0 bg-[#111827] border-r border-white/10 p-1.5 flex flex-col justify-between gap-1.5">
-            <div className="text-center text-[10.5px] font-bold tracking-wider text-slate-100 bg-[#192338] py-1 rounded border border-white/10">
-              MASTER
-            </div>
+            <button type="button" aria-label="Select Master effects" aria-pressed={selectedId===0} onClick={()=>{selectMixerChannel(0);useDawStore.setState({mixerShowInspector:true});}} className="text-center text-[10.5px] font-bold tracking-wider text-slate-100 bg-[#192338] py-1 rounded border border-white/10">
+              MASTER FX
+            </button>
 
             {/* Stereo sample peaks and scope */}
             <div className="flex items-stretch gap-1.5 h-[118px]">
@@ -440,6 +441,9 @@ export const MixerView: React.FC = () => {
               {channels.map((ch) => {
                 const isSelected = ch.id === selectedId;
                 const lvl = Math.min(1, meterSnapshot.ch[ch.id] || 0);
+                const rackBadges=(ch.jdRack??[]).map(d=>({key:d.uid,label:names[d.id],on:d.enabled&&!ch.jdBypass}));
+                const builtins = [[0,'EQ',true],[1,'Comp',true],[3,'Spatial',true],[4,'Reverb',ch.reverbWet>0],[6,'Delay',ch.delayWet>0]] as const;
+                const actualBadges=[...rackBadges,...builtins.filter(([index,,active])=>active&&ch.fxSlots[index]?.enabled).map(([index,label])=>({key:'builtin-'+index,label,on:true}))];
                 return (
                   <div
                     key={ch.id}
@@ -517,12 +521,14 @@ export const MixerView: React.FC = () => {
 
                     {/* Active FX Indicators */}
                     <div className="flex flex-col gap-[1px] py-0.5 border-y border-white/5 min-h-[42px]">
-                      {ch.activeBadges.slice(0, 4).map((b) => (
-                        <div key={b} className="text-[6.8px] text-slate-300 flex items-center gap-1 truncate">
-                          <span className="w-1 h-1 rounded-full shrink-0" style={{ backgroundColor: ch.color }} />
-                          <span className="truncate">{b}</span>
+                      {actualBadges.slice(0,4).map(b=>(
+                        <div key={b.key} title={b.label+(b.on?' · Enabled':' · Bypassed')} className="text-[6.8px] text-slate-300 flex items-center gap-1 truncate">
+                          <span className="w-1 h-1 rounded-full shrink-0" style={{backgroundColor:b.on?ch.color:'#475569'}}/>
+                          <span className="truncate">{b.label}{b.on?'':' · Off'}</span>
                         </div>
                       ))}
+                      {actualBadges.length>4&&<span className="text-[7px] text-slate-400">+{actualBadges.length-4} more</span>}
+                      {!actualBadges.length&&<span className="text-[7px] text-slate-500">Dry insert</span>}
                     </div>
 
                     {/* Live Vertical dB Meter */}

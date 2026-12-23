@@ -246,6 +246,7 @@ interface DawState {
   sendRackToPlaylist: (name: string) => { error?: string; bar?: number };
   replaceStepPattern: (id: string) => boolean;
   selectStepRow: (rowId: string) => void;
+  setStepRowMixerInsert: (rowId:string, insert:number) => boolean;
   toggleStep: (rowId: string, stepIndex: number) => void;
   setStepVelocity: (rowId: string, stepIndex: number, velocity: number) => void;
   toggleStepRowMute: (rowId: string) => void;
@@ -619,7 +620,7 @@ export const useDawStore = create<DawState>((set, get) => ({
       steps: Array(32).fill(false), velocities: Array(32).fill(0.8), pitches: Array(32).fill(0),
       audioAssetId: assetId,
     };
-    set({ stepRows: [...stepRows, row], selectedStepRowId: id, stepFilterCategory: 'all' });
+    set({ stepRows: [...stepRows, row], selectedStepRowId: id, stepFilterCategory: 'all',selectedMixerChannelId:row.mixerInsert });
     return true;
   },
   saveStepPattern: (rawName) => {
@@ -635,7 +636,7 @@ export const useDawStore = create<DawState>((set, get) => ({
     const pattern = get().stepPatterns.find((item) => item.id === id);
     if (!pattern) return false;
     const rows = copyStepRows(pattern.rows);
-    set({ stepRows: rows, selectedStepRowId: rows[0]?.id ?? '', stepFilterCategory: 'all' });
+    set({ stepRows: rows, selectedStepRowId: rows[0]?.id ?? '', stepFilterCategory: 'all', ...(rows[0]?{selectedMixerChannelId:rows[0].mixerInsert}:{}) });
     return true;
   },
   replaceStepPattern: (id) => {
@@ -672,7 +673,21 @@ export const useDawStore = create<DawState>((set, get) => ({
     });
     return { bar };
   },
-  selectStepRow: (rowId) => set({ selectedStepRowId: rowId }),
+  selectStepRow: (rowId) => set((s)=>{
+    const row=s.stepRows.find(r=>r.id===rowId);
+    return {selectedStepRowId:rowId,...(row&&s.mixerChannels.some(c=>c.id===row.mixerInsert)?{selectedMixerChannelId:row.mixerInsert}:{})};
+  }),
+  setStepRowMixerInsert:(rowId,insert)=>{
+    const state=get();
+    if(state.isPlaying||state.isRecording||!state.stepRows.some(r=>r.id===rowId)||!state.mixerChannels.some(c=>c.id===insert&&insert>0))return false;
+    const reroute=(rows:StepSequencerRow[])=>rows.map(r=>r.id===rowId?{...r,mixerInsert:insert}:r);
+    set({stepRows:reroute(state.stepRows),
+      // Pattern copies reference a stable instrument row ID. Routing is an
+      // instrument property, not a pattern property: change only that ID.
+      stepPatterns:state.stepPatterns.map(p=>p.rows.some(r=>r.id===rowId)?{...p,rows:reroute(p.rows)}:p),
+      selectedMixerChannelId:insert});
+    return true;
+  },
   toggleStep: (rowId, stepIndex) =>
     set((s) => ({
       stepRows: s.stepRows.map((row) => {
