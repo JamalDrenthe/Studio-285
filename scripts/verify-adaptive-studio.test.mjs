@@ -101,7 +101,11 @@ test('Studio layout, controls and state survive viewport changes · ' + engine, 
       await booth.locator('canvas[data-drawn="silent"]').waitFor({timeout:7000});
       await booth.getByLabel('Input',{exact:true}).selectOption('Design preview');
       await hit('4D');
-      await booth.locator('canvas[data-drawn="cymatic-engine"]').waitFor({timeout:7000});
+      // Stage intentionally suspends WebGL when off-screen. Mobile controls
+      // can scroll the canvas below the fold; bring it back into view like a
+      // musician inspecting the selected scene, then require a real 4D frame.
+      await booth.locator('canvas[aria-label="Orbit scene with arrow keys"]').scrollIntoViewIfNeeded();
+      await booth.locator('canvas[data-drawn="cymatic-engine"][data-dimension="4d"]').waitFor({timeout:15000});
       await hit('Node Matrix · 63');
       await booth.getByRole('heading',{name:'Audio Node Matrix',exact:true}).waitFor();
       await booth.getByLabel('Search FX').fill('Denoise');
