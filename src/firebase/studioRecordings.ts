@@ -13,7 +13,8 @@ async function audioRequest(uid:string,path='',init:RequestInit={}) {
   headers.set('Authorization','Bearer '+bearer);
   const response=await fetch(endpoint+path,{...init,headers,cache:'no-store',redirect:'error'});
   if(!response.ok) {
-    if(response.status===403) throw new Error('Private cloud audio is currently available only to the Studio owner.');
+    if(response.status===403) throw new Error('Private cloud audio requires an approved backup add-on and active Studio access.');
+    if(response.status===409) throw new Error('Your private backup capacity or the service limit has been reached. Local audio is unchanged.');
     if(response.status===503) throw new Error('Private cloud storage is not available right now.');
     if(response.status===415) throw new Error('This audio format is not supported or the file is invalid.');
     if(response.status===413) throw new Error('This recording exceeds the upload limit.');
@@ -33,7 +34,7 @@ export async function uploadRecording(uid:string,blob:Blob) {
 }
 export async function listRecordings(uid:string,cursor?:string) {
   const response=await audioRequest(uid,cursor?'?cursor='+encodeURIComponent(cursor):'');
-  return response.json() as Promise<{ids:string[];next?:string}>;
+  return response.json() as Promise<{ids:string[];next?:string;usedBytes?:number;quotaBytes?:number;canUpload?:boolean}>;
 }
 export async function retrieveRecording(uid:string,id:string) {
   const response=await audioRequest(uid,objectPath(id));

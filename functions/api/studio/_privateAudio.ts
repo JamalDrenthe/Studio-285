@@ -1,5 +1,7 @@
 import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from 'jose';
 
+import {backupUsage, globalBackupCap, readBackupAccess, releaseBackup, reserveBackup, type MemberBackupEnv} from './_memberBackup';
+
 const project = 'jd-studio-285';
 const keys = createRemoteJWKSet(new URL('https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com'));
 const prefix = '/api/studio/audio';
@@ -15,7 +17,7 @@ export type AudioBucket = {
   delete(key:string):Promise<void>;
   head(key:string):Promise<Stored|null>;
 };
-export type AudioEnv = {STUDIO_AUDIO?:AudioBucket; STUDIO_AUDIO_ENABLED?:string};
+export type AudioEnv = {STUDIO_AUDIO?:AudioBucket; STUDIO_AUDIO_ENABLED?:string} & MemberBackupEnv;
 const noStore = {'Cache-Control':'private, no-store', Vary:'Authorization', 'X-Content-Type-Options':'nosniff'};
 const reply = (status:number, data:unknown) => Response.json(data,{status,headers:noStore});
 const isFormat = (mime:string): mime is Format => Object.hasOwn(format,mime);
@@ -51,7 +53,7 @@ function audioSignature(body:Uint8Array, type:Format) {
   return body.length>=44 && text(0,4)==='RIFF' && text(8,12)==='WAVE';
 }
 
-export async function verifiedStudioOwner(request:Request,jwks:JWTVerifyGetKey=keys,admits=(email:string|undefined)=>email==='info@jamaldrenthe.com'):Promise<string|Response> {
+async function verifiedStudioIdentity(request:Request,jwks:JWTVerifyGetKey):Promise<{uid:string;provider:unknown;email?:string;verified:boolean}|Response> {
   const bearer=/^Bearer ([A-Za-z0-9._-]{1,8192})$/.exec(request.headers.get('Authorization') ?? '');
   if (!bearer) return reply(401,{error:'sign-in-required'});
   try {
@@ -62,10 +64,7 @@ export async function verifiedStudioOwner(request:Request,jwks:JWTVerifyGetKey=k
         typeof payload.iat!=='number'||payload.iat>now||
         typeof payload.auth_time!=='number'||payload.auth_time<=0||payload.auth_time>payload.iat) return reply(401,{error:'invalid-session'});
     const provider=(payload.firebase as {sign_in_provider?:unknown}|undefined)?.sign_in_provider;
-    if (provider!=='google.com'||payload.email_verified!==true||!admits(typeof payload.email==='string'?payload.email:undefined)) {
-      return reply(403,{error:'private-pilot'});
-    }
-    return payload.sub;
+    return {uid:payload.sub,provider,email:typeof payload.email==='string'?payload.email:undefined,verified:payload.email_verified===true};
   } catch (error) {
     const code=error && typeof error==='object' && 'code' in error ? error.code : null;
     if (code==='ERR_JWKS_TIMEOUT'||code==='ERR_JOSE_GENERIC'||error instanceof TypeError) return reply(503,{error:'verification-unavailable'});
@@ -73,27 +72,46 @@ export async function verifiedStudioOwner(request:Request,jwks:JWTVerifyGetKey=k
   }
 }
 
-export function createStudioAudioHandler(jwks:JWTVerifyGetKey=keys, admits=(email:string|undefined)=>email==='info@jamaldrenthe.com') {
+export async function verifiedStudioOwner(request:Request,jwks:JWTVerifyGetKey=keys,admits=(email:string|undefined)=>email==='info@jamaldrenthe.com'):Promise<string|Response> {
+  const identity=await verifiedStudioIdentity(request,jwks);
+  if(identity instanceof Response)return identity;
+  return identity.provider==='google.com'&&identity.verified&&admits(identity.email)?identity.uid:reply(403,{error:'private-pilot'});
+}
+
+export function createStudioAudioHandler(jwks:JWTVerifyGetKey=keys, admits=(email:string|undefined)=>email==='info@jamaldrenthe.com',readAccess=readBackupAccess) {
   return async (request:Request,env:AudioEnv):Promise<Response> => {
     const url=new URL(request.url);
     const id=url.pathname===prefix ? '' : url.pathname.startsWith(prefix+'/') ? url.pathname.slice(prefix.length+1) : '/';
     if (id && !objectId.test(id)) return reply(404,{error:'not-found'});
     if (id ? !['GET','DELETE'].includes(request.method) : !['GET','POST'].includes(request.method)) return reply(405,{error:'method-not-allowed'});
-    const session=await verifiedStudioOwner(request,jwks,admits);
-    if(typeof session!=='string') return session;
-    const uid=session;
+    const identity=await verifiedStudioIdentity(request,jwks);
+    if(identity instanceof Response)return identity;
+    const uid=identity.uid;
+    const isOwner=identity.provider==='google.com'&&identity.verified&&admits(identity.email);
+    let access:{active:boolean;quota:number}|null=null;
+    const globalCap=globalBackupCap(env);
+    const ledger=env.STUDIO_MIX_BUDGET;
+    if(!isOwner){
+      if(env.STUDIO_MEMBER_BACKUPS_ENABLED!=='true')return reply(403,{error:'private-pilot'});
+      if(!ledger||!globalCap)return reply(503,{error:'member-backup-disabled'});
+      if(!/^[A-Za-z0-9_-]{1,128}$/.test(uid)||!(identity.provider==='google.com'&&identity.verified||
+        identity.provider==='password'&&/^[a-z0-9._-]{3,24}@users[.]studio285[.]app$/.test(identity.email??'')))return reply(403,{error:'member-identity'});
+      try{access=await readAccess(uid,request.headers.get('Authorization')??'');}
+      catch{return reply(503,{error:'membership-unavailable'});}
+      if(!access.quota||request.method==='POST'&&!access.active)return reply(403,{error:'backup-addon-required'});
+    }
 
     const bucket=env.STUDIO_AUDIO;
     if (env.STUDIO_AUDIO_ENABLED!=='true'||!bucket) return reply(503,{error:'cloud-disabled'});
     const accountDigest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(uid));
     const owner=Array.from(new Uint8Array(accountDigest),b=>b.toString(16).padStart(2,'0')).join('');
-    const base='recordings/v1/'+owner+'/';
+    const base=(isOwner?'recordings/v1/':'member-backups/v1/')+owner+'/';
     try {
       if (!id && request.method==='GET') {
         const cursor=url.searchParams.get('cursor') ?? undefined;
         if (cursor && (cursor.length>2048 || !/^[A-Za-z0-9+/=_-]+$/.test(cursor))) return reply(400,{error:'invalid-cursor'});
         const page=await bucket.list({prefix:base,limit:25,cursor});
-        return reply(200,{ids:page.objects.map(item=>item.key).filter(key=>key.startsWith(base)).map(key=>key.slice(base.length)).filter(key=>objectId.test(key)),next:page.truncated?page.cursor:undefined});
+        return reply(200,{ids:page.objects.map(item=>item.key).filter(key=>key.startsWith(base)).map(key=>key.slice(base.length)).filter(key=>objectId.test(key)),next:page.truncated?page.cursor:undefined,...(access&&ledger?{usedBytes:await backupUsage(ledger,owner),quotaBytes:access.quota,canUpload:access.active}:{})});
       }
       if (!id) {
         const type=(request.headers.get('Content-Type')??'').split(';',1)[0].toLowerCase();
@@ -103,13 +121,22 @@ export function createStudioAudioHandler(jwks:JWTVerifyGetKey=keys, admits=(emai
         if (!bytes) return reply(413,{error:'invalid-audio-size'});
         if (!audioSignature(bytes,type)) return reply(415,{error:'invalid-audio'});
         const key=(9999999999999-Date.now())+'-'+crypto.randomUUID()+'.'+format[type];
-        await bucket.put(base+key,bytes,{httpMetadata:{contentType:type}});
+        if(access&&ledger&&!await reserveBackup(ledger,owner,key,bytes.byteLength,access.quota,globalCap))return reply(409,{error:'backup-quota-exceeded'});
+        try{
+          await bucket.put(base+key,bytes,{httpMetadata:{contentType:type}});
+        }catch(error){
+          // Release only if R2 confirms that the object does not exist.
+          // If the result is uncertain retain the reservation (fail closed).
+          if(access&&ledger&&await bucket.head(base+key).then(v=>v===null).catch(()=>false))await releaseBackup(ledger,owner,key);
+          throw error;
+        }
         return reply(201,{id:key});
       }
       if (request.method==='DELETE') {
         if (!await bucket.head(base+id)) return reply(404,{error:'not-found'});
         await bucket.delete(base+id);
         if (await bucket.head(base+id)) return reply(503,{error:'deletion-not-confirmed'});
+        if(access&&ledger)await releaseBackup(ledger,owner,id);
         return new Response(null,{status:204,headers:noStore});
       }
       const object=await bucket.get(base+id);

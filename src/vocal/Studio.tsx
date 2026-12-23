@@ -306,6 +306,7 @@ export default function Studio({ produce, initialCommand, initialPitch, initialH
   }
   const leadIn=(value:boolean)=>setCountBars(value?1:0);
   const [ownerUid, setOwnerUid] = useState('');
+  const [backupAccess,setBackupAccess]=useState<{uid:string;allowed:boolean;used?:number;limit?:number}|null>(null);
   const [user, account] = useState(''),
     [cloud, docs] = useState<VocalDocument[]>([]),
     [rights, consent] = useState(false);
@@ -571,6 +572,7 @@ export default function Studio({ produce, initialCommand, initialPitch, initialH
             currentOwner.current = canLoadPrivateStarter(a) ? a!.uid : '';
             setOwnerUid(currentOwner.current);
             docs([]);
+            setBackupAccess(null);
             consent(false);
           });
       })
@@ -1048,9 +1050,21 @@ export default function Studio({ produce, initialCommand, initialPitch, initialH
     mix(v);
     panel(v.legacy ? 'Legacy' : 'Live FX');
   };
+  const refreshBackupAccess=async(expected:string)=>{
+    const storage=await import('../firebase/studioRecordings');
+    try{
+      const data=await storage.listRecordings(expected);
+      setBackupAccess({uid:expected,allowed:data.canUpload===true,used:data.usedBytes,limit:data.quotaBytes});
+    }catch{setBackupAccess({uid:expected,allowed:false});}
+  };
+  useEffect(()=>{
+    if(user&&user!==ownerUid)void refreshBackupAccess(user);
+  },[user,ownerUid]);
+  const canBackup=!!user&&(ownerUid===user||backupAccess?.uid===user&&backupAccess.allowed);
   const showFiles = () => {
     dialog.current?.showModal();
     void refresh().catch(error);
+    if(user&&user!==ownerUid)void refreshBackupAccess(user);
   };
   const pendingHub = useRef(initialHubProject && /^[a-zA-Z0-9]{20}$/.test(initialHubProject) ? initialHubProject : '');
   const [hubLaunch,setHubLaunch]=useState(pendingHub.current);
@@ -2320,17 +2334,19 @@ export default function Studio({ produce, initialCommand, initialPitch, initialH
           ) : (
             <>
               {hubLaunch&&<button disabled={locked||running} onClick={()=>void loadHubProject()}>Load selected Hub project or preset</button>}
-              {ownerUid===user ? <label>
+              {canBackup ? <label>
                 <input type="checkbox" checked={rights} onChange={(e) => consent(e.target.checked)} /> I own
                 this audio and want a private R2 backup
               </label> : <p>{accountEn.restricted}</p>}
+              {backupAccess?.uid===user&&typeof backupAccess.used==='number'&&typeof backupAccess.limit==='number'&&<p>Backup usage: {(backupAccess.used/1000000000).toFixed(2)} / {(backupAccess.limit/1000000000).toFixed(2)} GB</p>}
               <div className="v-row">
-                {ownerUid===user && <button
+                {canBackup && <button
                   disabled={locked || !rights}
                   onClick={() =>
                     void run(async () => {
                       consent(false);
                       await backup(p, audio.assets, user);
+                      if(user!==ownerUid)await refreshBackupAccess(user);
                       message('Session backed up');
                     })
                   }
