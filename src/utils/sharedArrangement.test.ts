@@ -157,3 +157,17 @@ test('linked classic slots preserve order and reserve space under the 16 slot ca
   channel.jdRack=Array.from({length:16},()=>device('jd-filter'));
   assert.throws(()=>productionToVocal(snap,p),/16 slots/);
 });
+
+test('shared Production audio inserts are never silently duplicated into independent Vocal racks',()=>{
+  const p=example(),snap=vocalToProduction(p);
+  const a=snap.playlistTracks[0],b=snap.playlistTracks[1];
+  const strip=snap.mixerChannels.find(ch=>ch.id===a.mixerInsert)!;
+  strip.jdRack=[device('jd-filter')];
+  strip.jdBypass=true;
+  const one=productionToVocal(snap,p);
+  assert.equal(one.tracks[0].mix.bypass,true);
+  b.mixerInsert=a.mixerInsert;
+  const before=JSON.stringify(snap);
+  assert.throws(()=>productionToVocal(snap,p),/shared by multiple tracks/);
+  assert.equal(JSON.stringify(snap),before);
+});

@@ -113,7 +113,15 @@ export function productionToVocal(p: DawProjectSnapshot, original: Session, name
   const used = new Set(clips.map(c=>c.trackId));
   const oldTracks = new Map(original.tracks.map(t=>[t.id,t]));
   const oldClips = new Map(original.clips.map(c=>[c.id,c]));
-  const rows = p.playlistTracks.filter(t => t.vocalTrackId || used.has(t.id)).map((t,i) => {
+  const destinationTracks=p.playlistTracks.filter(t=>t.vocalTrackId||used.has(t.id));
+  // Vocal Studio currently has one rack per track, not a nonlinear shared
+  // insert bus. Copying one Production rack to two tracks duplicates DSP
+  // instance IDs and changes the summing behavior. Refuse that conversion
+  // without altering the Production arrangement.
+  for(const strip of p.mixerChannels)
+    if(strip.jdRack?.length&&destinationTracks.filter(t=>t.mixerInsert===strip.id).length>1)
+      throw Error('Insert '+strip.id+' is shared by multiple tracks and has JD effects. Keep this shared mix in Production, or assign separate inserts before linking to Vocal Studio.');
+  const rows = destinationTracks.map((t,i) => {
     const current = t.vocalTrackId ? oldTracks.get(t.vocalTrackId) : undefined;
     const prev = current || {...track(t.name,i,'Flat'), id:t.vocalTrackId ?? 'prod-'+original.id+'-'+t.id};
     const strip = p.mixerChannels.find(ch=>ch.id===t.mixerInsert);
@@ -129,7 +137,8 @@ export function productionToVocal(p: DawProjectSnapshot, original: Session, name
     }
     return {
       productionId:t.id,source:strip&&sourceKey(strip),
-      vocal:{...prev,...(strip?.jdRack?{plugins,aux:strip.jdAux,preAux:strip.jdPreAux}:{}), name:t.name, color:t.color, mute:t.muted || !!strip?.muted, solo:t.solo || !!strip?.solo,
+      vocal:{...prev,...(strip?.jdRack?{plugins,aux:strip.jdAux,preAux:strip.jdPreAux}:{}),
+        ...(strip?.jdBypass!==undefined?{mix:{...prev.mix,bypass:strip.jdBypass}}:{}),name:t.name, color:t.color, mute:t.muted || !!strip?.muted, solo:t.solo || !!strip?.solo,
         volume:clamp(strip?.volumeDb ?? 0,-60,10), pan:clamp((strip?.pan ?? 0)*100,-100,100),
         bus:current ? current.bus : t.category === 'vocal' ? 'Vocals' : 'Music'},
     };

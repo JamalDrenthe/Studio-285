@@ -18,7 +18,10 @@ export function TrackActions({ track, close }: { track: PlaylistTrack; close: ()
   const clips = list.filter((c) => c.trackId === track.id);
   const midi = clips.filter((c) => c.midi);
   const ids = new Set(clips.map((c) => c.id));
-  const mixer = useDawStore((s) => s.mixerChannels.find((ch) => ch.id === track.mixerInsert));
+  const channels = useDawStore(s=>s.mixerChannels);
+  const mixer = channels.find(ch=>ch.id===track.mixerInsert);
+  const hasBoundBlock = channels.some(ch=>ch.id===track.mixerInsert && ch.jdRack?.some(d=>ids.has(d.automation?.mix?.anchor?.clip??'')));
+  const hasLegacyPattern = clips.some(c=>c.pianoRoll&&!c.midi||c.type==='pattern'&&!c.midi&&!!c.patternId);
   const notes = useDawStore(
     (s) => s.pianoRollNotes.filter((n) => n.midiClipId && ids.has(n.midiClipId)).length,
   );
@@ -26,8 +29,16 @@ export function TrackActions({ track, close }: { track: PlaylistTrack; close: ()
   useEffect(() => {
     const el = ref.current!;
     el.showModal();
+    if(!track.isAutomation&&track.mixerInsert>0)useDawStore.getState().selectMixerChannel(track.mixerInsert);
     return () => el.close();
   }, []);
+  function assign(insert:number){
+    const state=useDawStore.getState();
+    if(blocked||state.isPlaying||state.isRecording||track.vocalTrackId||hasBoundBlock||hasLegacyPattern||
+       !state.mixerChannels.some(ch=>ch.id===insert&&insert>0))return;
+    useDawStore.setState({playlistTracks:state.playlistTracks.map(t=>t.id===track.id?{...t,mixerInsert:insert}:t),selectedMixerChannelId:insert});
+    close();
+  }
   function apply(instrument?: JDInstrumentId) {
     const state = useDawStore.getState();
     if (
@@ -95,6 +106,15 @@ export function TrackActions({ track, close }: { track: PlaylistTrack; close: ()
         Insert {track.mixerInsert} · {mixer?.jdRack?.length ?? 0} rack effects ·{' '}
         {Object.values(mixer?.jdAux ?? {}).filter((n) => n > 0).length} active sends
       </p>
+      <label className="mb-2 mt-3 block">Mixer insert
+        <select aria-label={'Mixer insert for '+track.name} value={track.mixerInsert}
+          disabled={blocked||!!track.vocalTrackId||hasBoundBlock||hasLegacyPattern}
+          onChange={e=>assign(Number(e.target.value))} className="mt-1 min-h-11 w-full rounded-lg bg-slate-800 px-3">
+          {channels.filter(ch=>ch.id>0).map(ch=><option key={ch.id} value={ch.id}>Insert {ch.id} · {ch.name}</option>)}
+        </select>
+      </label>
+      <p className="text-xs text-slate-300">{hasLegacyPattern?'Pattern rows/legacy voices use their own instrument inserts.':track.vocalTrackId?'Linked Vocal track routing is managed in Vocal Studio.':hasBoundBlock?'Remove or detach the anchored insert automation before routing this track.':'Sharing an insert shares its FX rack; the Master processes their summed output. Existing rack settings stay on the original insert.'}</p>
+      <button className={button+' mt-2'} disabled={!mixer} onClick={()=>{const s=useDawStore.getState();s.selectMixerChannel(track.mixerInsert);s.setActiveView('mixer');useDawStore.setState({mixerShowInspector:true});close();}}>Open mixer insert {track.mixerInsert}</button>
       {blocked && <p role="status">Stop playback and recording to edit this track.</p>}
       {confirm ? (
         <>

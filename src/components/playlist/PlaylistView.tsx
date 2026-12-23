@@ -830,10 +830,10 @@ export const PlaylistView: React.FC<{editPitch?:(id:string)=>void}> = ({editPitc
                                 e.stopPropagation();
                                 const state = useDawStore.getState();
                                 if (clip.midi) {
-                                  useDawStore.setState({selectedMidiClipId:clip.id});
+                                  useDawStore.setState({selectedMidiClipId:clip.id,selectedMixerChannelId:track.mixerInsert});
                                   state.setActiveView('pianoRoll');
                                 } else if (clip.pianoRoll) {
-                                  useDawStore.setState({selectedMidiClipId:'native'});
+                                  useDawStore.setState({selectedMidiClipId:'native',selectedMixerChannelId:track.mixerInsert});
                                   state.setActiveView('pianoRoll');
                                 }
                                 else if (clip.patternId && state.loadStepPattern(clip.patternId)) state.setActiveView('channelRack');

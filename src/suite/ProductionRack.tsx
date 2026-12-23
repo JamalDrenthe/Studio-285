@@ -39,7 +39,7 @@ export function ProductionRack({ channelId }: { channelId: number }) {
       barTick(2),
     ),
   );
-  const [master, target] = useState(false);
+  const [master, target] = useState(channelId===0);
   const [error, warn] = useState('');
   const root=useRef<HTMLDetailsElement>(null);
   const transportBusy=useDawStore(s=>s.isPlaying||s.isRecording);
@@ -73,7 +73,8 @@ export function ProductionRack({ channelId }: { channelId: number }) {
     }
     clear();
   },[location,channelId,master,project]);
-  const index = master ? 0 : channels.findIndex((c) => c.id === channelId);
+  const masterIndex = Math.max(0,channels.findIndex(c=>c.jdSuite));
+  const index = master ? masterIndex : channels.findIndex((c) => c.id === channelId);
   const ch = channels[index];
   if (!ch) return null;
   const suite = ch.jdSuite ?? blank();
@@ -96,7 +97,8 @@ export function ProductionRack({ channelId }: { channelId: number }) {
   }
   return (
     <details className="jd-rack" ref={root}>
-      <summary>JD Suite · {reserved + rack.length}/16</summary>
+      <summary>JD Suite · {reserved + rack.length}/16 · {master?'Master':'Insert '+channelId}</summary>
+      <button type="button" onClick={()=>window.dispatchEvent(new CustomEvent('jd-booth',{detail:{insertId:master?0:channelId}}))}>Open rack in Studio Booth</button>
       <button type="button" onClick={() => startAiMix(undefined, true)}>
         AI Mix · local review
       </button>
@@ -118,12 +120,17 @@ export function ProductionRack({ channelId }: { channelId: number }) {
           value={master ? 'master' : 'insert'}
           onChange={(e) => target(e.target.value === 'master')}
         >
-          <option value="insert">Insert {channelId}</option>
+          {channelId!==0&&<option value="insert">Insert {channelId}</option>}
           <option value="master">Master</option>
         </select>
       </label>
       {reserved > 0 && <p>{reserved} classic Vocal slots reserved</p>}
-      {!master && ch.jdBypass && <p>Track bypass active</p>}
+      {!master&&<button type="button" disabled={transportBusy} aria-pressed={!!ch.jdBypass} onClick={()=>{
+        const state=useDawStore.getState();
+        if(state.isPlaying||state.isRecording)return;
+        useDawStore.setState({mixerChannels:state.mixerChannels.map(c=>c.id===channelId?{...c,jdBypass:!c.jdBypass}:c)});
+      }}>Bypass complete JD insert rack</button>}
+      {!master && ch.jdBypass && <p>Insert rack bypass active · all JD devices and sends bypassed.</p>}
       <select
         aria-label="Add JD effect"
         value=""
