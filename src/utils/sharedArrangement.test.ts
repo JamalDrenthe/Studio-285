@@ -171,3 +171,20 @@ test('shared Production audio inserts are never silently duplicated into indepen
   assert.throws(()=>productionToVocal(snap,p),/shared by multiple tracks/);
   assert.equal(JSON.stringify(snap),before);
 });
+
+test('linked 114-bar arrangement keeps its exact source tempo and audio past bar 90', () => {
+  const p=example();
+  p.bpm=150;
+  p.clips[0].length=183.2;
+  p.clips[1].length=182.2;
+  const snap=vocalToProduction(p);
+  assert.equal(snap.bpm,150);
+  assert.ok(snap.loopEndBar>114);
+  assert.ok(snap.playlistClips[0].lengthBars>114);
+  const restored=productionToVocal(snap,p);
+  assert.equal(restored.bpm,p.bpm);
+  assert.ok(Math.abs(restored.clips[0].length-183.2)<1e-8);
+  assert.ok(Math.abs(restored.clips[1].length-182.2)<1e-8);
+  p.bpm=522;p.clips[0].length=180;
+  assert.throws(()=>vocalToProduction(p),/256-bar/);
+});

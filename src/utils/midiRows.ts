@@ -1,3 +1,4 @@
+import { PRODUCTION_END_BAR, MAX_PRODUCTION_BARS } from '../tempo/productionBounds';
 import { sourceKey } from '../suite/detector';
 import type { DawProjectSnapshot, PianoRollNote, PlaylistClip, PlaylistTrack } from '../types/daw';
 import { validJDInstrument, type JDInstrumentInstance } from '../instruments/types';
@@ -17,7 +18,7 @@ export function buildMidiRows(overlays: MidiOverlay[], s: Arrangement) {
   if(s.playlistClips.some(c=>c.midi&&c.name===name)||clips.some(c=>c.name===name)||(!parsed.length&&!instrument)) continue;
   const lengthBars=parsed.length ? Math.max(1/16, Math.ceil(Math.max(...parsed.map(n=>(n[3]+n[4])*factor)))/16) : 4;
   const startBar = 1 + (startMs ?? 0)*factor/16;
-  if(startBar + lengthBars > 91) throw Error('MIDI exceeds the 90 bar playlist.');
+  if(startBar + lengthBars > PRODUCTION_END_BAR + 1e-8) throw Error(`MIDI exceeds the ${MAX_PRODUCTION_BARS} bar playlist.`);
   const source=s.playlistTracks.find(t=>t.name.toLowerCase()===name.toLowerCase());
   const linked=stackSource?s.mixerChannels?.find(ch=>ch.id>0 && sourceKey(ch)===stackSource):undefined;
   const id=crypto.randomUUID(), trackId=nextId++, color=source?.color??'#6ee7d8';

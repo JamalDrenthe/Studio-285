@@ -2,7 +2,8 @@ import {StackRouter} from '../suite/stacks';
 import {dawRouting,suiteGraph,plan,prepareSuite,trimLatency} from '../suite/graph'
 import { clipSource } from '../vocal/pitch/client';
 import { TempoMap, TICKS_PER_STEP } from '../tempo/tempoMap';
-import { audioMode, barTick, clipPlaybackBpm, getTempoMap, gridBar, metronomeBeatTicks, offsetSeconds, sourceSeconds, tickFromStep } from '../tempo/projectTempo';
+import { audioMode, barTick, clipPlaybackBpm, getTempoMap, gridBar, metronomeBeatTicks, songCycleSteps, arrangementEndSteps, offsetSeconds, sourceSeconds, tickFromStep } from '../tempo/projectTempo';
+import { MAX_PRODUCTION_BARS } from '../tempo/productionBounds';
 import { Transport } from '../tempo/transport';
 import { createClipTimeStretch, prepareClipTimeStretch } from './clipTimeStretch';
 import { STARTER_ASSET_ID, STARTER_AUDIO_URL } from '../data/starterBeat';
@@ -824,7 +825,7 @@ class DawAudioEngine {
     for(const entry of this.queuedNotes)if(entry.until<=now){entry.node.disconnect();this.queuedNotes.delete(entry);}
     for(const entry of this.queuedAudio)if(entry.at<=now)this.queuedAudio.delete(entry);
     const cycleStart=state.transportMode==='pat'?0:state.loopEnabled?(state.loopStartBar-1)*16:0;
-    const cycleEnd=state.transportMode==='pat'?32:state.loopEnabled?Math.max(cycleStart+1,(state.loopEndBar-1)*16):89*16;
+    const cycleEnd=state.transportMode==='pat'?32:state.loopEnabled?Math.max(cycleStart+1,(state.loopEndBar-1)*16):songCycleSteps(state.playlistClips,map,state.globalStretch);
     for(let i=0;i<64;i++){
       if(this.currentSixteenth>=cycleEnd){
         const wrapAt=this.transport.timeAtTick(tickFromStep(cycleEnd));
@@ -1260,8 +1261,8 @@ class DawAudioEngine {
     const stepSeconds = 60 / state.bpm / 4;
     if (!Number.isFinite(stepSeconds) || stepSeconds <= 0) throw new Error('Choose a valid tempo.');
     const steps = Math.max(stepsPerBar, state.legacyRackInSong ? 64 : 0,
-      ...clips.map((clip) => Math.ceil((clip.startBar - 1 + clip.lengthBars) * stepsPerBar)));
-    if (!Number.isSafeInteger(steps) || steps > 4096) throw new Error('This arrangement is too long to export.');
+      arrangementEndSteps(clips,tempo,state.globalStretch));
+    if (!Number.isSafeInteger(steps) || steps > MAX_PRODUCTION_BARS*16) throw new Error('This arrangement is too long to export.');
     const rangeStart=excerpt?tempo.ticksToSeconds(barTick(excerpt.bar)):0;
     const floor=excerpt?tickFromStep(Math.floor(tempo.secondsToTicks(Math.max(0,rangeStart-2))/TICKS_PER_STEP)):0;
     const renderStart=tempo.ticksToSeconds(floor);

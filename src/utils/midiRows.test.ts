@@ -30,3 +30,11 @@ test('one shot matching is role and pitch aware; private references and timestam
  assert.equal(built.tracks[0].muted,false);
  assert.deepEqual(captureMidiOverlays({bpm:s.bpm,playlistTracks:built.tracks,playlistClips:built.clips,pianoRollNotes:built.notes}),[{...match,muted:false,startMs:0}]);
 });
+
+test('long imported MIDI keeps notes at late bars and rejects only beyond the 256-bar limit',()=>{
+ const s={bpm:150,playlistTracks:[],playlistClips:[],pianoRollNotes:[]};
+ const result=buildMidiRows([{name:'Long guide',notes:[[60,0,100,182400,1000]]}],s);
+ assert.equal(result.notes[0].startStep,1824);
+ assert.ok(result.clips[0].lengthBars>114);
+ assert.throws(()=>buildMidiRows([{name:'Too long',notes:[[60,0,100,420000,1000]]}],s),/256 bar/);
+});

@@ -1,7 +1,8 @@
+import { PRODUCTION_END_BAR } from '../tempo/productionBounds';
 import { initClipTempo, offsetSeconds, sourceSeconds } from '../tempo/projectTempo';
 import type { PianoRollNote, PlaylistClip, PlaylistTrack, StepPattern } from '../types/daw';
 
-export const playlistEnd = 91;
+export const playlistEnd = PRODUCTION_END_BAR;
 export type PlaylistClipboard = { clips: PlaylistClip[]; notes: PianoRollNote[]; patterns: StepPattern[] };
 export function capturePlaylist(clips:PlaylistClip[],notes:PianoRollNote[],patterns:StepPattern[],ids:Set<string>):PlaylistClipboard {
   const selected=clips.filter(c=>ids.has(c.id));

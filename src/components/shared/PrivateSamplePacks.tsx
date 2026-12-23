@@ -1,3 +1,4 @@
+import { MAX_PRODUCTION_BARS } from '../../tempo/productionBounds';
 import { uiEn } from '../../i18n/en';
 
 import { AudioLines, ChevronLeft, ChevronRight, Disc3, GripVertical, LockKeyhole, Plus, Search, Volume2 } from 'lucide-react';
@@ -300,7 +301,7 @@ export function PrivateSamplePacks({ onVocal, onMidi, panel, projectBpm }: { pro
         const current = useDawStore.getState();
         if (current.activeProjectId !== s.activeProjectId) throw Error('Je bent van project gewisseld. Sleep het sample opnieuw.');
         if (!current.playlistTracks.some((t) => t.id === track.id && !t.isAutomation)) throw Error('Dit spoor is niet meer beschikbaar.');
-        const startBar = at?.bar ?? Math.max(1, Math.min(90, Math.floor(s.currentBar)));
+        const startBar = at?.bar ?? Math.max(1, Math.min(MAX_PRODUCTION_BARS, Math.floor(s.currentBar)));
         current.addPlaylistClip({
           id: crypto.randomUUID(), trackId: track.id, name: file.name,
           startBar, lengthBars: asset.seconds * current.bpm / 240, color: track.color,

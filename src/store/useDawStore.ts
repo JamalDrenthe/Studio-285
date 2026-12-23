@@ -1,3 +1,4 @@
+import { MAX_PRODUCTION_BARS, PRODUCTION_END_BAR } from '../tempo/productionBounds';
 import {followClip} from '../suite/effectBlock';
 import { clampBpm, DEFAULT_TIME_SIGNATURE, validateTempoAutomation, validateTimeSignature, type TempoAutomation, type TempoSegment, type TimeSignature } from '../tempo/tempoMap';
 import { barTick, fitAudio, getTempoMap, initClipTempo, normalizeProjectTempo, resetAudioStretch, sourceSeconds, stretchAudio, type StretchMode } from '../tempo/projectTempo';
@@ -460,7 +461,7 @@ export const useDawStore = create<DawState>((set, get) => ({
   fitClipTempo:(id,bpm)=>set(s=>historyPatch(s,{playlistClips:s.playlistClips.map(c=>
     c.type==='audio'&&c.id===id?fitAudio(c,getTempoMap(s),s.bpm,bpm):c)})),
   setSwing: (swing) => set({ swing: Math.max(0, Math.min(100, Math.round(swing))) }),
-  setCurrentBar: (currentBar) => set({ currentBar: Math.max(1, Math.min(93, currentBar)) }),
+  setCurrentBar: (currentBar) => set({ currentBar: Math.max(1, Math.min(PRODUCTION_END_BAR, currentBar)) }),
   setCurrentStep: (currentStep) => set({ currentStep: ((currentStep % 32) + 32) % 32 }),
   toggleQuantumQuantize: () =>
     set((s) => {
@@ -524,7 +525,7 @@ export const useDawStore = create<DawState>((set, get) => ({
         const pts = [...t.automationPoints];
         pts[pointIndex] = {
           ...pts[pointIndex],
-          bar: Math.max(1, Math.min(89, point.bar)),
+          bar: Math.max(1, Math.min(MAX_PRODUCTION_BARS, point.bar)),
           value: Math.max(0, Math.min(1, point.value)),
         };
         return { ...t, automationPoints: pts };
@@ -654,9 +655,9 @@ export const useDawStore = create<DawState>((set, get) => ({
     if (!track) return { error: 'No unmuted Playlist track is available.' };
     let bar = s.transportMode === 'pat' ? Math.max(1, s.loopStartBar) : Math.max(1, Math.floor(s.currentBar));
     const lengthBars = 2;
-    while (bar <= 88 && s.playlistClips.some(c => c.trackId === track.id &&
+    while (bar <= PRODUCTION_END_BAR-lengthBars && s.playlistClips.some(c => c.trackId === track.id &&
       c.startBar < bar + lengthBars && c.startBar + c.lengthBars > bar)) bar++;
-    if (bar > 88) return { error: 'No two-bar slot is available from the playhead on this track.' };
+    if (bar > PRODUCTION_END_BAR-lengthBars) return { error: 'No two-bar slot is available from the playhead on this track.' };
     const name = rawName.trim();
     if (name.length > 40) return { error: 'Use a pattern name of 40 characters or fewer.' };
     const existing = s.stepPatterns.find(p => (!name || p.name === name) &&

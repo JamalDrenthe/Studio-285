@@ -1,3 +1,4 @@
+import { PRODUCTION_END_BAR, MAX_PRODUCTION_BARS } from '../tempo/productionBounds';
 import {sourceKey} from '../suite/detector';
 import type {Device} from '../suite/spec';
 import {isDevice} from '../suite/spec'
@@ -66,7 +67,7 @@ export function vocalToProduction(session: Session, previous?: DawProjectSnapsho
     const physicalBars=lengthFromTick(score.secondsToTicks(c.start+c.length)-start);
     const end=gridBar(start)+(c.productionTiming?.mode&&c.productionTiming.mode!=='none'?c.productionTiming.lengthBars:physicalBars);
     const trackId = byId.get(c.track);
-    if (!trackId || end > 91) throw Error('A clip runs beyond the 90-bar Production playlist.');
+    if (!trackId || end > PRODUCTION_END_BAR + 1e-8) throw Error(`A clip runs beyond the ${MAX_PRODUCTION_BARS}-bar Production playlist.`);
     const prev = previous?.playlistClips.find(old => old.id === c.id && old.audioAssetId === toProductionAsset(c.asset));
     return {
       ...(c.vocalFx?{vocalFx:c.vocalFx}:{}),...(c.pitch?{pitch:c.pitch}:{}), id: c.id, type:'audio' as const, trackId, name:c.name, startBar:gridBar(start),

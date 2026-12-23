@@ -1,3 +1,4 @@
+import { PRODUCTION_END_BAR } from '../../tempo/productionBounds';
 import { uiEn } from '../../i18n/en';
 import React, { useEffect, useState } from 'react';
 import {
@@ -164,7 +165,7 @@ export const ChannelRackView: React.FC = () => {
       midiChannel: 0,
     }));
     const maxStep = Math.max(clip.lengthBars * 16, ...newNotes.map((n) => n.startStep + n.durationSteps));
-    const neededBars = Math.min(90, Math.max(clip.lengthBars, Math.ceil(maxStep / 16)));
+    const neededBars = Math.max(clip.lengthBars, Math.min(PRODUCTION_END_BAR-clip.startBar, Math.ceil(maxStep / 16)));
     useDawStore.setState({
       pianoRollNotes: [...s.pianoRollNotes, ...newNotes],
       playlistClips: s.playlistClips.map((c) => (c.id === clipId ? { ...c, lengthBars: neededBars } : c)),

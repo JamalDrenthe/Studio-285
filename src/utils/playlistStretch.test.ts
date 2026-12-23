@@ -25,6 +25,18 @@ test('edge drag is beat snapped, accepts fine movement and stays inside the play
  assert.equal(stretchClipBars(2,8,32,1),2.25);
  assert.equal(stretchClipBars(2,-8,32,1),1.75);
  assert.equal(stretchClipBars(2,1,32,1,true),2.03125);
- assert.equal(stretchClipBars(1,100,32,90),1);
+ assert.equal(stretchClipBars(1,100,32,120),4.25);
+ assert.equal(stretchClipBars(1,100,32,256),1);
  assert.equal(stretchClipBars(2,-500,32,1),.25);
+});
+
+test('transport horizon and visible playlist expand for long material at its unmodified tempo',async()=>{
+ const {arrangementEndSteps,songCycleSteps,playlistVisibleBars}=await import('../tempo/projectTempo');
+ const map=new TempoMap(150);
+ const long={...audio,startBar:1,lengthBars:114.5,sourceDurationSeconds:183.2};
+ assert.equal(arrangementEndSteps([long],map),1832);
+ assert.equal(songCycleSteps([long],map),1832);
+ assert.equal(playlistVisibleBars([long],map),128);
+ assert.equal(songCycleSteps([audio],map),89*16);
+ assert.equal(playlistVisibleBars([audio],map),90);
 });
