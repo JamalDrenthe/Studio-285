@@ -120,25 +120,38 @@ test('Studio Booth keeps the selected insert, Master is separate, and the real p
       }
       // A stopped audition must use the same installed rack as transport.
       // Measure the actual master output of two sources sent through the public host API.
+      const waitAudio=async(ctx,seconds)=>{
+        const deadline=performance.now()+8000,target=ctx.currentTime+seconds;
+        while(ctx.currentTime<target){
+          if(performance.now()>deadline)throw Error(`Audio clock stalled: ${ctx.state}, ${ctx.currentTime} < ${target}`);
+          await new Promise(r=>setTimeout(r,20));
+        }
+      };
+      const connectProbe=(ctx)=>{
+        const analyser=ctx.createAnalyser();analyser.fftSize=4096;analyser.smoothingTimeConstant=0;
+        // Pull the diagnostic branch in headless Chromium without adding any audible output.
+        const mute=ctx.createGain();mute.gain.value=0;
+        e.masterEdge.connect(analyser).connect(mute).connect(ctx.destination);
+        return analyser;
+      };
       const probe=async(mode,transport)=>{
         e.panic();set(mode);
-        let ctx;
+        // Await a running realtime AudioContext before scheduling a source.
+        // OfflineAudioContext output is checked separately above.
+        const ctx=e.init();await ctx.resume();
+        const probe=connectProbe(ctx);
         if(transport){
           e.start();
           for(let i=0;i<200&&!e.transport.running;i++)await new Promise(r=>setTimeout(r,10));
           if(!e.transport.running)throw Error('Transport not started: '+store.getState().samplePlaybackWarning);
-          ctx=e.ctx;
         }else{
           const a=await e.getChannelHost(ta.mixerInsert),b=await e.getChannelHost(tb.mixerInsert);
-          ctx=a.ctx;
           for(const [f,dest] of [[3000,a.dest],[1000,b.dest]]){
             const o=ctx.createOscillator(),g=ctx.createGain();o.frequency.value=f;g.gain.value=.1;
             o.connect(g).connect(dest);o.start();o.stop(ctx.currentTime+1.5);
           }
         }
-        const probe=ctx.createAnalyser();probe.fftSize=4096;probe.smoothingTimeConstant=0;
-        e.masterLimiter.connect(probe);
-        await new Promise(r=>setTimeout(r,350));
+        await waitAudio(ctx,.35);
         const values=new Float32Array(probe.frequencyBinCount);probe.getFloatFrequencyData(values);
         const peak=f=>{const bin=Math.round(f*probe.fftSize/ctx.sampleRate);return Math.max(...values.slice(bin-2,bin+3));};
         const measured=[peak(3000),peak(1000)];
@@ -164,16 +177,16 @@ test('Studio Booth keeps the selected insert, Master is separate, and the real p
       assert.ok(Math.abs(result.insert[1]-result.dry[1])<3,JSON.stringify(result));
     }
 
-    await page.evaluate(()=>{
+    await page.evaluate(async()=>{
       const {dawAudioEngine:e,useDawStore:store,ta,tb,device,blank,base}=window.routingFixture;
       const d=device('jd-filter');d.params.frequency=12000;d.params.mix=100;
       store.setState({selectedMixerChannelId:ta.mixerInsert,activeView:'mixer',mixerChannels:base.map((c,i)=>({...c,jdRack:c.id===ta.mixerInsert?[d]:[],jdSuite:i===0?blank():undefined,jdBypass:false})),playlistTracks:[ta,tb],loopEnabled:true,loopStartBar:1,loopEndBar:2,currentBar:1});
-      e.start();window.fixtureLive={d,probe:null};
+      await e.init().resume();e.start();window.fixtureLive={d,probe:null};
     });
     await page.waitForFunction(()=>window.routingFixture.dawAudioEngine.transport.running && !!window.routingFixture.dawAudioEngine.insertOutput(window.fixtureLive.d.uid));
     const readLive=()=>page.evaluate(async(expected)=>{
       const e=window.routingFixture.dawAudioEngine,ctx=e.ctx;
-      if(!window.fixtureLive.probe){const a=ctx.createAnalyser();a.fftSize=4096;a.smoothingTimeConstant=0;e.masterLimiter.connect(a);window.fixtureLive.probe=a;}
+      if(!window.fixtureLive.probe){const a=ctx.createAnalyser();a.fftSize=4096;a.smoothingTimeConstant=0;const mute=ctx.createGain();mute.gain.value=0;e.masterEdge.connect(a).connect(mute).connect(ctx.destination);window.fixtureLive.probe=a;}
       const probe=window.fixtureLive.probe,values=new Float32Array(probe.frequencyBinCount);
       for(let i=0;i<60;i++){
         probe.getFloatFrequencyData(values);const peak=f=>{const bin=Math.round(f*probe.fftSize/ctx.sampleRate);return Math.max(...values.slice(bin-2,bin+3));};
