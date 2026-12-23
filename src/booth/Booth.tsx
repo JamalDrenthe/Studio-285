@@ -257,7 +257,7 @@ export default function Booth({
       </header>
       <article>
         <small>{nodes ? 'SIGNAL ARCHITECTURE' : 'THE STUDIO VAULT'}</small>
-        <h1>{nodes ? 'Audio Node Matrix' : 'Feel the sound.'}</h1>
+        <h1 className={nodes ? undefined : 'jb-fx-heading'}>{nodes ? 'Audio Node Matrix' : 'FX & Plugins'}</h1>
       </article>
       <nav>
         {['Full Vault', ...groups.map((g) => g[0])].map((x, i) => (

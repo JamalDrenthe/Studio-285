@@ -90,12 +90,20 @@ test('Studio layout, controls and state survive viewport changes · ' + engine, 
       await menu.press('Space');
       await shell.getByRole('button',{name:'Studio Booth',exact:true}).click();
       const booth=page.locator('dialog.jb');
+      const fxTitle=booth.getByRole('heading',{name:'FX & Plugins',exact:true});
+      await fxTitle.waitFor();
+      for(const width of [320,390,768,1440]) {
+        await page.setViewportSize({width,height:844});
+        await horizontalFit(fxTitle,mode+' FX title '+width);
+      }
+      await page.setViewportSize({width:390,height:844});
       const hit=name=>booth.getByRole('button',{name,exact:true}).click({timeout:5000});
       await booth.locator('canvas[data-drawn="silent"]').waitFor({timeout:7000});
       await booth.getByLabel('Input',{exact:true}).selectOption('Design preview');
       await hit('4D');
       await booth.locator('canvas[data-drawn="cymatic-engine"]').waitFor({timeout:7000});
       await hit('Node Matrix · 63');
+      await booth.getByRole('heading',{name:'Audio Node Matrix',exact:true}).waitFor();
       await booth.getByLabel('Search FX').fill('Denoise');
       assert.match(await booth.locator('.jb-list').innerText(),/Restore/);
       await hit('Mesh');
