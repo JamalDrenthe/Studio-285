@@ -391,5 +391,192 @@ service cloud.firestore {
       }
     }
 
+    // Shared member Hub: all private data uses the existing Firebase UID.
+    function validHubNote(data) {
+      return data.keys().hasOnly(['schema','title','folder','body','tags','createdAt','updatedAt']) &&
+        data.keys().hasAll(['schema','title','folder','body','tags','createdAt','updatedAt']) &&
+        data.schema == 1 && networkText(data.title,120) &&
+        data.folder is string && data.folder.size() <= 80 &&
+        data.body is string && data.body.size() <= 20000 &&
+        data.tags is string && data.tags.size() <= 200 &&
+        data.createdAt is timestamp && data.updatedAt == request.time;
+    }
+    match /studioUsers/{uid}/hubNotes/{noteId} {
+      allow get, delete: if own(uid);
+      allow list: if own(uid) && request.query.limit != null && request.query.limit <= 50;
+      allow create: if canSaveToStudio(uid,false) && networkAlias(noteId) &&
+        validHubNote(request.resource.data) && request.resource.data.createdAt == request.time;
+      allow update: if canSaveToStudio(uid,false) && validHubNote(request.resource.data) &&
+        resource.data.createdAt == request.resource.data.createdAt;
+    }
+    function validHubVault(data) {
+      return data.keys().hasOnly(['schema','title','kind','license','remixAllowed','description','createdAt','updatedAt']) &&
+        data.keys().hasAll(['schema','title','kind','license','remixAllowed','description','createdAt','updatedAt']) &&
+        data.schema == 1 && networkText(data.title,120) &&
+        data.kind in ['Beat','Vocal Stem','Vocal Chain Preset','Other'] &&
+        data.license is string && data.license.size() <= 200 &&
+        data.remixAllowed is bool && data.description is string && data.description.size() <= 2000 &&
+        data.createdAt is timestamp && data.updatedAt == request.time;
+    }
+    match /studioUsers/{uid}/hubVault/{itemId} {
+      allow get, delete: if own(uid);
+      allow list: if own(uid) && request.query.limit != null && request.query.limit <= 50;
+      allow create: if canSaveToStudio(uid,false) && networkAlias(itemId) &&
+        validHubVault(request.resource.data) && request.resource.data.createdAt == request.time;
+      allow update: if canSaveToStudio(uid,false) && validHubVault(request.resource.data) &&
+        resource.data.createdAt == request.resource.data.createdAt;
+    }
+    function hubHasAlias() {
+      return request.auth != null && exists(networkProfilePath(request.auth.uid)) &&
+        networkAlias(get(networkProfilePath(request.auth.uid)).data.alias);
+    }
+    function hubMyAlias() {
+      return get(networkProfilePath(request.auth.uid)).data.alias;
+    }
+    function hubParticipant(data) {
+      return networkActive() && hubHasAlias() && hubMyAlias() in data.participants;
+    }
+    function hubArtistExists(alias) {
+      return networkAlias(alias) && exists(networkArtistPath(alias));
+    }
+    function validHubThread(data, threadId) {
+      return data.keys().hasOnly(['schema','participants','createdAt']) &&
+        data.keys().hasAll(['schema','participants','createdAt']) &&
+        data.schema == 1 && data.createdAt == request.time &&
+        data.participants is list && data.participants.size() == 2 &&
+        data.participants[0] != data.participants[1] &&
+        hubArtistExists(data.participants[0]) && hubArtistExists(data.participants[1]) &&
+        (threadId == data.participants[0] + '_' + data.participants[1]) &&
+        hubParticipant(data) && ownsNetworkAlias(hubMyAlias());
+    }
+    function hubThreadPath(threadId) {
+      return /databases/$(database)/documents/studioHubThreads/$(threadId);
+    }
+    function hubThreadMember(threadId) {
+      return exists(hubThreadPath(threadId)) && hubParticipant(get(hubThreadPath(threadId)).data);
+    }
+    match /studioHubThreads/{threadId} {
+      allow get: if hubParticipant(resource.data);
+      allow list: if request.query.limit != null && request.query.limit <= 25 && hubParticipant(resource.data);
+      allow create: if validHubThread(request.resource.data,threadId);
+      allow update, delete: if false;
+      match /messages/{messageId} {
+        allow get: if hubThreadMember(threadId);
+        allow list: if request.query.limit != null && request.query.limit <= 50 && hubThreadMember(threadId);
+        allow create: if hubThreadMember(threadId) && networkAlias(messageId) &&
+          request.resource.data.keys().hasOnly(['alias','body','createdAt']) &&
+          request.resource.data.keys().hasAll(['alias','body','createdAt']) &&
+          request.resource.data.alias == hubMyAlias() &&
+          ownsNetworkAlias(request.resource.data.alias) &&
+          networkText(request.resource.data.body, 3000) && request.resource.data.createdAt == request.time;
+        allow update, delete: if false;
+      }
+    }
+    function validHubSplitParties(participants, shares) {
+      return participants is list && shares is list &&
+        participants.size() >= 2 && participants.size() <= 5 && shares.size() == participants.size() &&
+        participants.toSet().size() == participants.size() &&
+        hubArtistExists(participants[0]) && hubArtistExists(participants[1]) &&
+        shares[0] is int && shares[0] > 0 && shares[0] < 100 &&
+        shares[1] is int && shares[1] > 0 && shares[1] < 100 &&
+        (participants.size() < 3 || (hubArtistExists(participants[2]) && shares[2] is int && shares[2] > 0 && shares[2] < 100)) &&
+        (participants.size() < 4 || (hubArtistExists(participants[3]) && shares[3] is int && shares[3] > 0 && shares[3] < 100)) &&
+        (participants.size() < 5 || (hubArtistExists(participants[4]) && shares[4] is int && shares[4] > 0 && shares[4] < 100)) &&
+        shares[0] + shares[1] +
+          (shares.size() >= 3 ? shares[2] : 0) +
+          (shares.size() >= 4 ? shares[3] : 0) +
+          (shares.size() >= 5 ? shares[4] : 0) == 100;
+    }
+    function validHubSplit(data) {
+      return data.keys().hasOnly(['schema','title','license','participants','shares','createdBy','createdAt']) &&
+        data.keys().hasAll(['schema','title','license','participants','shares','createdBy','createdAt']) &&
+        data.schema == 1 && networkText(data.title,120) && networkText(data.license,200) &&
+        data.createdAt == request.time && validHubSplitParties(data.participants,data.shares) &&
+        hubParticipant(data) && data.createdBy == hubMyAlias() && ownsNetworkAlias(data.createdBy);
+    }
+    function hubSplitPath(id) {
+      return /databases/$(database)/documents/studioHubSplits/$(id);
+    }
+    function hubSplitMember(id) {
+      return exists(hubSplitPath(id)) && hubParticipant(get(hubSplitPath(id)).data);
+    }
+    match /studioHubSplits/{splitId} {
+      allow get: if hubParticipant(resource.data);
+      allow list: if request.query.limit != null && request.query.limit <= 25 && hubParticipant(resource.data);
+      allow create: if networkAlias(splitId) && validHubSplit(request.resource.data);
+      // A revision is a new proposal. Existing signatures can never be rewritten.
+      allow update, delete: if false;
+      match /consents/{alias} {
+        allow get: if hubSplitMember(splitId);
+        allow list: if hubSplitMember(splitId) && request.query.limit != null && request.query.limit <= 5;
+        allow create: if hubSplitMember(splitId) && alias == hubMyAlias() && ownsNetworkAlias(alias) &&
+          request.resource.data.keys().hasOnly(['acceptedAt']) &&
+          request.resource.data.keys().hasAll(['acceptedAt']) &&
+          request.resource.data.acceptedAt == request.time;
+        allow update, delete: if false;
+      }
+    }
+
+    // Manual add-on approval. No client-side order can grant quota or confirm a payment.
+    function hubAddonPath(uid) {
+      return /databases/$(database)/documents/studioUsers/$(uid)/access/addons;
+    }
+    function hubAddonRequestPath(uid, id) {
+      return /databases/$(database)/documents/studioUsers/$(uid)/hubAddonRequests/$(id);
+    }
+    function validNewAddonRequest(data) {
+      return data.keys().hasOnly(['schema','kind','gb','status','createdAt','updatedAt','reviewedAt','reviewedBy']) &&
+        data.keys().hasAll(['schema','kind','gb','status','createdAt','updatedAt','reviewedAt','reviewedBy']) &&
+        data.schema == 1 && data.kind in ['storage','backup'] && data.gb in [5,8,16,32] &&
+        data.status == 'pending' && data.createdAt == request.time && data.updatedAt == request.time &&
+        data.reviewedAt == null && data.reviewedBy == null;
+    }
+    function targetActive(uid) {
+      return exists(membershipPath(uid)) && enabledMembership(get(membershipPath(uid)).data);
+    }
+    function addonApprovedWithEntitlement(uid, id) {
+      return existsAfter(hubAddonPath(uid)) &&
+        getAfter(hubAddonPath(uid)).data.lastRequestId == id &&
+        getAfter(hubAddonPath(uid)).data.updatedAt == request.time;
+    }
+    match /studioUsers/{uid}/hubAddonRequests/{id} {
+      allow get: if own(uid) || studioOwner();
+      allow list: if (own(uid) || studioOwner()) && request.query.limit != null && request.query.limit <= 25;
+      allow create: if canSaveToStudio(uid,false) && networkAlias(id) && validNewAddonRequest(request.resource.data);
+      allow update: if studioOwner() && resource.data.status == 'pending' &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','reviewedAt','reviewedBy','updatedAt']) &&
+        request.resource.data.reviewedAt == request.time && request.resource.data.updatedAt == request.time &&
+        request.resource.data.reviewedBy == request.auth.uid &&
+        (request.resource.data.status == 'rejected' ||
+          (request.resource.data.status == 'approved' && targetActive(uid) && addonApprovedWithEntitlement(uid,id)));
+      allow delete: if false;
+    }
+    match /{parent=**}/hubAddonRequests/{document} {
+      allow list: if studioOwner() && request.query.limit != null && request.query.limit <= 25;
+    }
+    function previousAddonBytes(uid, field) {
+      return exists(hubAddonPath(uid)) ? get(hubAddonPath(uid)).data[field] : 0;
+    }
+    function validAddonGrant(uid, data) {
+      let path = hubAddonRequestPath(uid,data.lastRequestId);
+      let before = get(path).data;
+      let after = getAfter(path).data;
+      return data.keys().hasOnly(['schema','storageBytes','backupBytes','lastRequestId','updatedAt','updatedBy']) &&
+        data.keys().hasAll(['schema','storageBytes','backupBytes','lastRequestId','updatedAt','updatedBy']) &&
+        data.schema == 1 && networkAlias(data.lastRequestId) &&
+        data.updatedAt == request.time && data.updatedBy == request.auth.uid &&
+        data.storageBytes is int && data.backupBytes is int && data.storageBytes >= 0 && data.backupBytes >= 0 &&
+        data.storageBytes <= 1000000000000 && data.backupBytes <= 1000000000000 &&
+        before.status == 'pending' && after.status == 'approved' && after.updatedAt == request.time &&
+        before.gb in [5,8,16,32] && before.kind in ['storage','backup'] &&
+        data.storageBytes == previousAddonBytes(uid,'storageBytes') + (before.kind == 'storage' ? before.gb * 1000000000 : 0) &&
+        data.backupBytes == previousAddonBytes(uid,'backupBytes') + (before.kind == 'backup' ? before.gb * 1000000000 : 0);
+    }
+    match /studioUsers/{uid}/access/addons {
+      allow get: if own(uid) || studioOwner();
+      allow create, update: if studioOwner() && targetActive(uid) && validAddonGrant(uid,request.resource.data);
+      allow list, delete: if false;
+    }
+
   }
 }
