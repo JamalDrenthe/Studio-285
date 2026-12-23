@@ -18,15 +18,22 @@ service cloud.firestore {
            'uid' in get(usernameDocPath(request.auth.token.email.split('@')[0])).data &&
            get(usernameDocPath(request.auth.token.email.split('@')[0])).data.uid == uid));
     }
+    function verifiedGoogleAccount() {
+      return request.auth != null &&
+        'firebase' in request.auth.token && request.auth.token.firebase is map &&
+        'sign_in_provider' in request.auth.token.firebase &&
+        request.auth.token.firebase.sign_in_provider == 'google.com' &&
+        'email_verified' in request.auth.token && request.auth.token.email_verified == true &&
+        'email' in request.auth.token && request.auth.token.email is string;
+    }
     function usernameOwner(name) {
       return request.auth != null && isValidUsername(name) &&
-        'firebase' in request.auth.token &&
-        request.auth.token.firebase is map &&
-        'sign_in_provider' in request.auth.token.firebase &&
-        request.auth.token.firebase.sign_in_provider in ['password','custom'] &&
-        'email' in request.auth.token &&
-        request.auth.token.email is string &&
-        request.auth.token.email == name + '@users.studio285.app';
+        (verifiedGoogleAccount() ||
+         ('firebase' in request.auth.token && request.auth.token.firebase is map &&
+          'sign_in_provider' in request.auth.token.firebase &&
+          request.auth.token.firebase.sign_in_provider in ['password','custom'] &&
+          'email' in request.auth.token && request.auth.token.email is string &&
+          request.auth.token.email == name + '@users.studio285.app'));
     }
     function hasRequiredFields(fields) {
       return request.resource.data.keys().hasAll(fields);
@@ -159,6 +166,7 @@ service cloud.firestore {
       allow create: if request.auth != null && request.auth.uid == uid
         && isValidAccountProfile(request.resource.data)
         && usernameOwner(request.resource.data.username)
+        && (!verifiedGoogleAccount() || request.resource.data.email == request.auth.token.email)
         && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time
         && existsAfter(usernameDocPath(request.resource.data.username))
         && 'uid' in getAfter(usernameDocPath(request.resource.data.username)).data

@@ -128,3 +128,22 @@ test('Hub add-on requests: members request only, admin reviews atomically, quota
   await want(await call('/'+entitlement,{uid:uidB}),403);
   await want(await commit(owner,[write(entitlement,{...grant,backupBytes:10000000000},['updatedAt']),approve],false,ownerAuth),403);
 });
+
+test('Verified Google identity can request one canonical profile, but cannot spoof email, take username or self-approve',async()=>{
+ const make=(uid,name,email)=>[
+  write('usernames/'+name,{uid},['createdAt']),
+  write(own(uid,'profile','account'),{username:name,firstName:'Google',lastName:'Fixture',artistName:'Google Fixture',email,plan:'pro'},['createdAt','updatedAt'])
+ ];
+ const uid='hub-google-new',email='google-fixture@example.test',auth={email,provider:'google.com',email_verified:true};
+ await want(await commit(uid,make(uid,'google-fixture',email),false,{...auth,email_verified:false}),403);
+ await want(await commit(uid,make(uid,'google-fixture','other@example.test'),false,auth),403);
+ await want(await commit(uid,[write('usernames/google-fixture',{uid},['createdAt'])],false,auth),403);
+ await want(await commit(uid,make(uid,'google-fixture',email),false,auth),200);
+ const profile=await (await call('/'+own(uid,'profile','account'),{uid,auth})).json();
+ assert.equal(profile.fields.email.stringValue,email);
+ assert.equal(profile.fields.plan.stringValue,'pro');
+ await want(await commit('hub-google-other',make('hub-google-other','google-fixture','other@example.test'),false,{provider:'google.com',email:'other@example.test',email_verified:true}),403);
+ await want(await commit(uid,make(uid,'other-google-fixture',email),false,auth),403);
+ await want(await call('/'+own(uid,'access','membership'),{uid,auth}),404);
+ await want(await commit(uid,[write(own(uid,'access','membership'),{decision:'approved',plan:'pro',subscription:'active',expiresAt:new Date(Date.now()+86400000)})],false,auth),403);
+});
