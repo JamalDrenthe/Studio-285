@@ -87,7 +87,7 @@ export async function syncActiveProductionToVocal(createLink = false) {
   if (!original) throw Error('The linked Vocal Studio session is missing in this browser.');
   if (useDawStore.getState().activeProjectId !== record.id) throw Error('The active Production project changed.');
   const current = useDawStore.getState();
-  const draft = attachVocalTrackIds({...record.snapshot,bpm:current.bpm,masterVolumeDb:current.masterVolumeDb,
+  const draft = attachVocalTrackIds({...record.snapshot,pitchKey:current.pitchKey,bpm:current.bpm,masterVolumeDb:current.masterVolumeDb,
     mixerChannels:current.mixerChannels,masterMuted:current.masterMuted,masterSolo:current.masterSolo,playlistTracks:current.playlistTracks,playlistClips:current.playlistClips,pianoRollNotes:current.pianoRollNotes,tempoAutomation:current.tempoAutomation,
     tempoMap:current.tempoMap,timeSignature:current.timeSignature,metronomeEnabled:current.metronomeEnabled},original.id);
   const next = productionToVocal(draft,original,current.activeProjectName);

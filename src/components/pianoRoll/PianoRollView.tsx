@@ -64,7 +64,7 @@ export const PianoRollView: React.FC = () => {
   const midiClips=clips.filter(c=>c.midi);
   const activeMidi=midiClips.find(c=>c.id===pickedMidi) ?? (pickedMidi==='native'?undefined:midiClips[0]);
   const notes = allNotes.filter(n=>n.midiClipId===activeMidi?.id);
-  const projectKey=useDawStore(s=>s.savedProjects.find(p=>p.id===s.activeProjectId)?.snapshot.pitchKey)
+  const projectKey=useDawStore(s=>s.pitchKey)
   const key=projectKey&&validKey(projectKey)?projectKey:undefined
   const allowed=key?degrees(key).map(v=>(v+key.root)%12):C_MINOR_PENTATONIC_SEMITONES
   const [ghosts,showGhosts]=useState(false)

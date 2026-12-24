@@ -3,7 +3,7 @@ import {followClip} from '../suite/effectBlock';
 import { clampBpm, DEFAULT_TIME_SIGNATURE, validateTempoAutomation, validateTimeSignature, type TempoAutomation, type TempoSegment, type TimeSignature } from '../tempo/tempoMap';
 import { barTick, fitAudio, getTempoMap, initClipTempo, normalizeProjectTempo, resetAudioStretch, sourceSeconds, stretchAudio, type StretchMode } from '../tempo/projectTempo';
 import { create } from 'zustand';
-import {nearest,validKey} from '../vocal/pitch/model';
+import {nearest,validKey,type Key} from '../vocal/pitch/model';
 import { DAW_BRAND } from '../config/brand';
 import { STARTER_TITLE } from '../data/starterBeat';
 import type {
@@ -41,6 +41,7 @@ import {
   deleteProjectFromLibrary,
   duplicateProjectInLibrary,
   loadProjectLibrary,
+  persistProjectLibrary,
   renameProjectInLibrary,
   saveProjectToLibrary,
   setActiveProjectInLibrary,
@@ -178,6 +179,8 @@ interface DawState {
   lyriaStatus: LyriaStatusState;
   telemetry: TelemetryState;
 
+  pitchKey?: Key;
+  setProjectKey: (key:Key)=>void;
   activeProjectId: string | null;
   activeProjectName: string;
   savedProjects: SavedProjectRecord[];
@@ -390,6 +393,17 @@ export const useDawStore = create<DawState>((set, get) => ({
     apiLatencyMs: null,
   },
 
+  pitchKey:undefined,
+  setProjectKey:key=>{
+    if(!validKey(key))return;
+    const s=get();
+    const projects=s.savedProjects.map(p=>p.id===s.activeProjectId?{...p,snapshot:{...p.snapshot,pitchKey:key}}:p);
+    if(s.activeProjectId){
+      const persisted=persistProjectLibrary({activeProjectId:s.activeProjectId,projects});
+      if(!persisted.ok){set({projectStorageError:persisted.error});return;}
+    }
+    set({pitchKey:key,savedProjects:projects});
+  },
   activeProjectId: null,
   activeProjectName: STARTER_TITLE,
   savedProjects: [],
@@ -750,7 +764,7 @@ export const useDawStore = create<DawState>((set, get) => ({
   setPianoRollExpressionTab: (pianoRollExpressionTab) => set({ pianoRollExpressionTab }),
   togglePianoRollNote: (rawPitch, startStep, durationSteps = 2, voice, midiClipId) =>
     set((s) => {
-      const key=s.savedProjects.find(p=>p.id===s.activeProjectId)?.snapshot.pitchKey
+      const key=s.pitchKey
       const pitch = s.pianoRollScaleLock && !midiClipId ? key&&validKey(key)?nearest(rawPitch,key):snapPitchToScale(rawPitch) : rawPitch;
       const existing = s.pianoRollNotes.find(
         (n) => n.midiClipId === midiClipId && n.pitch === pitch && startStep >= n.startStep && startStep < n.startStep + n.durationSteps
@@ -876,6 +890,7 @@ export const useDawStore = create<DawState>((set, get) => ({
         currentStep: 0,
         historyEpoch: get().historyEpoch + 1,
         ...tempoState(snap),
+        pitchKey:snap.pitchKey,
         swing: snap.swing,
         loopEnabled: snap.loopEnabled,
         loopStartBar: snap.loopStartBar,
@@ -909,6 +924,7 @@ export const useDawStore = create<DawState>((set, get) => ({
       set({
         savedProjects: library.projects,
         activeProjectId: null,
+        pitchKey:undefined,
         projectStorageError: null,
       });
     }
@@ -941,7 +957,7 @@ export const useDawStore = create<DawState>((set, get) => ({
       stepPatterns: s.stepPatterns,
       legacyRackInSong: s.legacyRackInSong,
       lowLightSource: s.lowLightSource,
-      pitchKey:s.savedProjects.find(p=>p.id===s.activeProjectId)?.snapshot.pitchKey,
+      pitchKey:s.pitchKey,
       vocalSessionId: saveAsNew ? undefined : s.savedProjects.find(p => p.id === s.activeProjectId)?.snapshot.vocalSessionId,
       selectedStepRowId: s.selectedStepRowId,
       pianoRollNotes: s.pianoRollNotes,
@@ -1002,6 +1018,7 @@ export const useDawStore = create<DawState>((set, get) => ({
       currentStep: 0,
       historyEpoch: s.historyEpoch + 1,
       ...tempoState(snap),
+        pitchKey:snap.pitchKey,
       swing: snap.swing,
       loopEnabled: snap.loopEnabled,
       loopStartBar: snap.loopStartBar,
@@ -1084,6 +1101,7 @@ export const useDawStore = create<DawState>((set, get) => ({
     set({
       savedProjects: res.library.projects,
       activeProjectId: res.library.activeProjectId,
+      pitchKey:s.activeProjectId===id?undefined:s.pitchKey,
       lastSavedAt: s.activeProjectId === id ? null : s.lastSavedAt,
       projectStorageError: null,
     });
@@ -1112,6 +1130,7 @@ export const useDawStore = create<DawState>((set, get) => ({
       currentStep: 0,
       historyEpoch: s.historyEpoch + 1,
       ...tempoState(blank),
+      pitchKey:blank.pitchKey,
       swing: blank.swing,
       loopEnabled: blank.loopEnabled,
       loopStartBar: blank.loopStartBar,
@@ -1158,6 +1177,7 @@ export const useDawStore = create<DawState>((set, get) => ({
       currentStep: 0,
       historyEpoch: s.historyEpoch + 1,
       ...tempoState(demo),
+      pitchKey:demo.pitchKey,
       swing: demo.swing,
       loopEnabled: demo.loopEnabled,
       loopStartBar: demo.loopStartBar,

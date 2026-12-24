@@ -239,7 +239,7 @@ test('Studio layout, controls and state survive viewport changes · ' + engine, 
         await page.setViewportSize(size);
         await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
         const label = mode + ' ' + size.width + '×' + size.height;
-        for (const control of [menu, primary, workspace]) await horizontalFit(control, label);
+        for (const control of [menu, primary, workspace,shell.getByRole('button',{name:'Project key',exact:true}),shell.locator('.jd-command').getByRole('button',{name:'Mixer',exact:true}),shell.locator('.jd-command').getByRole('button',{name:'Master',exact:true})]) await horizontalFit(control, label);
         assert.equal(await shell.evaluate(el => el.scrollWidth <= el.clientWidth + 1), true, label);
         if (!vocal) {
           for (const name of ['Slice clip','Slide clip content','Stretch all audio clips','Zoom in timeline'])
