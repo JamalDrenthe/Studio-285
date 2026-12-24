@@ -77,6 +77,17 @@ export async function removeMixPreset(id: string) {
 export type StudioAccount = Pick<import('firebase/auth').User, 'uid' | 'email' | 'displayName' | 'emailVerified'>;
 export type StudioAdmin = { role: 'owner'; project: string; identityProvider: 'Google'; checkedAt: string };
 export const watchStudioAccount = (cb: (user: StudioAccount | null) => void) => onAuthStateChanged(auth, cb);
+export function assertStudioAccount(expectedUid:string) {
+  if(auth.currentUser?.uid!==expectedUid)throw Error('The Studio account changed. Select the project again in the correct Member Hub account.');
+}
+export async function waitForStudioAccount(expectedUid:string) {
+  let timer:ReturnType<typeof setTimeout>|undefined;
+  try {
+    await Promise.race([auth.authStateReady(),new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(Error('Sign-in is not ready. Retry or return to Member Hub.')),15000);})]);
+    assertStudioAccount(expectedUid);
+  } finally { if(timer!==undefined)clearTimeout(timer); }
+}
+
 
 export async function checkStudioAdmin(expectedUid: string, signal?: AbortSignal): Promise<StudioAdmin | null> {
   const account = auth.currentUser;

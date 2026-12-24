@@ -36,10 +36,13 @@ export const readVocalSession = (key: string) => request<Session | undefined>('s
 export const presets = () => request<{ name: string; mix: Preset }[]>('presets', (s) => s.getAll());
 export const savePreset = (name: string, mix: Preset) =>
   request('presets', (s) => s.put({ name, mix }, name), true);
-export async function save(p: Session) {
+export async function save(p: Session, makeCurrent=true) {
   await request('sessions', (s) => s.put(p, p.id), true);
-  localStorage.setItem('vocal.last', p.id);
+  if(makeCurrent)localStorage.setItem('vocal.last', p.id);
 }
+// Only call for a newly recalled session that has never been opened.
+export const discardUnopenedSession = (key:string) => request('sessions',s=>s.delete(key),true);
+
 // IndexedDB has a per-value size limit in Chromium (~127 MiB). Long
 // stereo recordings can exceed it even with plenty of device storage. Keep
 // each planar slice bounded; never serialize a view of the full backing buffer.
