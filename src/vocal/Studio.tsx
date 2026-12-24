@@ -394,7 +394,7 @@ export default function Studio({ produce, initialCommand, initialPitch, initialH
       if(row)scroller.scrollTop=Math.max(0,row.offsetTop-64);
     });
   }
-  const error = (e: unknown) => message(e instanceof Error ? e.message : String(e));
+  const error = (e: unknown) => message(e instanceof Error ? e.message || e.name : String(e));
   function change(next: Session, group = false, label?:string) {
     next=followVocalClips(current.current,syncFolders(next));
     if(label)editLabels.current.set(next,label);
