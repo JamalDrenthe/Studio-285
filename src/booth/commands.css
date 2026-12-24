@@ -111,3 +111,6 @@ dialog.jd-stack{margin:auto;position:fixed;inset:0;padding:16px;background:#111d
  .jd-command.jd-command button.jd-workspace{padding-inline:4px}
  .jb.jb :is(button,select,input[type="search"]),.jd-stack.jd-stack :is(button,select){min-height:44px}
 }
+
+.jd-command.jd-command button[aria-expanded='true']{background:#1c3b4a;color:#6ff6da;}
+@media(max-width:767px){.jd-command{flex-wrap:wrap;gap:2px}.jd-command.jd-command .jd-help-menu{display:flex}.jd-command>span{display:none}.jd-command.jd-command .jd-mixer-menu,.jd-command.jd-command .jd-help-menu{padding-inline:6px;white-space:nowrap}}

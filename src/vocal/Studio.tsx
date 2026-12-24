@@ -1,3 +1,7 @@
+import {readVocalAudio} from './storage';
+import {readRackSample} from '../audio/localRackSamples';
+import {ProjectKeyControl} from '../components/shared/ProjectKeyControl';
+import {vocalEvidence} from '../audio/projectKey/project';
 import {VocalSharedMixer} from '../components/mixer/VocalSharedMixer';
 import {initSharedMixer,reconcileSharedMixer,projectSharedMixer} from '../audio/sharedMixerState';
 import {vocalToProduction,productionToVocal} from './sharedArrangement';
@@ -17,7 +21,7 @@ import {deviceIds,type DeviceId} from '../suite/spec'
 import { canRouteStudioKey, editShortcut, readRecordCountIn, writeRecordCountIn } from '../utils/studioShortcuts';
 import { clampBpm, PPQN } from '../tempo/tempoMap';
 import { getTempoMap } from '../tempo/projectTempo';
-import { Fragment, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { JdBrandMark } from '../components/shared/JdBrandMark';
 import {
   AudioWaveform,
@@ -139,6 +143,8 @@ export default function Studio({ produce, initialCommand, initialPitch, initialH
   const [mode, setMode] = useState<Mode>('busy'),
     [cursor, seek] = useState(0),
     [status, message] = useState('Opening session…');
+  const nativeKeyProject=useDawStore(s=>s.savedProjects.find(x=>x.snapshot.vocalSessionId===p.id)?.snapshot);
+  const keyEvidence=useMemo(()=>vocalEvidence(p,nativeKeyProject),[p.clips,p.tracks,p.midiOverlays,nativeKeyProject]);
   const [tab, panel] = useState('Live FX'),
     [zoom, setZoom] = useState(48),
     [input, device] = useState(readStudioInputDevice),
@@ -1149,7 +1155,7 @@ export default function Studio({ produce, initialCommand, initialPitch, initialH
     next=current.current;
     await save(next);
     // Leave the unrelated Production arrangement untouched when opening the untouched factory starter.
-    if ((next.clips.length || next.midiOverlays?.length || next.sharedMixer) && next !== untouchedStarter.current && (next.name !== 'Low Light 92'||next.takeFolders?.length)) {
+    if ((next.clips.length || next.midiOverlays?.length || next.sharedMixer || next.pitchKey&&next.pitchKey.mode!=='chromatic') && next !== untouchedStarter.current && (next.name !== 'Low Light 92'||next.takeFolders?.length)) {
       if (next.clips.some(c=>!audio.assets.has(c.asset))) throw Error('Relink missing audio before opening Production.');
       const { openLinkedProduction } = await import('./linkedProduction');
       openLinkedProduction(next, audio.assets);
@@ -1250,7 +1256,10 @@ export default function Studio({ produce, initialCommand, initialPitch, initialH
   }
   return (
     <div className="v-studio" style={tint(t.color)}>
-      <Commands name={p.name} mode="vocal" layout={i=>{
+      <Commands name={p.name} mode="vocal" mixerControls={[
+        {name:'Mixer',expanded:sharedMixerOpen,run:()=>{setSharedFocus(undefined);showSharedMixer();}},
+        {name:'Master',ref:masterToggle,expanded:masterVisible||(sharedMixerOpen&&sharedFocus?.insertId===0),controls:p.sharedMixer?undefined:'v-master-panel',run:()=>{if(current.current.sharedMixer){setSharedFocus({insertId:0});showSharedMixer();}else setMasterVisible(v=>!v);}},
+      ]} layout={i=>{
         setMixerVisible([0,2,3].includes(i));setMasterVisible(i===3);showAuto(i!==5);
         setHiddenRackFor(i===5?t.id:'');
       }} actions={[
@@ -1383,7 +1392,7 @@ export default function Studio({ produce, initialCommand, initialPitch, initialH
           {time(cursor)}
           {mode === 'record' && audio.position() < audio.from && <small>COUNT IN</small>}
         </div>
-        <div className="v-bpm" role="group" aria-label="Tempo">
+        <div className="v-bpm-key"><div className="v-bpm" role="group" aria-label="Tempo">
           <div className="v-tempo-stepper">
             <button type="button" aria-label="Decrease BPM" disabled={mode === 'busy'||running&&range.enabled} onClick={() => updateBpm(current.current.bpm - 1)}><Minus size={17} /></button>
             <input
@@ -1404,14 +1413,17 @@ export default function Studio({ produce, initialCommand, initialPitch, initialH
             <button type="button" aria-label="Increase BPM" disabled={mode === 'busy'||running&&range.enabled} onClick={() => updateBpm(current.current.bpm + 1)}><Plus size={17} /></button>
           </div>
           <span>BPM</span>
-        </div>
+        </div><ProjectKeyControl keyValue={p.pitchKey} evidence={keyEvidence} busy={running||locked||!ready}
+          resolve={async id=>{const b=audio.assets.get(id)??(await readVocalAudio(id));if(b)return b;
+            const blob=await readRackSample(id);return blob?new OfflineAudioContext(1,1,48000).decodeAudioData(await blob.arrayBuffer()):undefined;}}
+          onChange={(pitchKey,manual)=>{if(manual){change({...current.current,pitchKey});return;}
+            const next={...current.current,pitchKey};current.current=next;set(next);
+          }}/></div>
         <div className="v-transport-views">
-          <button type="button" onClick={showSharedMixer} aria-expanded={sharedMixerOpen}><SlidersVertical size={17}/> Mixer</button>
           <button type="button" ref={mixerToggle} aria-expanded={mixerVisible} aria-controls="v-mixer-panel" onClick={() => {
             focusMixerOnOpen.current = !mixerVisible;
             setMixerVisible(!mixerVisible);
           }}><SlidersVertical size={17} /> Track FX</button>
-          <button type="button" ref={masterToggle} aria-expanded={masterVisible} aria-controls="v-master-panel" onClick={() => p.sharedMixer?showSharedMixer():setMasterVisible(visible => !visible)}><SlidersVertical size={17} /> Master</button>
         </div>
       </div>
       {recStatus&&cycleRun.current?<CycleRecording status={recStatus} track={recordingTarget.current?.name??recordTarget.name}
