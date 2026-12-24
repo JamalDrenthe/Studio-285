@@ -56,11 +56,16 @@ test('key beside BPM and Mixer/Master beside Help work in both views; manual key
       const help=menu.querySelector('.jd-help-menu');
       const signatures=[help,m,x].map(e=>{const s=getComputedStyle(e),b=e.getBoundingClientRect();return {size:s.fontSize,line:s.lineHeight,left:b.left,right:b.right,top:b.top};});
       const b=keys[0].getBoundingClientRect();
-      return {keyCount:keys.length,key:[b.left,b.right],signatures,order:help.nextElementSibling===m&&m.nextElementSibling===x,overflow:document.documentElement.scrollWidth>innerWidth};
+      const hit=document.elementFromPoint(b.left+b.width/2,b.top+b.height/2);
+      return {keyCount:keys.length,key:[b.left,b.right],hit:!!hit&&keys[0].contains(hit),signatures,order:help.nextElementSibling===m&&m.nextElementSibling===x,overflow:document.documentElement.scrollWidth>innerWidth};
      });
-     assert.equal(result.keyCount,1);assert.ok(result.key[0]>=0&&result.key[1]<=width+1,JSON.stringify(result));assert.ok(result.order);
+     assert.equal(result.keyCount,1);assert.ok(result.key[0]>=0&&result.key[1]<=width+1,JSON.stringify(result));assert.ok(result.order);assert.ok(result.hit,'Key pointer target is not covered at '+width+': '+JSON.stringify(result));
      for(const s of result.signatures){assert.equal(s.size,result.signatures[0].size);assert.equal(s.line,result.signatures[0].line);assert.ok(s.left>=0&&s.right<=width+1,JSON.stringify(result));}
      assert.ok(!result.overflow,JSON.stringify(result));
+     await btn('Project key').click();
+     const open=page.getByRole('dialog',{name:'Project key settings'});
+     await open.waitFor();
+     await open.getByRole('button',{name:'Close project key settings'}).click();
     }
   }
   await checkLayout();

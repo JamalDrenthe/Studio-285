@@ -12,13 +12,33 @@
 .jd-key-panel button:focus-visible,.jd-key-panel select:focus-visible {outline:2px solid #6befff;}
 .jd-key-selects {display:grid;gap:10px;grid-template-columns:repeat(2,minmax(0,1fr));}
 .jd-key-selects label {display:grid;gap:3px;}
-.production-toolbar .production-tempo-key {display:grid;grid-template-columns:minmax(0,1fr) minmax(44px,auto);gap:clamp(3px,.5vw,7px);align-items:center;}
+/* Keep the original three transport groups aligned on narrow screens.
+   At compact widths Key occupies a short adjacent line inside the same
+   BPM panel. Do not steal horizontal space from the primary BPM controls. */
+.production-toolbar .production-tempo-key {
+  display:grid;grid-template-columns:minmax(0,1fr);gap:clamp(3px,.5vw,7px);align-items:center;
+}
+.production-toolbar .production-tempo-key > .jd-project-key {
+  display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:2px 4px;min-height:32px;
+}
+@media (pointer:coarse) {
+  .production-toolbar .production-tempo-key > .jd-project-key {min-height:44px;}
+}
+/* Desktop TempoControls uses a flex row with intrinsic minimum widths.
+   Allocate the adjacent Key a real track rather than allowing a tempo
+   button or time signature chevron to overlap its pointer target. */
+@media(min-width:1024px){
+  .production-toolbar .production-transport {
+    grid-template-columns:auto minmax(180px,230px) minmax(375px,420px);
+  }
+  .production-toolbar .production-tempo-key {
+    grid-template-columns:minmax(max-content,1fr) minmax(55px,max-content);
+  }
+  .production-toolbar .production-tempo-key > .jd-project-key {display:grid;min-height:44px;}
+}
 .v-studio .v-bpm-key {display:flex;gap:8px;align-items:center;flex:none;}
 .v-studio .v-bpm-key .jd-project-key {align-self:stretch;min-width:55px;display:grid;min-height:44px;padding:2px 6px;}
 @media(max-width:700px){
- .production-toolbar .production-transport {grid-template-columns:repeat(2,minmax(0,1fr));}
- .production-toolbar .production-tempo {grid-column:1/-1;}
- .production-toolbar .production-tempo-key {grid-template-columns:minmax(0,1fr) minmax(60px,.3fr);}
  .v-studio .v-bpm-key {grid-column:1/-1;justify-content:space-between;min-width:0;}
  .v-studio .v-bpm-key .jd-project-key {min-width:72px;}
  .v-studio .v-transport-views {grid-column:1/-1;}
