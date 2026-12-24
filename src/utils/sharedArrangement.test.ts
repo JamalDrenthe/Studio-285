@@ -1,3 +1,4 @@
+import {initSharedMixer,reconcileSharedMixer,validSharedMixer} from '../audio/sharedMixerState';
 import { encodeStereoWav } from '../audio/wavExport';
 import { Processor } from '../suite/dsp';
 import { TempoMap } from '../tempo/tempoMap';
@@ -47,7 +48,8 @@ test('both directions sync gain, timing, name and mute and retain native pattern
   const v=productionToVocal(snap,p);
   assert.equal(v.tracks[0].name,'Lead revised');
   assert.equal(v.tracks[0].mute,true);
-  assert.equal(v.tracks[0].volume,-7);
+  assert.equal(v.tracks[0].volume,0); // source trim remains independent
+  assert.equal(v.sharedMixer?.channels.find(ch=>ch.id===row.mixerInsert)?.volumeDb,-7);
   assert.equal(v.clips[0].start,4.6875);
   v.clips[0].start=3;
   const next=vocalToProduction(v,snap);
@@ -158,7 +160,7 @@ test('linked classic slots preserve order and reserve space under the 16 slot ca
   assert.throws(()=>productionToVocal(snap,p),/16 slots/);
 });
 
-test('shared Production audio inserts are never silently duplicated into independent Vocal racks',()=>{
+test('shared Production audio inserts stay one canonical rack in both studios without duplication',()=>{
   const p=example(),snap=vocalToProduction(p);
   const a=snap.playlistTracks[0],b=snap.playlistTracks[1];
   const strip=snap.mixerChannels.find(ch=>ch.id===a.mixerInsert)!;
@@ -168,10 +170,33 @@ test('shared Production audio inserts are never silently duplicated into indepen
   assert.equal(one.tracks[0].mix.bypass,true);
   b.mixerInsert=a.mixerInsert;
   const before=JSON.stringify(snap);
-  assert.throws(()=>productionToVocal(snap,p),/shared by multiple tracks/);
+  const shared=productionToVocal(snap,p);
+  assert.equal(shared.tracks[0].mixerInsert,shared.tracks[1].mixerInsert);
+  assert.equal(shared.sharedMixer?.channels.filter(c=>c.jdRack?.some(d=>d.uid===strip.jdRack![0].uid)).length,1);
+  assert.deepEqual(vocalToProduction(shared,snap).mixerChannels,snap.mixerChannels);
   assert.equal(JSON.stringify(snap),before);
+  // A legacy Vocal plug-in editor addresses that exact shared rack, too.
+  const next=structuredClone(shared);
+  next.tracks[0].plugins![0]={...strip.jdRack![0],enabled:false};
+  // Keep the shared mixer identity, just as React Vocal Studio edits do.
+  next.sharedMixer=shared.sharedMixer;
+  const edited=reconcileSharedMixer(shared,next);
+  assert.equal(edited.sharedMixer?.channels.find(c=>c.id===a.mixerInsert)?.jdRack?.[0].enabled,false);
+  assert.equal(edited.tracks[1].plugins?.[0].enabled,false);
+  assert.equal(edited.sharedMixer?.channels.filter(c=>c.jdRack?.some(d=>d.uid===strip.jdRack![0].uid)).length,1);
 });
-
+test('new canonical mixer keeps master mute, solo, per-track routing, sends, pan and channel effects after JSON roundtrip',()=>{
+  let p=initSharedMixer(example());
+  assert.ok(validSharedMixer(p.sharedMixer!));
+  const channels=p.sharedMixer!.channels.map(c=>c.id===2?{...c,pan:.35,volumeDb:-12,muted:true,routedToMaster:false,reverbWet:.2}:c);
+  p={...p,sharedMixer:{...p.sharedMixer!,channels,masterMuted:true,masterSolo:true,masterVolumeDb:-4}};
+  p.tracks[0].mixerInsert=2;
+  const snap=vocalToProduction(p);
+  const restored=productionToVocal(JSON.parse(JSON.stringify(snap)),p);
+  assert.deepEqual(JSON.parse(JSON.stringify(restored.sharedMixer)),JSON.parse(JSON.stringify(p.sharedMixer)));
+  assert.equal(restored.tracks[0].mixerInsert,2);
+  assert.ok(validSharedMixer(restored.sharedMixer!));
+});
 test('linked 114-bar arrangement keeps its exact source tempo and audio past bar 90', () => {
   const p=example();
   p.bpm=150;

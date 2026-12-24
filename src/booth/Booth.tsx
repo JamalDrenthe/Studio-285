@@ -81,20 +81,22 @@ export default function Booth({
     recording = store((s) => s.isRecording),
     busy = playing || recording;
   const p = vocal?.p,
+    shared=p?.sharedMixer,
+    mixChannels=shared?.channels??channels,
     draft = !!(vocal && request.device),
     locked = draft || (vocal ? vocal.locked : busy),
-    rows = p?.tracks ?? channels;
+    rows = shared?mixChannels:p?.tracks??channels;
   const route = p ? vocalRouting(p) : dawRouting(channels, { bpm: store.getState().bpm });
-  const racks = p
+  const racks = p&&!shared
     ? p.tracks.map((t) => (t.plugins ?? []).filter(isDevice))
-    : channels.map((c) => c.jdRack ?? []);
+    : mixChannels.map((c) => c.jdRack ?? []);
   const suite = route.suite ?? blank(),
     all = [...racks, suite.master],
     // A concrete instance may open its own rack, but browsing an FX type
     // must never silently select another insert. Master is not Insert 1.
     start = request.device ? all.findIndex(list => list.some(d => d.uid === request.device!.uid)) : -1;
   const [destination, setDestination] = useState<string|number>(() => start === rows.length
-    ? 0 : start >= 0 ? rows[start].id : vocal?.selected ?? request.insertId ?? selected);
+    ? 0 : start >= 0 ? rows[start].id : shared ? request.insertId??p?.tracks.find(t=>t.id===vocal?.selected)?.mixerInsert??1 : vocal?.selected ?? request.insertId ?? selected);
   const position = rows.findIndex(t => t.id === destination);
   const slot = destination === 0 || position < 0 ? rows.length : position;
   const target = (n:number) => {
@@ -106,13 +108,13 @@ export default function Booth({
   };
   const master = slot === rows.length,
     rack = all[slot] ?? [];
-  const insertId = !vocal && !master ? channels[slot]?.id : undefined;
-  const sources = insertId === undefined ? [] : [...new Set([
+  const insertId = (!vocal||shared) && !master ? mixChannels[slot]?.id : undefined;
+  const sources = insertId === undefined ? [] : shared ? [...new Set([...p!.tracks.filter(t=>t.mixerInsert===insertId).map(t=>t.name),...p!.midiOverlays?.filter(o=>o.mixerInsert===insertId).map(o=>o.name)??[]])] : [...new Set([
     ...playlistTracks.filter(t=>!t.isAutomation && t.mixerInsert===insertId).map(t=>t.name),
     ...stepRows.filter(r=>r.mixerInsert===insertId).map(r=>r.name),
     ...stepPatterns.flatMap(p=>p.rows.filter(r=>r.mixerInsert===insertId).map(r=>r.name)),
   ])];
-  const destinationLabel = master ? 'Master · all inserts' : vocal ? rows[slot]?.name : 'Insert ' + insertId + ' · ' + rows[slot]?.name;
+  const destinationLabel = master ? 'Master · all inserts' : vocal&&!shared ? rows[slot]?.name : 'Insert ' + insertId + ' · ' + rows[slot]?.name;
   const [idx, choose] = useState(request.device ? Math.max(0, targets.indexOf(request.device.id)) : request.scene!==undefined&&catalog[request.scene]?request.scene:48),
     [uid, pick] = useState(request.device?.uid);
   const [nodes, show] = useState(!!request.nodes),
@@ -161,7 +163,12 @@ export default function Booth({
       warn('Invalid master rack');
       return false;
     }
-    if (p) {
+    if (shared&&p&&vocal) {
+      if(!master&&next.length+(mixChannels[slot].jdClassicSlots??0)>16){warn('Rack full · 16 slots');return false;}
+      const suiteIndex=Math.max(0,mixChannels.findIndex(c=>c.jdSuite));
+      vocal.change({...p,sharedMixer:{...shared,channels:mixChannels.map((c,i)=>master?
+        (i===suiteIndex?{...c,jdSuite:{...suite,master:next}}:c):(i===slot?{...c,jdRack:next}:c))}});
+    } else if (p) {
       const tracks = p.tracks.map((t, i) => {
         if (i !== slot) return t;
         const plugins = (t.plugins ?? []).flatMap((x) =>
@@ -198,8 +205,9 @@ export default function Booth({
     return true;
   }
   function canLiveParameter(d:Device|undefined,key:string|undefined){
-    return !!d&&!!key&&!vocal&&playing&&!recording&&d.enabled&&key!=='pattern'&&automatable(d.id,key)&&
-      !(d.automation?.[key]&&!d.automation[key].off)&&!!dawAudioEngine.insertOutput(d.uid);
+    const engine=shared?vocal?.audio.visualGraph?.sharedMixer?.engine:!vocal&&playing&&!recording?dawAudioEngine:undefined;
+    return !!d&&!!key&&d.enabled&&key!=='pattern'&&automatable(d.id,key)&&
+      !(d.automation?.[key]&&!d.automation[key].off)&&!!engine?.insertOutput(d.uid);
   }
   function update(next:Device) {
     const prior=rack.find(d=>d.uid===next.uid);
@@ -208,7 +216,7 @@ export default function Booth({
     const paramsOnly=JSON.stringify({...prior,params:undefined})===JSON.stringify({...next,params:undefined});
     const live=locked&&paramsOnly&&keys.length>0&&keys.every(key=>canLiveParameter(prior,key));
     if(save(rack.map(d=>d.uid===next.uid?next:d),'Edit · '+names[next.id],false,live)&&live)
-      for(const key of keys)dawAudioEngine.updateSuiteControl(next.uid,key,next.params[key]);
+      for(const key of keys)(shared?vocal?.audio.visualGraph?.sharedMixer?.engine:dawAudioEngine)?.updateSuiteControl(next.uid,key,next.params[key]);
   }
   function setKnob(i: number, n: number) {
     if (fx && keys[i]) update({ ...fx, params: { ...fx.params, [keys[i]]: n } });
@@ -225,6 +233,7 @@ export default function Booth({
     const a = vocal.audio,
       g = a.visualGraph;
     if (feed === 'Mic') return a.input;
+    if(shared)return g?.sharedMixer?.engine.visualSource(feed==='Track'&&!master?mixChannels[slot]?.id:undefined);
     if (feed === 'Track' && !master) return g?.strips[slot]?.meter;
     if (feed === 'Music' || feed === 'Vocals') return g?.buses[feed];
     return g?.meter;
@@ -351,7 +360,7 @@ export default function Booth({
               <div className="jb-flow">
                 {all.map((chain, n) => (
                   <section key={n}>
-                    <strong>{n===rows.length?'Master · summed audio':vocal?rows[n]?.name:'Insert '+rows[n]?.id+' · '+rows[n]?.name}</strong>
+                    <strong>{n===rows.length?'Master · summed audio':vocal&&!shared?rows[n]?.name:'Insert '+rows[n]?.id+' · '+rows[n]?.name}</strong>
                     {n < rows.length && chain.length && !route.tracks[n].length ? ' · Bypassed' : ''}
                     {chain.map((d) => (
                       <button disabled={draft||!targets.includes(d.id)} aria-pressed={slot===n&&fx?.uid===d.uid} key={d.uid} onClick={() => openRack(n, d)}>
@@ -371,7 +380,7 @@ export default function Booth({
                       ) : null,
                     )}
                     {suite.stacks?.filter(s=>s.kind==="sum"&&s.members.includes(route.sources![n])).map(s=><small key={s.id}> → {s.name} · {s.mute?"Muted":s.db+" dB"}</small>)}
-                    {n < rows.length && <span> → {p?.tracks[n].bus ?? 'Master'}</span>}
+                    {n < rows.length && <span> → {shared?'Master':p?.tracks[n]?.bus ?? 'Master'}</span>}
                   </section>
                 ))}
               </div>
@@ -400,31 +409,32 @@ export default function Booth({
           <small>{nodes ? 'NODE INSPECTOR' : 'JD CONSOLE / KNOBS SYNC'}</small>
           <h3>{nodes ? scene.name : 'Studio Desk'}</h3>
           <label>
-            {vocal?'Rack':'Mixer insert'}
-            <select aria-label={vocal?'Rack':'Mixer insert'} disabled={draft} value={slot} onChange={(e) => target(+e.target.value)}>
+            {vocal&&!shared?'Rack':'Mixer insert'}
+            <select aria-label={vocal&&!shared?'Rack':'Mixer insert'} disabled={draft} value={slot} onChange={(e) => target(+e.target.value)}>
               {rows.map((r, i) => (
                 <option key={r.id} value={i}>
-                  {vocal?r.name:'Insert '+r.id+' · '+r.name}
+                  {vocal&&!shared?r.name:'Insert '+r.id+' · '+r.name}
                 </option>
               ))}
               <option value={rows.length}>Master · all inserts</option>
             </select>
           </label>
           <p role="status">{destinationLabel}</p>
-          {!vocal && !master && <p>{sources.length ? 'Routed sources: '+sources.join(', ') : 'No assigned instrument or track. Assign a source before listening.'} · Output → Master</p>}
+          {(!vocal||shared) && !master && <p>{sources.length ? 'Routed sources: '+sources.join(', ') : 'No assigned instrument or track. Assign a source before listening.'} · Output → Master</p>}
           {id ? <p>{fx ? (fx.enabled&&!(!master&&!route.tracks[slot]?.length) ? 'Audio DSP installed on this rack' : 'Audio DSP bypassed on this rack') : 'Not installed. Add the effect to this mixer rack to change audio.'} · VISUAL controls only change the illustration.</p>
               : <p>{idx===52?'Analysis/review only. No audio insert is created.':'Analysis or design only. Does not process track audio.'}</p>}
           {nodes && <button onClick={() => show(false)}>Open in Rack</button>}
           {fx&&!draft&&(
             <button disabled={locked} onClick={()=>{
-              if(vocal)vocal.edit?.(p?.tracks[slot]?.id??vocal.selected,fx,master);
+              if(shared)window.dispatchEvent(new CustomEvent('jd-open-shared-mixer',{detail:{insertId:master?0:mixChannels[slot].id,uid:fx.uid}}));
+              else if(vocal)vocal.edit?.(p?.tracks[slot]?.id??vocal.selected,fx,master);
               else openInsert(master?0:channels[slot].id,master,fx.uid);
               close();
             }}>Open in Studio</button>
           )}
           {error && <p role="alert">{error}</p>}
           {draft && <p>Editor preview · Close Booth and apply in the editor to keep your changes.</p>}
-          {locked && !draft && <p>{!vocal&&playing&&!recording?'Live rack parameters can edit supported effects. Stop playback to add, bypass, remove or change other settings.':'Stop playback, monitoring or recording to edit audio.'}</p>}
+          {locked && !draft && <p>{(!vocal&&playing&&!recording||shared&&vocal?.audio.visualGraph?.sharedMixer)?'Live rack parameters can edit supported effects. Stop playback to add, bypass, remove or change other settings.':'Stop playback, monitoring or recording to edit audio.'}</p>}
           {id && (
             <>
               <button
@@ -478,7 +488,7 @@ export default function Booth({
                     </>
                   )}
                   {!master&&!draft&&<BlockEditor key={fx.uid} device={fx} locked={locked} apply={update}
-                    clips={p?.clips.filter(c=>c.track===p.tracks[slot]?.id).map(c=>({id:c.id,name:c.name,tick:Math.round(grid!.ticks(c.start))}))}
+                    clips={p?.clips.filter(c=>shared?p.tracks.find(t=>t.id===c.track)?.mixerInsert===mixChannels[slot]?.id:c.track===p.tracks[slot]?.id).map(c=>({id:c.id,name:c.name,tick:Math.round(grid!.ticks(c.start))}))}
                     duplicate={next=>save([...rack,next],'Duplicate · '+names[next.id])}/>}
                   <button
                     disabled={locked}
@@ -516,7 +526,7 @@ export default function Booth({
             <>
               {options(
                 'Input',
-                ['Master', 'Track', ...(p ? ['Vocals', 'Music', 'Mic'] : []), 'Design preview'],
+                ['Master', 'Track', ...(p ? shared?['Mic']:['Vocals', 'Music', 'Mic'] : []), 'Design preview'],
                 feed,
                 connect,
               )}

@@ -44,7 +44,7 @@ test('Vocal toolbar fits mobile, preserves menu actions and toggles Mixer and Ma
       await button('Monitor').waitFor();
       await page.keyboard.press('Escape');
       assert.equal(await button('Studio menu').getAttribute('aria-expanded'),'false');
-      const mixer = button('Mixer');
+      const mixer = button('Track FX');
       const mixerRack = page.getByRole('region',{name:'Mixer rack',exact:true});
       const leadVolume = page.getByRole('slider',{name:'Track volume: Lead Vocal',exact:true});
       assert.equal(await mixer.getAttribute('aria-expanded'),'true');

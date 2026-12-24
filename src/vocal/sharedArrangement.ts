@@ -1,6 +1,5 @@
+import { mixerFromSnapshot, mixerFields, projectSharedMixer } from '../audio/sharedMixerState';
 import { PRODUCTION_END_BAR, MAX_PRODUCTION_BARS } from '../tempo/productionBounds';
-import {sourceKey} from '../suite/detector';
-import type {Device} from '../suite/spec';
 import {isDevice} from '../suite/spec'
 import { audioMode, barTick, clipRefBpm, getTempoMap, gridBar, lengthFromTick, offsetSeconds, sourceSeconds } from '../tempo/projectTempo';
 import { clampBpm } from '../tempo/tempoMap';
@@ -48,8 +47,8 @@ export function vocalToProduction(session: Session, previous?: DawProjectSnapsho
   const rows = session.tracks.map(t => {
     const before = linked.get(t.id);
     const keep = before && !occupiedInserts.has(before.mixerInsert);
-    const insert = keep ? before.mixerInsert : base.mixerChannels.find(ch => ch.id > 0 && !reserved.has(ch.id))?.id;
-    if (!insert) throw Error('Production has too few free mixer inserts for this session.');
+    const insert = session.sharedMixer && t.mixerInsert!==undefined ? t.mixerInsert : keep ? before.mixerInsert : base.mixerChannels.find(ch => ch.id > 0 && !reserved.has(ch.id))?.id;
+    if (insert===undefined) throw Error('Production has too few free mixer inserts for this session.');
     reserved.add(insert);
     const trackId = before?.id ?? nextTrackId++;
     const row: PlaylistTrack = {
@@ -99,6 +98,7 @@ export function vocalToProduction(session: Session, previous?: DawProjectSnapsho
       };
       return { ...dry, jdSourceId:t.id, jdClassicSlots:t.plugins?.filter(s=>!isDevice(s)).length??0, jdRack:t.plugins?.filter(isDevice),jdBypass:t.mix.bypass,jdAux:t.aux,jdPreAux:t.preAux,name:t.name, color:t.color, volumeDb:t.volume, pan:t.pan / 100, muted:false, solo:false };
     }),
+    ...(session.sharedMixer?mixerFields(structuredClone(session.sharedMixer)):{}),
   };
 }
 
@@ -115,50 +115,17 @@ export function productionToVocal(p: DawProjectSnapshot, original: Session, name
   const oldTracks = new Map(original.tracks.map(t=>[t.id,t]));
   const oldClips = new Map(original.clips.map(c=>[c.id,c]));
   const destinationTracks=p.playlistTracks.filter(t=>t.vocalTrackId||used.has(t.id));
-  // Vocal Studio currently has one rack per track, not a nonlinear shared
-  // insert bus. Copying one Production rack to two tracks duplicates DSP
-  // instance IDs and changes the summing behavior. Refuse that conversion
-  // without altering the Production arrangement.
-  for(const strip of p.mixerChannels)
-    if(strip.jdRack?.length&&destinationTracks.filter(t=>t.mixerInsert===strip.id).length>1)
-      throw Error('Insert '+strip.id+' is shared by multiple tracks and has JD effects. Keep this shared mix in Production, or assign separate inserts before linking to Vocal Studio.');
   const rows = destinationTracks.map((t,i) => {
     const current = t.vocalTrackId ? oldTracks.get(t.vocalTrackId) : undefined;
     const prev = current || {...track(t.name,i,'Flat'), id:t.vocalTrackId ?? 'prod-'+original.id+'-'+t.id};
-    const strip = p.mixerChannels.find(ch=>ch.id===t.mixerInsert);
-    const plugins: NonNullable<Track['plugins']> = [];
-    if (strip?.jdRack) {
-      let index=0;
-      for(const slot of current?.plugins??[]){
-        if(!isDevice(slot))plugins.push(slot);
-        else if(index<strip.jdRack.length)plugins.push(strip.jdRack[index++]);
-      }
-      plugins.push(...strip.jdRack.slice(index));
-      if(plugins.length>16)throw Error('Remove an insert before linking. Maximum 16 slots including classic vocal effects.');
-    }
-    return {
-      productionId:t.id,source:strip&&sourceKey(strip),
-      vocal:{...prev,...(strip?.jdRack?{plugins,aux:strip.jdAux,preAux:strip.jdPreAux}:{}),
-        ...(strip?.jdBypass!==undefined?{mix:{...prev.mix,bypass:strip.jdBypass}}:{}),name:t.name, color:t.color, mute:t.muted || !!strip?.muted, solo:t.solo || !!strip?.solo,
-        volume:clamp(strip?.volumeDb ?? 0,-60,10), pan:clamp((strip?.pan ?? 0)*100,-100,100),
+      return {
+      productionId:t.id,
+      vocal:{...prev,mixerInsert:t.mixerInsert,name:t.name,color:t.color,mute:t.muted,solo:t.solo,
+        volume:original.sharedMixer ? prev.volume : 0, pan:original.sharedMixer ? prev.pan : 0,
         bus:current ? current.bus : t.category === 'vocal' ? 'Vocals' : 'Music'},
     };
   });
-  // Native Production inserts initially use insert:N. Vocal tracks use stable project ids.
-  const aliases=new Map<string,string[]>();
-  for(const {source,vocal} of rows){
-    if(source)aliases.set(source,[...aliases.get(source)??[],vocal.id]);
-  }
-  function remap(d:Device){
-    const matches=d.sidechain&&aliases.get(d.sidechain);
-    return matches&&matches.length===1&&matches[0]!==d.sidechain?{...d,sidechain:matches[0]}:d;
-  }
-  const baseSuite=p.mixerChannels[0]?.jdSuite??original.suite;
-  const suite=baseSuite&&{...baseSuite,master:baseSuite.master.map(remap),returns:baseSuite.returns.map(remap),
-    ...(baseSuite.stacks?{stacks:baseSuite.stacks.map(stack=>({...stack,
-      members:Array.from(new Set(stack.members.flatMap(key=>aliases.get(key)??[key])))
-    }))}:{})};
-  for(const {vocal} of rows)if(vocal.plugins)vocal.plugins=vocal.plugins.map(slot=>isDevice(slot)?remap(slot):slot);
+  const suite=p.mixerChannels[0]?.jdSuite??original.suite;
   const map = new Map(rows.map(t=>[t.productionId,t.vocal.id]));
   const score=getTempoMap(p);
   function transferClip(c: PlaylistClip): Clip {
@@ -171,7 +138,7 @@ export function productionToVocal(p: DawProjectSnapshot, original: Session, name
       trim:c.audioTrimDb ?? originalClip?.trim ?? 0,fadeIn:c.audioFadeInSeconds ?? originalClip?.fadeIn ?? 0,
       fadeOut:c.audioFadeOutSeconds ?? originalClip?.fadeOut ?? 0,muted:!!c.muted };
   }
-  return syncFolders({...original,name,suite,pitchKey:p.pitchKey??original.pitchKey,bpm:p.bpm,productionTempo:{tempoAutomation:p.tempoAutomation,tempoMap:score.toJSON(),
-    timeSignature:p.timeSignature,metronomeEnabled:p.metronomeEnabled},tracks:rows.length ? rows.map(t=>t.vocal) : [track('Lead Vocal',0)],
-    clips:clips.map(transferClip), master:{...original.master,level:clamp(p.masterVolumeDb,-60,10)}});
+  return projectSharedMixer(syncFolders({...original,name,suite,sharedMixer:structuredClone(mixerFromSnapshot(p)),pitchKey:p.pitchKey??original.pitchKey,bpm:p.bpm,productionTempo:{tempoAutomation:p.tempoAutomation,tempoMap:score.toJSON(),
+    timeSignature:p.timeSignature,metronomeEnabled:p.metronomeEnabled},tracks:rows.length ? rows.map(t=>t.vocal) : [{...track('Lead Vocal',0),mixerInsert:1}],
+    clips:clips.map(transferClip), master:{...original.master,level:clamp(p.masterVolumeDb,-60,10)}}));
 }

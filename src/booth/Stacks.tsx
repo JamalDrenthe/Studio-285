@@ -34,7 +34,9 @@ export function StackPanel({ vocal }: { vocal?: Vocal }) {
   const suite: Suite = (project ? project.suite : channels[0]?.jdSuite) ?? blank(),
     stacks = suite.stacks ?? [];
   useFolded(stacks);
-  const sources = project
+  const sources = project?.sharedMixer
+    ? project.sharedMixer.channels.map(ch=>[ch.jdSourceId??'insert:'+ch.id,ch.name])
+    : project
     ? project.tracks.map((t) => [t.id, t.name])
     : channels.map((ch) => [ch.jdSourceId ?? 'insert:' + ch.id, ch.name]);
   useEffect(() => {

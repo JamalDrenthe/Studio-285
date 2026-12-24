@@ -1,3 +1,7 @@
+import {VocalSharedMixer} from '../components/mixer/VocalSharedMixer';
+import {initSharedMixer,reconcileSharedMixer,projectSharedMixer} from '../audio/sharedMixerState';
+import {vocalToProduction,productionToVocal} from './sharedArrangement';
+import {sourceKey} from '../suite/detector';
 import { accountEn } from '../i18n/en';
 import { uiEn } from '../i18n/en';
 import {followVocalClips} from './anchors';
@@ -151,6 +155,9 @@ export default function Studio({ produce, initialCommand, initialPitch, initialH
   const [chainOpen,guide]=useState(false);
   const [autoVisible,showAuto] = useState(true);
   const [mixerVisible, setMixerVisible] = useState(true);
+  const [sharedMixerOpen,setSharedMixerOpen]=useState(false);
+  const [sharedFocus,setSharedFocus]=useState<{insertId:number;uid?:string}>();
+  useEffect(()=>{const open=(e:Event)=>{setSharedFocus((e as CustomEvent).detail);setSharedMixerOpen(true);};window.addEventListener('jd-open-shared-mixer',open);return()=>window.removeEventListener('jd-open-shared-mixer',open);},[]);
   const mixerToggle = useRef<HTMLButtonElement>(null);
   const mixerHeading = useRef<HTMLHeadingElement>(null);
   const focusMixerOnOpen = useRef(false);
@@ -354,6 +361,10 @@ export default function Studio({ produce, initialCommand, initialPitch, initialH
     c = p.clips.find((c) => c.id === cid && c.track === t.id);
   const src = c && audio.assets.get(c.asset);
   const foldedSources=useFolded(p.suite?.stacks);
+  const foldedInsert=(insert:number|undefined)=>{
+    const channel=p.sharedMixer?.channels.find(c=>c.id===insert);
+    return !!channel&&foldedSources.has(sourceKey(channel));
+  };
   const rackVisible = !!t.plugins?.length && hiddenRackFor !== t.id;
   const armed = p.tracks.find(track => track.id === armedId);
   const recordTarget = armed ?? t;
@@ -396,7 +407,7 @@ export default function Studio({ produce, initialCommand, initialPitch, initialH
   }
   const error = (e: unknown) => message(e instanceof Error ? e.message : String(e));
   function change(next: Session, group = false, label?:string) {
-    next=followVocalClips(current.current,syncFolders(next));
+    try{next=reconcileSharedMixer(current.current,followVocalClips(current.current,syncFolders(next)));}catch(e){error(e);return;}
     if(label)editLabels.current.set(next,label);
     if(next.takeFolders?.some(f=>f.end>1200.0001)){
       message('Keep the full take folder within the 20 minute timeline.');return;
@@ -504,6 +515,7 @@ export default function Studio({ produce, initialCommand, initialPitch, initialH
   }
   useEffect(()=>consent(false),[p.id]);
   async function open(next: Session, lib = undefined as Awaited<ReturnType<typeof restore>> | undefined) {
+    next=projectSharedMixer(next);
     lib ??= await restore(next);
     audio.stopMonitoring();
     setMonitorId('');
@@ -1137,13 +1149,27 @@ export default function Studio({ produce, initialCommand, initialPitch, initialH
     next=current.current;
     await save(next);
     // Leave the unrelated Production arrangement untouched when opening the untouched factory starter.
-    if ((next.clips.length || next.midiOverlays?.length) && next !== untouchedStarter.current && (next.name !== 'Low Light 92'||next.takeFolders?.length)) {
+    if ((next.clips.length || next.midiOverlays?.length || next.sharedMixer) && next !== untouchedStarter.current && (next.name !== 'Low Light 92'||next.takeFolders?.length)) {
       if (next.clips.some(c=>!audio.assets.has(c.asset))) throw Error('Relink missing audio before opening Production.');
       const { openLinkedProduction } = await import('./linkedProduction');
       openLinkedProduction(next, audio.assets);
     }
     produce();
   };
+  function showSharedMixer(){
+    try {
+      if(!current.current.sharedMixer){
+        if(running||locked||monitorId){message('Stop playback or monitoring before opening the shared mixer.');return;}
+        const project=current.current;
+        const linked=useDawStore.getState().savedProjects.find(x=>x.snapshot.vocalSessionId===project.id);
+        // Earlier sessions may already have a saved Production mix. Migrate
+        // using that exact linked arrangement, not a fresh default rack.
+        change(linked?productionToVocal(vocalToProduction(project,linked.snapshot),project):initSharedMixer(project));
+      }
+      setMasterVisible(false);
+      setSharedMixerOpen(true);
+    } catch(e){error(e);}
+  }
   function updateBpm(value: string | number) {
     const next = current.current;
     if(next.suite?.lockedBpm){message('Unlock BPM in JD Key & BPM first.');return next.bpm}
@@ -1380,11 +1406,12 @@ export default function Studio({ produce, initialCommand, initialPitch, initialH
           <span>BPM</span>
         </div>
         <div className="v-transport-views">
+          <button type="button" onClick={showSharedMixer} aria-expanded={sharedMixerOpen}><SlidersVertical size={17}/> Mixer</button>
           <button type="button" ref={mixerToggle} aria-expanded={mixerVisible} aria-controls="v-mixer-panel" onClick={() => {
             focusMixerOnOpen.current = !mixerVisible;
             setMixerVisible(!mixerVisible);
-          }}><SlidersVertical size={17} /> Mixer</button>
-          <button type="button" ref={masterToggle} aria-expanded={masterVisible} aria-controls="v-master-panel" onClick={() => setMasterVisible(visible => !visible)}><SlidersVertical size={17} /> Master</button>
+          }}><SlidersVertical size={17} /> Track FX</button>
+          <button type="button" ref={masterToggle} aria-expanded={masterVisible} aria-controls="v-master-panel" onClick={() => p.sharedMixer?showSharedMixer():setMasterVisible(visible => !visible)}><SlidersVertical size={17} /> Master</button>
         </div>
       </div>
       {recStatus&&cycleRun.current?<CycleRecording status={recStatus} track={recordingTarget.current?.name??recordTarget.name}
@@ -1477,7 +1504,7 @@ export default function Studio({ produce, initialCommand, initialPitch, initialH
                   ))}
                 </div>
               </div>
-              {p.tracks.map((a, i) => foldedSources.has(a.id)?null:(
+              {p.tracks.map((a, i) => (foldedSources.has(a.id)||foldedInsert(a.mixerInsert))?null:(
                 <Fragment key={a.id}>
                 <div data-track={a.id} className={'v-track ' + (a === t ? 'focus' : '')} style={tint(a.color)}>
                   <div
@@ -1504,7 +1531,7 @@ export default function Studio({ produce, initialCommand, initialPitch, initialH
                         onClick={() => setArmedId(armed?.id === a.id ? '' : a.id)}>R</button>
                     </div>
                     <div className="v-track-faders">
-                      <input type="range" className="v-track-volume" aria-label={'Track volume: ' + a.name}
+                      <input type="range" className="v-track-volume" aria-label={(p.sharedMixer?'Source trim: ':'Track volume: ') + a.name}
                         aria-valuetext={a.volume + ' dB'} title={a.volume + ' dB'}
                         min="-60" max="10" step=".5" value={a.volume}
                         onDoubleClick={() => update({ volume: 0 }, a)}
@@ -1512,7 +1539,7 @@ export default function Studio({ produce, initialCommand, initialPitch, initialH
                       <label className="v-track-pan" title={a.pan === 0 ? 'Pan center' : 'Pan ' + a.pan}
                         style={{ '--v-pan-angle': a.pan * 1.35 + 'deg' } as CSSProperties}>
                         <span aria-hidden="true" />
-                        <input type="range" aria-label={'Track pan: ' + a.name}
+                        <input type="range" aria-label={(p.sharedMixer?'Source pan: ':'Track pan: ') + a.name}
                           aria-valuetext={a.pan === 0 ? 'Center' : Math.abs(a.pan) + (a.pan < 0 ? ' left' : ' right')}
                           min="-100" max="100" step="1" value={a.pan}
                           onDoubleClick={() => update({ pan: 0 }, a)}
@@ -1639,7 +1666,7 @@ export default function Studio({ produce, initialCommand, initialPitch, initialH
                   pitch={(take,source)=>{audio.assets.set(take.asset,source);pitchTake({folder:f,take,source})}}/>)}
                 </Fragment>
               ))}
-              {p.midiOverlays?.map((o,i)=>o.stackSource && foldedSources.has(o.stackSource) ? null : (
+              {p.midiOverlays?.map((o,i)=>(o.stackSource && foldedSources.has(o.stackSource)||foldedInsert(o.mixerInsert)) ? null : (
                 <div className="v-track v-midi-row" style={tint(o.instrument ? INSTRUMENT_CATALOG[o.instrument.id].color : '#60d7cd')} data-vocal-midi={o.name} key={i}>
                   <div className="v-label">
                     <span><Music2 size={16}/></span>
@@ -1676,16 +1703,16 @@ export default function Studio({ produce, initialCommand, initialPitch, initialH
               setHiddenRackFor(t.id);
               menuToggle.current?.focus();
             }} />}
-          {masterVisible&&<button disabled={running||locked} onClick={()=>suite({id:'jd-guard',target:'master'})}>JD PeakGuard {p.suite?.master.find(x=>x.id==='jd-guard')?'· replaces Glue & Limiter':''}</button>}
+          {masterVisible&&!p.sharedMixer&&<button disabled={running||locked} onClick={()=>suite({id:'jd-guard',target:'master'})}>JD PeakGuard {p.suite?.master.find(x=>x.id==='jd-guard')?'· replaces Glue & Limiter':''}</button>}
           <MasterPluginPanel guard={p.suite?.master.find(x=>x.id==='jd-guard')} values={p.master} update={master} source={() => audio.masterStereo}
-            heading={masterHeading} open={masterVisible}
+            heading={masterHeading} open={masterVisible&&!p.sharedMixer}
             onClose={() => {
               setMasterVisible(false);
               masterToggle.current?.focus();
             }} />
           <section className="v-mixer-panel" id="v-mixer-panel" aria-labelledby="v-mixer-title" hidden={!mixerVisible}>
             <header className="v-rack-header">
-              <div><small>TRACK PROCESSING</small><h3 id="v-mixer-title" ref={mixerHeading} tabIndex={-1}>Mixer rack</h3></div>
+              <div><small>{p.sharedMixer?'BEFORE THE SHARED INSERT':'TRACK PROCESSING'}</small><h3 id="v-mixer-title" ref={mixerHeading} tabIndex={-1}>{p.sharedMixer?'Track FX':'Mixer rack'}</h3></div>
               <button type="button" className="v-auto" title="Balance active clips, faders and compression around the lead"
                 disabled={!p.clips.length || locked || running} onClick={autoMix}>Auto Mix</button>
               <button type="button" aria-label="Hide Mixer controls" onClick={() => {
@@ -1889,8 +1916,9 @@ export default function Studio({ produce, initialCommand, initialPitch, initialH
                     maxLength={24}
                     onChange={(e) => update({ name: e.target.value }, t, true)}
                   />
+                  {p.sharedMixer&&<label>Shared mixer insert <select aria-label="Shared mixer insert" value={t.mixerInsert??1} disabled={running||locked||!!monitorId} onChange={e=>update({mixerInsert:Number(e.target.value)})}>{p.sharedMixer.channels.map(ch=><option key={ch.id} value={ch.id}>Insert {ch.id} · {ch.name}</option>)}</select></label>}
                   <select
-                    aria-label="Route to"
+                    aria-label={p.sharedMixer?'Source group':'Route to'}
                     value={t.bus}
                     onChange={(e) => update({ bus: e.target.value })}
                   >
@@ -1978,6 +2006,7 @@ export default function Studio({ produce, initialCommand, initialPitch, initialH
         <span>{audio.ctx ? audio.ctx.sampleRate / 1000 + ' kHz' : '48 kHz export'} · Stereo</span>
         <span>Vocal Studio 2</span>
       </footer>
+      {sharedMixerOpen&&p.sharedMixer&&<VocalSharedMixer key={p.id} p={p} audio={audio} busy={running||locked||!!monitorId} focus={sharedFocus} onChange={next=>change(next,true)} onClose={()=>{setSharedMixerOpen(false);setSharedFocus(undefined);}}/>}
       {toolsOpen&&<SessionTools launch={(clip,req)=>{pick(clip.id);select(clip.track);seek(clip.start);tools(false);suite(req)}} p={p} c={c} t={t} audio={audio} target={recordTarget} close={()=>tools(false)} change={next=>{change(next);tools(false)}}
       jump={n=>{seek(n);tools(false)}} savePoint={async title=>{await save(p);await saveSession({...p,id:id(),name:title});await saveSession(p)}}
       select={clip=>{pick(clip.id);select(clip.track);seek(clip.start);tools(false)}} download={download}

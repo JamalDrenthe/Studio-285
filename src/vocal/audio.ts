@@ -1,4 +1,6 @@
 import { measureLoopback } from './loopback';
+import {connectSharedMixer} from '../audio/DawAudioEngine';
+import {mixerFields} from '../audio/sharedMixerState';
 import {StackRouter} from '../suite/stacks';
 import {vocalRouting,plan,suiteGraph,prepareSuite,trimLatency,suiteTail,type Meter} from '../suite/graph'
 import type { SuiteTelemetryMap } from '../suite/telemetry'
@@ -72,15 +74,16 @@ export function audioSlice(b: AudioBuffer, c: Clip) {
 const worklet = (ctx: BaseAudioContext, name: string, inputs = 1) =>
   new AudioWorkletNode(ctx, name, { numberOfInputs: inputs, outputChannelCount: [2] });
 function mixGraph(ctx: BaseAudioContext, p: Session, at: number, from: number, preMaster=false, previewTelemetry=false) {
-  const suite=suiteGraph(ctx,vocalRouting(p),at,from,previewTelemetry)
-  const masterPlugin = createMasterPlugin(ctx,suite);
-  const master = preMaster ? ctx.createGain() : masterPlugin.input;
-  if(preMaster)master.connect(ctx.destination);
-  suite.returns(master)
+  const mixerState=(session:Session)=>({...mixerFields(session.sharedMixer!),...session.productionTempo,bpm:session.bpm,transportMode:'song' as const});
+  const connected=p.sharedMixer?connectSharedMixer(ctx,mixerState(p),at,from,previewTelemetry):undefined;
+  const suite=connected?.suite??suiteGraph(ctx,vocalRouting(p),at,from,previewTelemetry);
+  const masterPlugin = connected?undefined:createMasterPlugin(ctx,suite);
+  const master = connected?.direct??(preMaster ? ctx.createGain() : masterPlugin!.input);
+  if(!connected&&preMaster)master.connect(ctx.destination);
+  if(!connected)suite.returns(master)
   const stacks=new StackRouter();
   const buses = { Vocals: ctx.createGain(), Music: ctx.createGain(), Master: master };
-  buses.Vocals.connect(master);
-  buses.Music.connect(master);
+  if(!connected){buses.Vocals.connect(master);buses.Music.connect(master);}
   const room = ctx.createConvolver(),
     echo = ctx.createDelay(2),
     feedback = ctx.createGain(),
@@ -116,8 +119,8 @@ function mixGraph(ctx: BaseAudioContext, p: Session, at: number, from: number, p
       depth = ctx.createGain();
     lfo.connect(depth).connect(pan.pan);
     lfo.start(at);
-    suite.insert(input,i).connect(clean).connect(eq.input);
-    suite.send(fader,i,automation)
+    (connected?input:suite.insert(input,i)).connect(clean).connect(eq.input);
+    if(!connected)suite.send(fader,i,automation)
     const dry = ctx.createGain();
     let trackGlue: ReturnType<typeof createGlueLimiter> | undefined;
     let wet: GainNode | undefined;
@@ -214,14 +217,17 @@ function mixGraph(ctx: BaseAudioContext, p: Session, at: number, from: number, p
       last = point;
     }
     if (last.time <= from) automation.gain.setValueAtTime(gain(last.db), at);
-    return { input, meter, sync, comp, lfo, clean, duck, closeTrackGlue };
+    const routeGain=ctx.createGain();
+    if(connected)meter.connect(routeGain);
+    return { input, meter, routeGain, sync, comp, lfo, clean, duck, closeTrackGlue };
   });
   const midiGains=(p.midiOverlays??[]).map(()=>ctx.createGain());
-  const midiOutputs=midiGains.map(node=>suite.align(node));
+  const midiOutputs=midiGains.map(node=>connected?node:suite.align(node));
   function sync(p: Session) {
-    suite.syncParameters(vocalRouting(p));
+    if(connected&&p.sharedMixer)connected.sync(mixerState(p));
+    else suite.syncParameters(vocalRouting(p));
     const m = p.master;
-    masterPlugin.sync(m);
+    masterPlugin?.sync(m);
     buses.Vocals.gain.value = gain(m.vocals);
     buses.Music.gain.value = gain(m.music);
     verbOut.gain.value = gain(m.room);
@@ -231,10 +237,17 @@ function mixGraph(ctx: BaseAudioContext, p: Session, at: number, from: number, p
     strips.forEach((s,i)=>{
       const t=p.tracks[i];if(!t)return;
       s.sync(t,solo);
-      stacks.route(s.meter,buses[t.bus as keyof typeof buses],t.id,p.suite?.stacks);
+      if(connected){
+        const input=connected.input(t.mixerInsert??1);
+        if(input)stacks.route(s.routeGain,input,t.id);
+        s.routeGain.gain.value=t.bus==='Master'?1:gain(t.bus==='Vocals'?m.vocals:m.music);
+      }else stacks.route(s.meter,buses[t.bus as keyof typeof buses],t.id,p.suite?.stacks);
     });
     midiOutputs.forEach((output,i)=>{
-      stacks.route(output,buses.Music,p.midiOverlays?.[i]?.stackSource ?? '',p.suite?.stacks);
+      if(connected){
+        const input=connected.input(p.midiOverlays?.[i]?.mixerInsert??1);
+        if(input)stacks.route(output,input,String(i));
+      }else stacks.route(output,buses.Music,p.midiOverlays?.[i]?.stackSource ?? '',p.suite?.stacks);
     });
     stacks.prune(p.suite?.stacks);
     midiGains.forEach((g,i)=>g.gain.setTargetAtTime(solo||(p.midiOverlays?.[i]?.muted ?? false)?0:1,ctx.currentTime,.007));
@@ -244,10 +257,11 @@ function mixGraph(ctx: BaseAudioContext, p: Session, at: number, from: number, p
     strips,
     midiGains,
     sync,
-    buses,suite,meter: masterPlugin.output,
-    stereo: masterPlugin.stereo,
+    buses,suite,meter: connected?.meter??masterPlugin!.output,
+    stereo: connected?.stereo??masterPlugin?.stereo,
+    sharedMixer:connected,
     close() {
-      stacks.close();suite.close();masterPlugin.close();
+      stacks.close();if(connected)connected.close();else {suite.close();masterPlugin!.close();}
       midiGains.forEach(g=>g.disconnect());
       feedback.disconnect();
       for (const s of strips) { s.lfo.stop(); s.closeTrackGlue(); }

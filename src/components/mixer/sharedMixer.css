@@ -1,0 +1,16 @@
+.jd-shared-mixer-dialog { color:#e4e9f4; background:#0d121d; border:1px solid #536078; border-radius:12px; padding:0; width:min(1400px,calc(100vw - 24px)); height:min(850px,calc(100dvh - 24px)); max-width:none; max-height:none; margin:auto; overflow:hidden; }
+.jd-shared-mixer-dialog[open] { display:flex; flex-direction:column; }
+.jd-shared-mixer-dialog::backdrop { background:#060b13c7; }
+.jd-shared-mixer-header { display:flex; flex-wrap:wrap; align-items:center; gap:0.6rem; padding:.45rem .7rem; flex-shrink:0; border-bottom:1px solid #536078; }
+.jd-shared-mixer-header span{ color:#aab8cf; flex:1; font-size:.8rem; }
+.jd-shared-mixer-header button{ margin-inline-start:auto; min-block-size:44px; padding:0 .6rem; border:1px solid #536078; border-radius:6px; }
+.jd-shared-mixer-dialog [data-studio-shortcuts="mixer"] {min-width:0;overflow:auto;}
+@media(max-width:600px){ .jd-shared-mixer-dialog { width:calc(100vw - 8px);height:calc(100dvh - 8px); } .jd-shared-mixer-header span{display:none} }
+.jd-common-mixer {container-type:inline-size;min-width:0;}
+@container (max-width:720px) {
+  .jd-mixer-layout {display:grid;grid-template-columns:104px minmax(0,1fr);grid-template-rows:minmax(420px,auto) auto;overflow-y:auto;overflow-x:hidden;}
+  .jd-mixer-master {width:104px;min-width:0;}
+  .jd-mixer-strips {min-width:0;min-height:420px;overflow-x:auto;}
+  .jd-mixer-inspector {width:100%;min-height:18rem;max-height:30rem;grid-column:1/-1;border-left:0;border-top:1px solid #536078;}
+}
+.jd-shared-mixer-warning{padding:.35rem .7rem;color:#ffe0a6;background:#302319;font-size:.8rem;margin:0;}

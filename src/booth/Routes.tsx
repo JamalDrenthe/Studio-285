@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { useEffect, useState } from 'react';
 import { useDawStore as useStore } from '../store/useDawStore';
+import {useMixerBindings,useMixerStore} from '../components/mixer/MixerBindings';
 import { device, blank, names, fields, validRack, automatable, type Lane } from '../suite/spec';
 import { Curve } from '../suite/Curves';
 import { barTick } from '../tempo/projectTempo';
@@ -84,16 +85,19 @@ function LaneEditor({ address }: { address: Address }) {
   );
 }
 export function RoomRoute({ channelId }: { channelId: number }) {
-  const rows = useStore((s) => s.mixerChannels);
+  const {store,vocal}=useMixerBindings();
+  const busy=useMixerStore(s=>s.isPlaying||s.isRecording);
+  const rows = useMixerStore((s) => s.mixerChannels);
   const row = rows.find((x) => x.id === channelId);
   const suite = rows[0]?.jdSuite ?? blank();
   const room = suite.returns.find((x) => x.id === 'jd-space');
   if (!row) return null;
   function send(level: number, pre: boolean) {
+    if(vocal&&busy)return;
     const fx = room ?? device('jd-space');
     if (!room && suite.returns.length >= 2) return;
     const next = room ? suite : { ...suite, returns: [...suite.returns, fx] };
-    useStore.setState({
+    store.setState({
       mixerChannels: rows.map((c, i) => {
         const updated = i === 0 ? { ...c, jdSuite: next } : c;
         if (c.id !== channelId) return updated;
@@ -109,7 +113,7 @@ export function RoomRoute({ channelId }: { channelId: number }) {
   }
   if (!room)
     return (
-      <button disabled={suite.returns.length >= 2} onClick={() => send(20, false)}>
+      <button disabled={suite.returns.length >= 2||vocal&&busy} onClick={() => send(20, false)}>
         Add Room send
       </button>
     );
@@ -123,9 +127,9 @@ export function RoomRoute({ channelId }: { channelId: number }) {
       </summary>
       <label>
         Room send {level}%
-        <input type="range" min="0" max="100" value={level} onChange={(e) => send(+e.target.value, pre)} />
+        <input type="range" disabled={vocal&&busy} min="0" max="100" value={level} onChange={(e) => send(+e.target.value, pre)} />
       </label>
-      <button aria-pressed={pre} onClick={() => send(level, !pre)}>
+      <button disabled={vocal&&busy} aria-pressed={pre} onClick={() => send(level, !pre)}>
         {pre ? 'Pre fader' : 'Post fader'}
       </button>
       <button onClick={() => send(0, pre)}>Clear send</button>

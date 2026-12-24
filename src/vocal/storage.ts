@@ -1,3 +1,4 @@
+import {validSharedMixer,validInsert} from '../audio/sharedMixerState';
 import { validCycle, cycleFrames } from './cycle';
 import { renderComp, type Recipe } from './takes';
 import {validFx} from './pitch/fx';
@@ -173,7 +174,7 @@ export async function saveMidiBackup(p: Session, user: string) {
 export function checkSession(p: Session) {
   const num = (v: number, lo = -100, hi = 100) => Number.isFinite(v) && v >= lo && v <= hi;
   if (
-    !p || (p.cycle!==undefined&&!validCycle(p.cycle)) || (p.suite!==undefined&&!validSuite(p.suite)) || (p.sections!==undefined&&(!Array.isArray(p.sections)||p.sections.length>256||p.sections.some(m=>!m||typeof m.id!=='string'||typeof m.name!=='string'||m.name.length>100||!Number.isInteger(m.bar)||!num(m.bar,1,1000)||!Number.isInteger(m.bars)||!num(m.bars,1,256)))) || (p.pitchKey!==undefined&&!validKey(p.pitchKey)) ||
+    !p || (p.sharedMixer!==undefined&&!validSharedMixer(p.sharedMixer)) || (p.cycle!==undefined&&!validCycle(p.cycle)) || (p.suite!==undefined&&!validSuite(p.suite)) || (p.sections!==undefined&&(!Array.isArray(p.sections)||p.sections.length>256||p.sections.some(m=>!m||typeof m.id!=='string'||typeof m.name!=='string'||m.name.length>100||!Number.isInteger(m.bar)||!num(m.bar,1,1000)||!Number.isInteger(m.bars)||!num(m.bars,1,256)))) || (p.pitchKey!==undefined&&!validKey(p.pitchKey)) ||
     typeof p.name !== 'string' ||
     (p.midiOverlays!==undefined && !validateMidiOverlays(p.midiOverlays)) ||
     typeof p.bpm!=='number' || clampBpm(p.bpm)!==p.bpm ||
@@ -186,7 +187,7 @@ export function checkSession(p: Session) {
     p.tracks.length > 48 ||
     p.tracks.some(
       (t) =>
-        !validPreset(t.mix) || (t.preAux!==undefined && (!Array.isArray(t.preAux)||t.preAux.some(k=>typeof k!=="string"))) || (t.aux!==undefined&&(!t.aux||typeof t.aux!=='object'||Object.values(t.aux).some(v=>!num(v,0,100)))) ||
+        (t.mixerInsert!==undefined&&!validInsert(t.mixerInsert)) || !validPreset(t.mix) || (t.preAux!==undefined && (!Array.isArray(t.preAux)||t.preAux.some(k=>typeof k!=="string"))) || (t.aux!==undefined&&(!t.aux||typeof t.aux!=='object'||Object.values(t.aux).some(v=>!num(v,0,100)))) ||
         (t.plugins !== undefined && !validTrackPlugins(t.plugins)) ||
         (t.tuneX !== undefined && !validTuneX(t.tuneX)) ||
         !['Vocals', 'Music', 'Master'].includes(t.bus) ||
@@ -341,7 +342,7 @@ export async function recall(
 }
 function relinkRestoredSources(p:Session,restored:Map<string,string>):Session{
   const next=structuredClone(p)
-  for(const slot of [...next.tracks.flatMap(t=>t.plugins??[]),...next.suite?.master??[]]){
+  for(const slot of [...next.tracks.flatMap(t=>t.plugins??[]),...next.suite?.master??[],...next.sharedMixer?.channels.flatMap(c=>[...c.jdRack??[],...c.jdSuite?.master??[],...c.jdSuite?.returns??[]])??[]]){
     if('profile' in slot&&slot.profile)slot.profile.source=restored.get(slot.profile.source)??slot.profile.source
   }
   for(const f of next.takeFolders??[])for(const t of f.takes)t.asset=restored.get(t.asset)!;

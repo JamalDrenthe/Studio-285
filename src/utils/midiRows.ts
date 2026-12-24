@@ -6,7 +6,7 @@ import { readMidi } from './midiImport';
 import { stemName } from './studioZip';
 
 type Sample = {id:string; name:string};
-export type MidiOverlay = {name:string; stackSource?:string; sample?:Sample&{root:number}; drums?:Record<number,Sample>; instrument?:JDInstrumentInstance; muted?:boolean; startMs?:number;
+export type MidiOverlay = {name:string; mixerInsert?:number; stackSource?:string; sample?:Sample&{root:number}; drums?:Record<number,Sample>; instrument?:JDInstrumentInstance; muted?:boolean; startMs?:number;
   notes:[pitch:number,channel:number,velocity:number,timeMs:number,durationMs:number,muted?:1][]};
 type Arrangement = Pick<DawProjectSnapshot,'bpm'|'playlistTracks'|'playlistClips'|'pianoRollNotes'> & Partial<Pick<DawProjectSnapshot,'mixerChannels'>>;
 
@@ -14,7 +14,7 @@ export function buildMidiRows(overlays: MidiOverlay[], s: Arrangement) {
  const tracks: PlaylistTrack[] = [], clips: PlaylistClip[] = [], notes: PianoRollNote[] = [];
  let nextId = Math.max(0,...s.playlistTracks.map(t=>t.id))+1;
  const factor = s.bpm/15000;
- for(const {name,sample,drums,instrument,notes:parsed,muted,startMs,stackSource} of overlays) {
+ for(const {name,sample,drums,instrument,notes:parsed,muted,startMs,stackSource,mixerInsert} of overlays) {
   if(s.playlistClips.some(c=>c.midi&&c.name===name)||clips.some(c=>c.name===name)||(!parsed.length&&!instrument)) continue;
   const lengthBars=parsed.length ? Math.max(1/16, Math.ceil(Math.max(...parsed.map(n=>(n[3]+n[4])*factor)))/16) : 4;
   const startBar = 1 + (startMs ?? 0)*factor/16;
@@ -23,7 +23,7 @@ export function buildMidiRows(overlays: MidiOverlay[], s: Arrangement) {
   const linked=stackSource?s.mixerChannels?.find(ch=>ch.id>0 && sourceKey(ch)===stackSource):undefined;
   const id=crypto.randomUUID(), trackId=nextId++, color=source?.color??'#6ee7d8';
   tracks.push({id:trackId,numberLabel:trackId,name:name+' MIDI',color,category:source?.category??'synth',
-   mixerInsert:linked?.id??source?.mixerInsert??9,muted:muted ?? false,solo:false,icon:'music'});
+   mixerInsert:mixerInsert??linked?.id??source?.mixerInsert??9,muted:muted ?? false,solo:false,icon:'music'});
   clips.push({id,name,trackId,startBar,lengthBars,color,type:'pattern',midi:{
    ...(sample?{sampleId:'spliced:'+sample.id,sampleName:sample.name,root:sample.root}:{}),
    ...(drums?{drums:Object.fromEntries(Object.entries(drums).map(([key,v])=>[key,{...v,id:'spliced:'+v.id}]))}:{}),
@@ -73,7 +73,7 @@ export function captureMidiOverlays(s:Arrangement): MidiOverlay[] {
   const channel=s.mixerChannels?.find(ch=>ch.id===track?.mixerInsert);
   const key=channel && sourceKey(channel);
   const linked=key && s.mixerChannels?.[0]?.jdSuite?.stacks?.some(stack=>stack.members.includes(key));
-  return notes.length || midi.jdInstrument ? [{name:c.name,...(linked?{stackSource:key}:{}),muted:!!c.muted||!!track?.muted,startMs:Math.round((c.startBar-1)*16*factor),...(sample?{sample}:{}),...(Object.keys(drums).length?{drums}:{}),...(midi.jdInstrument?{instrument:midi.jdInstrument}:{}),notes}] : [];
+  return notes.length || midi.jdInstrument ? [{name:c.name,mixerInsert:track?.mixerInsert,...(linked?{stackSource:key}:{}),muted:!!c.muted||!!track?.muted,startMs:Math.round((c.startBar-1)*16*factor),...(sample?{sample}:{}),...(Object.keys(drums).length?{drums}:{}),...(midi.jdInstrument?{instrument:midi.jdInstrument}:{}),notes}] : [];
  });
 }
 export type MidiCatalogItem = {id:string; path:string; bytes:number};
@@ -128,7 +128,7 @@ export function validateMidiOverlays(input:unknown): input is MidiOverlay[] {
  const isSample=(s:any)=>s&&typeof s==='object'&&typeof s.id==='string'&&/^[a-f0-9]{64}$/.test(s.id)&&label(s.name,240);
  let count=0;
  return Array.isArray(input)&&input.length<=32&&input.every(o=>
-   o&&label(o.name,100)&&(o.stackSource===undefined||label(o.stackSource,128))&&(o.muted===undefined||typeof o.muted==='boolean')&&
+   o&&label(o.name,100)&&(o.stackSource===undefined||label(o.stackSource,128))&&(o.mixerInsert===undefined||whole(o.mixerInsert,1,20))&&(o.muted===undefined||typeof o.muted==='boolean')&&
    (o.startMs===undefined||whole(o.startMs,0,600000))&&
    (!o.sample||isSample(o.sample)&&whole(o.sample.root,0,127))&&
    (!o.instrument||validJDInstrument(o.instrument))&&
