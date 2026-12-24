@@ -138,7 +138,23 @@ export function productionToVocal(p: DawProjectSnapshot, original: Session, name
       trim:c.audioTrimDb ?? originalClip?.trim ?? 0,fadeIn:c.audioFadeInSeconds ?? originalClip?.fadeIn ?? 0,
       fadeOut:c.audioFadeOutSeconds ?? originalClip?.fadeOut ?? 0,muted:!!c.muted };
   }
+  // The first switch from a pattern-only Production project is now linked,
+  // too. Keep its original Vocal recording template (including Instrumental
+  // for the existing 'Import Production playlist mix' action), assigning those
+  // empty lanes to unused inserts instead of replacing them with one vocal.
+  // Never alter any of the canonical Production mixer settings.
+  const occupied=new Set([
+    ...p.playlistTracks.filter(t=>p.playlistClips.some(c=>c.trackId===t.id)).map(t=>t.mixerInsert),
+    ...(p.stepPatterns??[]).filter(pattern=>p.playlistClips.some(c=>c.patternId===pattern.id)).flatMap(pattern=>pattern.rows.filter(r=>r.steps.some(Boolean)).map(r=>r.mixerInsert)),
+    ...(p.legacyRackInSong?p.stepRows.filter(r=>r.steps.some(Boolean)).map(r=>r.mixerInsert):[]),
+  ]);
+  if(p.pianoRollNotes.some(n=>!n.midiClipId))[5,7,9].forEach(insert=>occupied.add(insert));
+  const fallback=rows.length?[]:(original.sharedMixer?[track('Lead Vocal',0)]:original.tracks).map(t=>{
+    const mixerInsert=p.mixerChannels.find(c=>c.id>0&&!occupied.has(c.id))?.id??20;
+    occupied.add(mixerInsert);
+    return {...t,mixerInsert,volume:0,pan:0};
+  });
   return projectSharedMixer(syncFolders({...original,name,suite,sharedMixer:structuredClone(mixerFromSnapshot(p)),pitchKey:p.pitchKey??original.pitchKey,bpm:p.bpm,productionTempo:{tempoAutomation:p.tempoAutomation,tempoMap:score.toJSON(),
-    timeSignature:p.timeSignature,metronomeEnabled:p.metronomeEnabled},tracks:rows.length ? rows.map(t=>t.vocal) : [{...track('Lead Vocal',0),mixerInsert:1}],
+    timeSignature:p.timeSignature,metronomeEnabled:p.metronomeEnabled},tracks:rows.length ? rows.map(t=>t.vocal) : fallback,
     clips:clips.map(transferClip), master:{...original.master,level:clamp(p.masterVolumeDb,-60,10)}}));
 }

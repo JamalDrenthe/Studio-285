@@ -28,7 +28,11 @@ test('one shot matching is role and pitch aware; private references and timestam
  const s={bpm:128,playlistTracks:[],playlistClips:[],pianoRollNotes:[]};
  const built=buildMidiRows([match],s);
  assert.equal(built.tracks[0].muted,false);
- assert.deepEqual(captureMidiOverlays({bpm:s.bpm,playlistTracks:built.tracks,playlistClips:built.clips,pianoRollNotes:built.notes}),[{...match,muted:false,startMs:0}]);
+ assert.equal(built.tracks[0].mixerInsert,9,'Legacy MIDI without an explicit route retains its original default');
+ assert.deepEqual(captureMidiOverlays({bpm:s.bpm,playlistTracks:built.tracks,playlistClips:built.clips,pianoRollNotes:built.notes}),[{...match,mixerInsert:9,muted:false,startMs:0}]);
+ const rerouted=buildMidiRows([{...match,mixerInsert:4}],s);
+ assert.equal(rerouted.tracks[0].mixerInsert,4);
+ assert.deepEqual(captureMidiOverlays({bpm:s.bpm,playlistTracks:rerouted.tracks,playlistClips:rerouted.clips,pianoRollNotes:rerouted.notes}),[{...match,mixerInsert:4,muted:false,startMs:0}]);
 });
 
 test('long imported MIDI keeps notes at late bars and rejects only beyond the 256-bar limit',()=>{

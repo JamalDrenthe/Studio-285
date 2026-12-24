@@ -39,7 +39,7 @@ test('Master plugin shows actual separated output peaks and applies its limiter 
     await button('Select Instrumental').click();
     await p.locator('.v-tools input[type=file]').setInputFiles({name:'Stereo test.wav',mimeType:'audio/wav',buffer:stereoWav()});
     await p.getByText('Stereo test.wav',{exact:true}).waitFor();
-    await button('Mixer').click();
+    await button('Track FX').click();
     await button('Master').click();
     await p.locator('.v-play').click();
     await p.waitForFunction(()=>document.querySelector('[aria-label="Left output peak"]').value > -30);

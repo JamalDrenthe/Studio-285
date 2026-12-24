@@ -7,6 +7,7 @@ import { blank, device, rackDelay, latency } from '../suite/spec';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { session, track } from '../vocal/model';
+import { createBlankArrangementSnapshot } from './projectStorage';
 import { attachVocalTrackIds, productionToVocal, vocalToProduction, toVocalAsset } from '../vocal/sharedArrangement';
 
 function example() {
@@ -212,4 +213,25 @@ test('linked 114-bar arrangement keeps its exact source tempo and audio past bar
   assert.ok(Math.abs(restored.clips[1].length-182.2)<1e-8);
   p.bpm=522;p.clips[0].length=180;
   assert.throws(()=>vocalToProduction(p),/256-bar/);
+});
+
+test('first pattern-only Production link retains empty Vocal recording template on free inserts',()=>{
+  const p=session();
+  const native=createBlankArrangementSnapshot();
+  const row=native.playlistTracks[0];
+  const pattern={id:'native',type:'pattern' as const,startBar:1,lengthBars:1,trackId:row.id,color:row.color,name:'native'};
+  native.playlistClips=[pattern];
+  const snap=attachVocalTrackIds(native,p.id);
+  const v=productionToVocal(snap,p);
+  assert.deepEqual(v.tracks.map(t=>[t.id,t.name,t.bus]),p.tracks.map(t=>[t.id,t.name,t.bus]));
+  assert.equal(v.tracks[4].bus,'Music');
+  assert.equal(v.tracks.length,5);
+  assert.equal(new Set(v.tracks.map(t=>t.mixerInsert)).size,5);
+  assert.ok(v.tracks.every(t=>t.mixerInsert!==row.mixerInsert));
+  assert.equal(v.clips.length,0);
+  assert.deepEqual(v.sharedMixer?.channels,snap.mixerChannels);
+  const back=vocalToProduction(v,snap);
+  assert.deepEqual(back.playlistClips,[pattern]);
+  assert.deepEqual(back.mixerChannels,snap.mixerChannels);
+  assert.equal(back.playlistTracks.filter(t=>t.vocalTrackId).length,5);
 });

@@ -557,7 +557,11 @@ export class DawAudioEngine {
 
       apply(nodes.stereoPan.pan, ch.pan, now, 0.02);
 
-      const audible = !ch.muted && (!anySolo || ch.solo);
+      // A muted sum group must silence its member's dry signal AND new
+      // pre/post-fader sends. Otherwise the shared mix leaks wet audio even
+      // when the group meter and direct output are muted.
+      const groupMuted=groups?.some(g=>g.kind==='sum'&&g.mute&&g.members.includes(ch.jdSourceId??'insert:'+ch.id));
+      const audible = !ch.muted && !groupMuted && (!anySolo || ch.solo);
       apply(nodes.preSend.gain, audible ? 1 : 0, now, 0.015);
       apply(nodes.fader.gain, audible ? dbToGain(ch.volumeDb) : 0, now, 0.015);
       apply(nodes.masterRoute.gain,ch.routedToMaster?1:0,now,0.015);
