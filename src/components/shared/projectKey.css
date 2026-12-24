@@ -1,0 +1,45 @@
+.jd-project-key { min-inline-size:0; display:grid; place-content:center; gap:2px; min-height:44px; padding:3px 4px; background:#0a1321; border:1px solid #43566f; border-radius:8px; color:#d5ecf2; text-align:center; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.jd-project-key strong {font-size:clamp(11px,1.3vw,20px);color:#89ece1;line-height:1.1;}
+.jd-project-key small,.jd-project-key span {font-size:clamp(8px,.72vw,12px);line-height:1.1;color:#b9c9d9;}
+.jd-project-key:focus-visible {outline:2px solid #6befff;outline-offset:-2px;}
+.jd-key-dialog {position:fixed;inset:0;margin:auto;block-size:max-content;max-inline-size:min(calc(100vw - 20px),420px);inline-size:100%;max-block-size:calc(100dvh - 24px);overflow:auto;padding:0; border:1px solid #43566f;border-radius:14px;background:#131e30;color:#e3edf8;box-shadow:0 12px 40px #000b;}
+.jd-key-dialog::backdrop {background:#06101ac0;}
+.jd-key-panel {padding:16px;display:grid;gap:12px;font:14px/1.45 system-ui;}
+.jd-key-panel header {display:flex;align-items:center;justify-content:space-between;gap:8px;}
+.jd-key-panel h2 {margin:0;font-size:20px;}
+.jd-key-panel p {margin:0;}
+.jd-key-panel button,.jd-key-panel select {border:1px solid #496376;border-radius:8px;padding:8px 12px;background:#192b40;color:#eff8ff;min-block-size:44px;min-inline-size:0;}
+.jd-key-panel button:focus-visible,.jd-key-panel select:focus-visible {outline:2px solid #6befff;}
+.jd-key-selects {display:grid;gap:10px;grid-template-columns:repeat(2,minmax(0,1fr));}
+.jd-key-selects label {display:grid;gap:3px;}
+/* Keep the original three transport groups aligned on narrow screens.
+   At compact widths Key occupies a short adjacent line inside the same
+   BPM panel. Do not steal horizontal space from the primary BPM controls. */
+.production-toolbar .production-tempo-key {
+  display:grid;grid-template-columns:minmax(0,1fr);gap:clamp(3px,.5vw,7px);align-items:center;
+}
+.production-toolbar .production-tempo-key > .jd-project-key {
+  display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:2px 4px;min-height:32px;
+}
+@media (pointer:coarse) {
+  .production-toolbar .production-tempo-key > .jd-project-key {min-height:44px;}
+}
+/* Desktop TempoControls uses a flex row with intrinsic minimum widths.
+   Allocate the adjacent Key a real track rather than allowing a tempo
+   button or time signature chevron to overlap its pointer target. */
+@media(min-width:1024px){
+  .production-toolbar .production-transport {
+    grid-template-columns:auto minmax(180px,230px) minmax(375px,420px);
+  }
+  .production-toolbar .production-tempo-key {
+    grid-template-columns:minmax(max-content,1fr) minmax(55px,max-content);
+  }
+  .production-toolbar .production-tempo-key > .jd-project-key {display:grid;min-height:44px;}
+}
+.v-studio .v-bpm-key {display:flex;gap:8px;align-items:center;flex:none;}
+.v-studio .v-bpm-key .jd-project-key {align-self:stretch;min-width:55px;display:grid;min-height:44px;padding:2px 6px;}
+@media(max-width:700px){
+ .v-studio .v-bpm-key {grid-column:1/-1;justify-content:space-between;min-width:0;}
+ .v-studio .v-bpm-key .jd-project-key {min-width:72px;}
+ .v-studio .v-transport-views {grid-column:1/-1;}
+}

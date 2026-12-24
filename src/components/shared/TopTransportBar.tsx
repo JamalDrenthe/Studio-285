@@ -21,6 +21,10 @@ import {
 } from 'lucide-react';
 import { StudioMenu, readStudioInputDevice, writeStudioInputDevice, type VocalEntryCommand } from './StudioMenu';
 import { readRecordCountIn, writeRecordCountIn } from '../../utils/studioShortcuts';
+import { ProjectKeyControl } from './ProjectKeyControl';
+import {productionEvidence} from '../../audio/projectKey/project';
+import {readRackSample} from '../../audio/localRackSamples';
+import {readVocalAudio} from '../../vocal/storage';
 import { TempoControls } from './TempoControls';
 import './productionToolbar.css';
 import { useShallow } from 'zustand/react/shallow';
@@ -44,6 +48,15 @@ export const TopTransportBar: React.FC<{vocal:(command?:VocalEntryCommand)=>void
   const loopEnabled = useDawStore((s) => s.loopEnabled);
   const transportMode = useDawStore((s) => s.transportMode);
   const bpm = useDawStore((s) => s.bpm);
+  const keyValue=useDawStore(s=>s.pitchKey);
+  const keyInput=useDawStore(useShallow(s=>({bpm:s.bpm,playlistTracks:s.playlistTracks,playlistClips:s.playlistClips,pianoRollNotes:s.pianoRollNotes,stepPatterns:s.stepPatterns,stepRows:s.stepRows,legacyRackInSong:s.legacyRackInSong,lowLightSource:s.lowLightSource})));
+  const keyEvidence=useMemo(()=>productionEvidence(keyInput),[keyInput]);
+  const resolveKeyAudio=async(id:string)=>{
+    const cached=dawAudioEngine.getSampleBuffer(id);if(cached)return cached;
+    if(id.startsWith('playlist:vocal:'))return (await readVocalAudio(id.slice('playlist:vocal:'.length)))??undefined;
+    const blob=await readRackSample(id);
+    return blob?new OfflineAudioContext(1,1,48000).decodeAudioData(await blob.arrayBuffer()):undefined;
+  };
   const automation = useDawStore(s=>s.tempoAutomation);
   const tempoMap = useDawStore(s=>s.tempoMap);
   const soundingTempo = useDawStore(s=>s.automatedBpm);
@@ -268,7 +281,7 @@ export const TopTransportBar: React.FC<{vocal:(command?:VocalEntryCommand)=>void
             <span className="production-meter" aria-hidden="true"><span ref={meterRef}/></span>
           </div>
           <div className="production-display production-tempo">
-            <TempoControls {...tempo} layout="console" />
+            <div className="production-tempo-key"><TempoControls {...tempo} layout="console" /><ProjectKeyControl keyValue={keyValue} evidence={keyEvidence} busy={isPlaying||isRecording} resolve={resolveKeyAudio} onChange={key=>useDawStore.getState().setProjectKey(key)}/></div>
             {isPlaying && automation && soundingTempo !== undefined && <span className="production-live-bpm"
               title="Live tempo from automation">{soundingTempo.toFixed(1)} BPM live</span>}
           </div>
