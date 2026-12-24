@@ -1,3 +1,4 @@
+import { MAX_PRODUCTION_BARS, PRODUCTION_END_BAR } from '../tempo/productionBounds';
 import {followClip} from '../suite/effectBlock';
 import { clampBpm, DEFAULT_TIME_SIGNATURE, validateTempoAutomation, validateTimeSignature, type TempoAutomation, type TempoSegment, type TimeSignature } from '../tempo/tempoMap';
 import { barTick, fitAudio, getTempoMap, initClipTempo, normalizeProjectTempo, resetAudioStretch, sourceSeconds, stretchAudio, type StretchMode } from '../tempo/projectTempo';
@@ -246,6 +247,7 @@ interface DawState {
   sendRackToPlaylist: (name: string) => { error?: string; bar?: number };
   replaceStepPattern: (id: string) => boolean;
   selectStepRow: (rowId: string) => void;
+  setStepRowMixerInsert: (rowId:string, insert:number) => boolean;
   toggleStep: (rowId: string, stepIndex: number) => void;
   setStepVelocity: (rowId: string, stepIndex: number, velocity: number) => void;
   toggleStepRowMute: (rowId: string) => void;
@@ -459,7 +461,7 @@ export const useDawStore = create<DawState>((set, get) => ({
   fitClipTempo:(id,bpm)=>set(s=>historyPatch(s,{playlistClips:s.playlistClips.map(c=>
     c.type==='audio'&&c.id===id?fitAudio(c,getTempoMap(s),s.bpm,bpm):c)})),
   setSwing: (swing) => set({ swing: Math.max(0, Math.min(100, Math.round(swing))) }),
-  setCurrentBar: (currentBar) => set({ currentBar: Math.max(1, Math.min(93, currentBar)) }),
+  setCurrentBar: (currentBar) => set({ currentBar: Math.max(1, Math.min(PRODUCTION_END_BAR, currentBar)) }),
   setCurrentStep: (currentStep) => set({ currentStep: ((currentStep % 32) + 32) % 32 }),
   toggleQuantumQuantize: () =>
     set((s) => {
@@ -523,7 +525,7 @@ export const useDawStore = create<DawState>((set, get) => ({
         const pts = [...t.automationPoints];
         pts[pointIndex] = {
           ...pts[pointIndex],
-          bar: Math.max(1, Math.min(89, point.bar)),
+          bar: Math.max(1, Math.min(MAX_PRODUCTION_BARS, point.bar)),
           value: Math.max(0, Math.min(1, point.value)),
         };
         return { ...t, automationPoints: pts };
@@ -619,7 +621,7 @@ export const useDawStore = create<DawState>((set, get) => ({
       steps: Array(32).fill(false), velocities: Array(32).fill(0.8), pitches: Array(32).fill(0),
       audioAssetId: assetId,
     };
-    set({ stepRows: [...stepRows, row], selectedStepRowId: id, stepFilterCategory: 'all' });
+    set({ stepRows: [...stepRows, row], selectedStepRowId: id, stepFilterCategory: 'all',selectedMixerChannelId:row.mixerInsert });
     return true;
   },
   saveStepPattern: (rawName) => {
@@ -635,7 +637,7 @@ export const useDawStore = create<DawState>((set, get) => ({
     const pattern = get().stepPatterns.find((item) => item.id === id);
     if (!pattern) return false;
     const rows = copyStepRows(pattern.rows);
-    set({ stepRows: rows, selectedStepRowId: rows[0]?.id ?? '', stepFilterCategory: 'all' });
+    set({ stepRows: rows, selectedStepRowId: rows[0]?.id ?? '', stepFilterCategory: 'all', ...(rows[0]?{selectedMixerChannelId:rows[0].mixerInsert}:{}) });
     return true;
   },
   replaceStepPattern: (id) => {
@@ -653,9 +655,9 @@ export const useDawStore = create<DawState>((set, get) => ({
     if (!track) return { error: 'No unmuted Playlist track is available.' };
     let bar = s.transportMode === 'pat' ? Math.max(1, s.loopStartBar) : Math.max(1, Math.floor(s.currentBar));
     const lengthBars = 2;
-    while (bar <= 88 && s.playlistClips.some(c => c.trackId === track.id &&
+    while (bar <= PRODUCTION_END_BAR-lengthBars && s.playlistClips.some(c => c.trackId === track.id &&
       c.startBar < bar + lengthBars && c.startBar + c.lengthBars > bar)) bar++;
-    if (bar > 88) return { error: 'No two-bar slot is available from the playhead on this track.' };
+    if (bar > PRODUCTION_END_BAR-lengthBars) return { error: 'No two-bar slot is available from the playhead on this track.' };
     const name = rawName.trim();
     if (name.length > 40) return { error: 'Use a pattern name of 40 characters or fewer.' };
     const existing = s.stepPatterns.find(p => (!name || p.name === name) &&
@@ -672,7 +674,21 @@ export const useDawStore = create<DawState>((set, get) => ({
     });
     return { bar };
   },
-  selectStepRow: (rowId) => set({ selectedStepRowId: rowId }),
+  selectStepRow: (rowId) => set((s)=>{
+    const row=s.stepRows.find(r=>r.id===rowId);
+    return {selectedStepRowId:rowId,...(row&&s.mixerChannels.some(c=>c.id===row.mixerInsert)?{selectedMixerChannelId:row.mixerInsert}:{})};
+  }),
+  setStepRowMixerInsert:(rowId,insert)=>{
+    const state=get();
+    if(state.isPlaying||state.isRecording||!state.stepRows.some(r=>r.id===rowId)||!state.mixerChannels.some(c=>c.id===insert&&insert>0))return false;
+    const reroute=(rows:StepSequencerRow[])=>rows.map(r=>r.id===rowId?{...r,mixerInsert:insert}:r);
+    set({stepRows:reroute(state.stepRows),
+      // Pattern copies reference a stable instrument row ID. Routing is an
+      // instrument property, not a pattern property: change only that ID.
+      stepPatterns:state.stepPatterns.map(p=>p.rows.some(r=>r.id===rowId)?{...p,rows:reroute(p.rows)}:p),
+      selectedMixerChannelId:insert});
+    return true;
+  },
   toggleStep: (rowId, stepIndex) =>
     set((s) => ({
       stepRows: s.stepRows.map((row) => {

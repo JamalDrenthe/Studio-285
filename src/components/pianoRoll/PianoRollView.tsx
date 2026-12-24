@@ -1,3 +1,4 @@
+import { MAX_PRODUCTION_BARS, PRODUCTION_END_BAR } from '../../tempo/productionBounds';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Eraser,
@@ -53,7 +54,11 @@ export const PianoRollView: React.FC = () => {
   const clips = useDawStore((s) => s.playlistClips);
   const projectId = useDawStore((s) => s.activeProjectId);
   const pickedMidi=useDawStore(s=>s.selectedMidiClipId);
-  const setPickedMidi=(id:string)=>useDawStore.setState({selectedMidiClipId:id});
+  const setPickedMidi=(id:string)=>useDawStore.setState(s=>{
+    const clip=s.playlistClips.find(c=>c.id===id);
+    const track=clip&&s.playlistTracks.find(t=>t.id===clip.trackId);
+    return {selectedMidiClipId:id,...(track?{selectedMixerChannelId:track.mixerInsert}:{})};
+  });
   const [drumPitch,setDrumPitch] = useState('');
   const [status,setStatus] = useState('');
   const midiClips=clips.filter(c=>c.midi);
@@ -78,7 +83,7 @@ export const PianoRollView: React.FC = () => {
   const percussion = Array.from(new Set(notes.filter(n=>n.midiChannel===9).map(n=>n.pitch))).sort((a,b)=>a-b);
   const minMidi=activeMidi ? Math.max(0,Math.min(MIN_MIDI,...notes.map(n=>n.pitch))-2) : MIN_MIDI;
   const maxMidi=activeMidi ? Math.min(127,Math.max(72,...notes.map(n=>n.pitch))+2) : MAX_MIDI;
-  const steps=activeMidi ? Math.min(1440,Math.ceil(activeMidi.lengthBars*16)) : TOTAL_STEPS;
+  const steps=activeMidi ? Math.min(MAX_PRODUCTION_BARS*16,Math.ceil(activeMidi.lengthBars*16)) : TOTAL_STEPS;
   async function importMidi(files: File[]) {
     const saved=useDawStore.getState();
     try {
@@ -148,7 +153,7 @@ export const PianoRollView: React.FC = () => {
       midiChannel: 0,
     }));
     const maxEndStep = newNotes.reduce((m, n) => Math.max(m, n.startStep + n.durationSteps), activeMidi.lengthBars * 16);
-    const nextLengthBars = Math.min(64, Math.max(activeMidi.lengthBars, Math.ceil(maxEndStep / 16)));
+    const nextLengthBars = Math.max(activeMidi.lengthBars, Math.min(PRODUCTION_END_BAR-activeMidi.startBar, Math.ceil(maxEndStep / 16)));
     useDawStore.setState({
       playlistClips: s.playlistClips.map((c) => (c.id === activeMidi.id ? { ...c, lengthBars: nextLengthBars } : c)),
       pianoRollNotes: [...s.pianoRollNotes, ...newNotes],

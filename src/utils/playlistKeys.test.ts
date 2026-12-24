@@ -11,7 +11,8 @@ test('playlist clipboard remaps imported MIDI notes and independently clones pat
  const out=pastePlaylist(data,8,c=>c.lengthBars,true,(()=>{let i=0;return ()=>String(i++);})());
  assert.ok(out);assert.deepEqual(out.clips.map(c=>c.startBar),[8,10]);assert.equal(out.notes[0].midiClipId,out.clips[1].id);
  assert.equal(out.clips[1].patternId,out.patterns[0].id);assert.notEqual(out.patterns[0].id,pattern.id);
- assert.equal(pastePlaylist(data,90,c=>c.lengthBars),null);
+ assert.ok(pastePlaylist(data,120,c=>c.lengthBars));
+ assert.equal(pastePlaylist(data,256,c=>c.lengthBars),null);
  assert.equal(pastePlaylist(data,3,c=>c.lengthBars)?.clips[1].patternId,pattern.id);
 });
 test('track move uses row order, rejects incompatible rows without partially moving',()=>{

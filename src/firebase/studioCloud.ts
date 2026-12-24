@@ -1,6 +1,6 @@
 import { initializeApp, deleteApp } from 'firebase/app';
 import { browserLocalPersistence, browserSessionPersistence, setPersistence, initializeAuth, updateCurrentUser, getAuth, GoogleAuthProvider, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
-import { addDoc, collection, deleteDoc, doc, getDocs, getFirestore, limit, orderBy, query, serverTimestamp, where } from 'firebase/firestore/lite';
+import { addDoc, collection, deleteDoc, doc, getDoc, getDocs, getFirestore, limit, orderBy, query, serverTimestamp, where } from 'firebase/firestore/lite';
 import { isPresetValues, type PresetKind, type PresetValues } from './mixPreset';
 
 const app = initializeApp({
@@ -121,6 +121,16 @@ export async function vocalDocuments(expected:string):Promise<VocalDocument[]>{
  const snaps=await getDocs(query(documents(expected),orderBy('createdAt','desc'),limit(25)))
  documents(expected)
  return snaps.docs.map(s=>({id:s.id,...s.data()} as VocalDocument))
+}
+
+// A Hub launch carries only an opaque document ID, never a credential or UID.
+export async function getVocalDocument(expected:string,id:string):Promise<VocalDocument>{
+ if(!/^[a-zA-Z0-9]{20}$/.test(id))throw Error('Invalid Studio project ID.')
+ const snap=await getDoc(doc(documents(expected),id))
+ documents(expected)
+ const value=snap.data()
+ if(!value||value.schema!==2||!['session','preset'].includes(value.kind)||typeof value.name!=='string'||value.name.length>64||typeof value.payload!=='string'||value.payload.length>180000)throw Error('Project or preset is unavailable for this account.')
+ return {id:snap.id,name:value.name,kind:value.kind,payload:value.payload}
 }
 
 // Exact-name lookup keeps this starter available regardless of recent cloud sessions.

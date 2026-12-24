@@ -1,5 +1,6 @@
 import { clampBpm, DEFAULT_TIME_SIGNATURE, PPQN, TempoMap, TICKS_PER_STEP, validateTempoAutomation, validateTempoSegments, validateTimeSignature } from './tempoMap';
 import type { TempoAutomation, TempoSegment, TimeSignature } from './tempoMap';
+import { DEFAULT_PLAYLIST_BARS, DEFAULT_SONG_CYCLE_STEPS, MAX_PRODUCTION_BARS, PRODUCTION_END_BAR } from './productionBounds';
 import type { PlaylistClip } from '../types/daw';
 
 export type StretchMode='none'|'resample'|'stretch'|'slice';
@@ -37,7 +38,7 @@ export function stretchClipBars(origin:number, pixels:number, barWidth:number, s
  if(!Number.isFinite(pixels)||!Number.isFinite(barWidth)||barWidth<=0)return origin;
  const unit=unsnapped?1/64:1/4;
  const next=origin+Math.round(pixels/barWidth/unit)*unit;
- return Math.max(Math.min(unit,91-startBar),Math.min(91-startBar,next));
+ return Math.max(Math.min(unit,PRODUCTION_END_BAR-startBar),Math.min(PRODUCTION_END_BAR-startBar,next));
 }
 export function stretchAudio(c:PlaylistClip,bpm:number,lengthBars:number):PlaylistClip{
  if(c.type!=='audio'||!Number.isFinite(lengthBars)||lengthBars<=0)return c;
@@ -66,6 +67,18 @@ export function visualAudioLength(c:PlaylistClip,map:TempoMap,globalStretch=fals
   const start=barTick(c.startBar);
   if(c.sourceDurationSeconds===undefined) return c.lengthBars;
   return lengthFromTick(map.secondsToTicks(map.ticksToSeconds(start)+sourceSeconds(c,map.baseBpm))-start);
+}
+// End is expressed in sixteenth-note steps. Include physical, unstretched
+// audio length under the active tempo map rather than only saved nominal bars.
+export function arrangementEndSteps(clips: readonly PlaylistClip[], map: TempoMap, globalStretch=false) {
+  return Math.max(0, ...clips.map(c => Math.ceil((c.startBar - 1 + visualAudioLength(c,map,globalStretch))*16 - 1e-8)));
+}
+export function songCycleSteps(clips: readonly PlaylistClip[], map: TempoMap, globalStretch=false) {
+  return Math.max(DEFAULT_SONG_CYCLE_STEPS, arrangementEndSteps(clips,map,globalStretch));
+}
+export function playlistVisibleBars(clips: readonly PlaylistClip[], map: TempoMap, globalStretch=false, otherEndBar=1) {
+  const required = Math.max(arrangementEndSteps(clips,map,globalStretch)/16, otherEndBar-1);
+  return required <= DEFAULT_PLAYLIST_BARS ? DEFAULT_PLAYLIST_BARS : Math.min(MAX_PRODUCTION_BARS, Math.ceil((required+8)/16)*16);
 }
 export function fitAudio(c:PlaylistClip,map:TempoMap,bpm:number,knownSourceBpm?:number):PlaylistClip {
   const sourceDuration=sourceSeconds(c,map.baseBpm);

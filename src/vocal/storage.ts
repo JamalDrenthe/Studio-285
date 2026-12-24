@@ -113,22 +113,46 @@ export function floatWav(b: AudioBuffer, start = 0, length = b.length) {
   return new Blob([v.buffer], { type: 'audio/wav' });
 }
 export async function backup(p: Session, lib: Library, user: string) {
-  const { uploadRecording } = await import('../firebase/studioRecordings');
+  const { uploadRecording, removeRecording, listRecordings } = await import('../firebase/studioRecordings');
   const { saveVocalDocument } = await import('../firebase/studioCloud');
   const files: { asset: string; parts: string[] }[] = [];
-  const ids=assets(p);
-  if(JSON.stringify({p,files:ids.map(asset=>({asset,parts:['0'.repeat(60)]}))}).length>180000)
-    throw Error('Session exceeds cloud metadata limit. Download the .s285 backup instead.');
-  const pads = new Set(padSampleIds(p));
-  for (const asset of ids) {
-    const b = lib.get(asset)??await readSessionAudio(asset,pads);
-    if (!b) throw Error('Relink audio first');
-    const parts: string[] = [];
-    for (let i = 0; i < b.length; i += 1800000)
-      parts.push(await uploadRecording(user, floatWav(b, i, Math.min(1800000, b.length - i))));
-    files.push({ asset, parts });
+  const ids=assets(p), pads=new Set(padSampleIds(p));
+  // Preflight complete sizes and metadata without uploading partial sessions.
+  const chunks:{asset:string;buffer:AudioBuffer;parts:number}[]=[];
+  let estimated=0;
+  checkSession(p);
+  for(const asset of ids){
+    const b=lib.get(asset)??await readSessionAudio(asset,pads);
+    if(!b)throw Error('Relink audio first');
+    const parts=Math.ceil(b.length/1800000);
+    if(!parts||parts>32||b.numberOfChannels>2)throw Error('Session audio exceeds backup limits. Download a .s285 copy.');
+    estimated+=b.length*b.numberOfChannels*4+44*parts;
+    chunks.push({asset,buffer:b,parts});
   }
-  await saveVocalDocument(user, p.name, 'session', { p, files });
+  if(JSON.stringify({p,files:chunks.map(c=>({asset:c.asset,parts:Array(c.parts).fill('0'.repeat(60))}))}).length>180000)
+    throw Error('Session exceeds cloud metadata limit. Download the .s285 backup instead.');
+  const quota=await listRecordings(user);
+  if(quota.canUpload===false)throw Error('An active backup add-on is required.');
+  if(typeof quota.usedBytes==='number'&&typeof quota.quotaBytes==='number'&&estimated>quota.quotaBytes-quota.usedBytes)
+    throw Error('Not enough backup capacity. Local session is unchanged.');
+  const uploaded:string[]=[];
+  try{
+    for(const c of chunks){
+      const parts:string[]=[];
+      for(let i=0;i<c.buffer.length;i+=1800000){
+        const id=await uploadRecording(user,floatWav(c.buffer,i,Math.min(1800000,c.buffer.length-i)));
+        parts.push(id);uploaded.push(id);
+      }
+      files.push({asset:c.asset,parts});
+    }
+  }catch(error){
+    // No metadata write has happened. Clean up only newly uploaded objects.
+    await Promise.allSettled(uploaded.map(id=>removeRecording(user,id)));
+    throw error;
+  }
+  // An uncertain metadata write may already have succeeded. Never delete
+  // uploaded audio on that basis; leave recoverable objects intact.
+  await saveVocalDocument(user,p.name,'session',{p,files});
 }
 // Preserve the original cloud document and reuse its existing private audio objects.
 export async function saveMidiBackup(p: Session, user: string) {

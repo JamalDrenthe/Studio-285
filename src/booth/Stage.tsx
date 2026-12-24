@@ -54,12 +54,14 @@ export function Stage(props: {
     const canvas = top.current!,
       glCanvas = base.current!,
       r = createRenderer(canvas);
+    const dialog = canvas.closest('dialog');
     let gl: ReturnType<typeof createCymaticGLRenderer>,
       feed: ReturnType<typeof tap> | undefined,
       node: AudioNode | null | undefined,
       raf = 0,
       last = 0,
-      visible = true;
+      visible = true,
+      visibilityDirty = true;
     const trace = new OutputScope();
     const state: any = {
       time: 0,
@@ -76,19 +78,37 @@ export function Stage(props: {
       scanner: false,
     };
     const invalidate = () => {
+      visibilityDirty = true;
       dirty.current = true;
     };
     const resize = new ResizeObserver(invalidate);
     resize.observe(canvas);
-    const observer = new IntersectionObserver((entries) => {
-      visible = entries[0].isIntersecting;
-      invalidate();
-    });
+    // A modal lives in the browser's top layer. On Firefox the implicit
+    // viewport observer can report a stale intersection after resizing or
+    // scrolling the dialog. Observe its scrollport, but use the current
+    // geometry whenever a frame is invalidated; never redraw off-screen.
+    const observer = new IntersectionObserver(invalidate, { root: dialog });
     observer.observe(canvas);
+    const refreshVisibility = () => {
+      const rect = canvas.getBoundingClientRect();
+      const root = dialog?.getBoundingClientRect();
+      visible = rect.width > 0 && rect.height > 0 &&
+        rect.right > Math.max(0, root?.left ?? 0) &&
+        rect.bottom > Math.max(0, root?.top ?? 0) &&
+        rect.left < Math.min(innerWidth, root?.right ?? innerWidth) &&
+        rect.top < Math.min(innerHeight, root?.bottom ?? innerHeight);
+    };
+    dialog?.addEventListener('scroll', invalidate, { passive: true });
+    window.addEventListener('resize', invalidate);
+    document.addEventListener('visibilitychange', invalidate);
     glCanvas.addEventListener('webglcontextlost', invalidate);
     glCanvas.addEventListener('webglcontextrestored', invalidate);
     function draw(now: number) {
       raf = requestAnimationFrame(draw);
+      if (visibilityDirty) {
+        refreshVisibility();
+        visibilityDirty = false;
+      }
       const { paused, index, values, mode, camera, shape, medium, four, source, preview, output, muted } =
         latest.current;
       const s = catalog[index],
@@ -177,6 +197,9 @@ export function Stage(props: {
       cancelAnimationFrame(raf);
       resize.disconnect();
       observer.disconnect();
+      dialog?.removeEventListener('scroll', invalidate);
+      window.removeEventListener('resize', invalidate);
+      document.removeEventListener('visibilitychange', invalidate);
       feed?.close();
       gl?.dispose();
       glCanvas.removeEventListener('webglcontextlost', invalidate);

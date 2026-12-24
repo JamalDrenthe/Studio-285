@@ -3,7 +3,7 @@ import { uiEn } from '../../i18n/en';
 import {Dock} from "../../booth/Dock";
 import {useFolded} from '../../booth/Stacks';
 import { TempoLane, TempoLaneHeader, TEMPO_LANE_HEIGHT } from './TempoLane';
-import { audioMode, barTick, getTempoMap, offsetSeconds, sourceSeconds, stretchClipBars, visualAudioLength, type StretchMode } from '../../tempo/projectTempo';
+import { audioMode, barTick, GRID_BAR_TICKS, getTempoMap, playlistVisibleBars, offsetSeconds, sourceSeconds, stretchClipBars, visualAudioLength, type StretchMode } from '../../tempo/projectTempo';
 import { clampBpm } from '../../tempo/tempoMap';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -41,7 +41,7 @@ import { capturePlaylist, movePlaylistSelection, pastePlaylist, slidePlaylistAud
 import { generateDeterministicPeaks } from '../../utils/musicTheory';
 
 const PICKER_CATEGORIES = ['Patterns', 'Audio', 'Automation', 'AI Generative Stems', 'Spatial 3D', 'Spliced'];
-const TOTAL_BARS = 90;
+
 const ROW_HEIGHT = 34;
 
 function TrackIcon({ icon, color }: { icon: string; color: string }) {
@@ -209,7 +209,11 @@ export const PlaylistView: React.FC<{editPitch?:(id:string)=>void}> = ({editPitc
   }
 
   const barWidth = Math.round(13.2 * playlistZoom);
-  const timelineWidth = TOTAL_BARS * barWidth;
+  const otherEndBar = Math.max(loopEndBar, currentBar, 1,
+    ...allTracks.flatMap(t => t.automationPoints?.map(p=>p.bar) ?? []),
+    ...(tempoAutomation?.points.map(p=>1+p.tick/GRID_BAR_TICKS) ?? []));
+  const totalBars = playlistVisibleBars(clips,map,globalStretch,otherEndBar);
+  const timelineWidth = totalBars * barWidth;
   useEffect(()=>{
     function key(e:KeyboardEvent){
       if(e.defaultPrevented||e.repeat||e.isComposing)return;
@@ -310,7 +314,7 @@ export const PlaylistView: React.FC<{editPitch?:(id:string)=>void}> = ({editPitc
     if (!timeline || !lane || !timeline.contains(lane)) return null;
     const trackId = Number(lane.dataset.splicedLane);
     const bar = 1 + Math.floor((clientX - lane.getBoundingClientRect().left) / barWidth);
-    return bar >= 1 && bar <= TOTAL_BARS && tracks.some((track) => track.id === trackId && !track.isAutomation)
+    return bar >= 1 && bar <= totalBars && tracks.some((track) => track.id === trackId && !track.isAutomation)
       ? { trackId, bar } : null;
   }
 
@@ -329,7 +333,7 @@ export const PlaylistView: React.FC<{editPitch?:(id:string)=>void}> = ({editPitc
   const handleRulerSeek = (e: React.MouseEvent<HTMLDivElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     const x = e.clientX - rect.left;
-    const bar = Math.max(1, Math.min(TOTAL_BARS, 1 + x / barWidth));
+    const bar = Math.max(1, Math.min(totalBars, 1 + x / barWidth));
     dawAudioEngine.seek(bar);
   };
 
@@ -368,7 +372,7 @@ export const PlaylistView: React.FC<{editPitch?:(id:string)=>void}> = ({editPitc
       const x = e.clientX - rect.left + scrollLeft;
       const trackTop = 36 + trackIndex * ROW_HEIGHT + (tempoAutomation?TEMPO_LANE_HEIGHT:0);
       const yInTrack = e.clientY - rect.top + timelineRef.current.scrollTop - trackTop;
-      const bar = Math.max(1, Math.min(89, 1 + x / barWidth));
+      const bar = Math.max(1, Math.min(totalBars, 1 + x / barWidth));
       const val = Math.max(0.05, Math.min(0.98, 1 - yInTrack / ROW_HEIGHT));
       updateAutomationPoint(draggingAuto.trackId, draggingAuto.pointIndex, { bar, value: val });
     }
@@ -489,7 +493,7 @@ export const PlaylistView: React.FC<{editPitch?:(id:string)=>void}> = ({editPitc
               className="whitespace-nowrap rounded border border-cyan-400/40 px-2 py-0.5 text-cyan-200 disabled:opacity-50">
               {exporting ? 'Rendering WAV…' : 'Export WAV'}
             </button>
-            <span className="hidden sm:inline">Bars 1 to 89</span>
+            <span className="hidden sm:inline">Bars 1 to {totalBars}</span>
             <span>•</span>
             <span className="hidden sm:inline text-orange-400">Loop {loopStartBar} to {loopEndBar}</span>
           </div>
@@ -577,7 +581,7 @@ export const PlaylistView: React.FC<{editPitch?:(id:string)=>void}> = ({editPitc
                     type: 'pattern',
                     patternId: pattern.id,
                     name: pattern.name,
-                    startBar: Math.max(1, Math.min(TOTAL_BARS - 1, Math.floor(currentBar))),
+                    startBar: Math.max(1, Math.min(totalBars - 1, Math.floor(currentBar))),
                     lengthBars: 2,
                     color: '#18d8f0',
                     trackId: tracks.find((track) => !track.isAutomation)?.id ?? 1,
@@ -749,7 +753,7 @@ export const PlaylistView: React.FC<{editPitch?:(id:string)=>void}> = ({editPitc
                     className="sticky top-0 z-20 h-9 bg-[#121928]/95 border-b border-white/10 cursor-pointer select-none"
                   >
                     {/* Bar numbers every 4 bars */}
-                    {Array.from({ length: Math.ceil(TOTAL_BARS / (4*rulerMeasure)) }).map((_, i) => {
+                    {Array.from({ length: Math.ceil(totalBars / (4*rulerMeasure)) }).map((_, i) => {
                       const bar = i * 4 + 1;
                       return (
                         <div
@@ -778,7 +782,7 @@ export const PlaylistView: React.FC<{editPitch?:(id:string)=>void}> = ({editPitc
 
                   {/* Vertical Bar Grid Lines */}
                   <div className="absolute inset-0 top-9 pointer-events-none">
-                    {Array.from({ length: Math.ceil(TOTAL_BARS/rulerMeasure) }).map((_, idx) => (
+                    {Array.from({ length: Math.ceil(totalBars/rulerMeasure) }).map((_, idx) => (
                       <div
                         key={idx}
                         style={{ left: idx * barWidth * rulerMeasure }}
@@ -830,10 +834,10 @@ export const PlaylistView: React.FC<{editPitch?:(id:string)=>void}> = ({editPitc
                                 e.stopPropagation();
                                 const state = useDawStore.getState();
                                 if (clip.midi) {
-                                  useDawStore.setState({selectedMidiClipId:clip.id});
+                                  useDawStore.setState({selectedMidiClipId:clip.id,selectedMixerChannelId:track.mixerInsert});
                                   state.setActiveView('pianoRoll');
                                 } else if (clip.pianoRoll) {
-                                  useDawStore.setState({selectedMidiClipId:'native'});
+                                  useDawStore.setState({selectedMidiClipId:'native',selectedMixerChannelId:track.mixerInsert});
                                   state.setActiveView('pianoRoll');
                                 }
                                 else if (clip.patternId && state.loadStepPattern(clip.patternId)) state.setActiveView('channelRack');

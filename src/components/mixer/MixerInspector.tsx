@@ -19,6 +19,8 @@ const dbFromLin = (x: number) => (x > 1e-6 ? 20 * Math.log10(x) : -Infinity);
 
 export const MixerInspector: React.FC = () => {
   const selectedId = useDawStore((s) => s.selectedMixerChannelId);
+  const routed = useDawStore((s) => s.playlistTracks);
+  const rows = useDawStore((s) => s.stepRows);
   const activeModal = useDawStore((s) => s.activeModal);
   const bpm = useDawStore((s) => s.bpm);
   const channel = useDawStore((s) => s.mixerChannels.find((c) => c.id === s.selectedMixerChannelId));
@@ -266,6 +268,12 @@ export const MixerInspector: React.FC = () => {
     };
   }, [delayStyle, channel?.delayWet, delayEnabled, telemetry.delayWetPeak, telemetry.level, delayMsVal, delayTaps]);
 
+  if(selectedId===0)return <aside className="w-[246px] shrink-0 bg-[#101624] border-l border-white/10 flex flex-col min-h-0 p-2 gap-2 overflow-y-auto" aria-label="Master mixer inspector">
+    <h2 className="text-sm font-bold text-slate-100">Master effects</h2>
+    <p className="text-xs text-slate-300">Summed audio from mixer inserts → Master effects → output.</p>
+    <button type="button" className="rounded border border-white/20 p-2 text-xs" onClick={()=>window.dispatchEvent(new CustomEvent('jd-booth',{detail:{}}))}>Studio Booth · Master</button>
+    <ProductionRack key={0} channelId={0}/>
+  </aside>;
   if (!channel) return null;
 
   const handleSpherePointer = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -346,6 +354,11 @@ export const MixerInspector: React.FC = () => {
         </button>
       </div>
 
+      <p className="text-[10px] break-words text-slate-300">Routed to Insert {selectedId}: {[...new Set([
+        ...routed.filter(t=>!t.isAutomation&&t.mixerInsert===selectedId).map(t=>t.name),
+        ...rows.filter(r=>r.mixerInsert===selectedId).map(r=>r.name),
+      ])].join(', ') || 'No assigned sources'} → Master</p>
+      <button type="button" className="rounded border border-white/20 p-2 text-xs" onClick={()=>window.dispatchEvent(new CustomEvent('jd-booth',{detail:{}}))}>Studio Booth · Insert {selectedId}</button>
       <ProductionRack key={channel.id} channelId={channel.id} />
       {/* Interactive 3D Spherical Spatial Panner (WebGL when no FX slot holds the single Inspector context) */}
       <div className="daw-recessed rounded-md p-1.5 flex flex-col items-center gap-1">
@@ -400,6 +413,7 @@ export const MixerInspector: React.FC = () => {
       <div className="flex flex-col gap-1">
         {channel.fxSlots.map((slot) => {
           const isExpanded = expandedSlot === slot.slotIndex;
+          const wired=[1,2,4,5,7].includes(slot.slotIndex);
           return (
             <div
               key={slot.id}
@@ -408,19 +422,19 @@ export const MixerInspector: React.FC = () => {
               <div className="flex items-center justify-between px-2 py-1 text-[10px]">
                 <button
                   type="button"
-                  onClick={() => setExpandedSlot(isExpanded ? 0 : slot.slotIndex)}
+                  onClick={() => slot.isEmpty?window.dispatchEvent(new CustomEvent('jd-booth',{detail:{}})):setExpandedSlot(isExpanded ? 0 : slot.slotIndex)}
                   className="flex items-center gap-1.5 text-left flex-1 min-w-0 cursor-pointer"
                 >
                   <span className="font-mono-tabular text-[9px] text-slate-500 w-3">{slot.slotIndex}</span>
                   <span
                     className={`truncate font-medium ${
-                      slot.isEmpty ? 'text-slate-500 italic' : slot.enabled ? 'text-slate-100' : 'text-slate-400'
+                      slot.isEmpty||!wired ? 'text-slate-500 italic' : slot.enabled ? 'text-slate-100' : 'text-slate-400'
                     }`}
                   >
-                    {slot.name}
+                    {slot.name}{!wired&&!slot.isEmpty?' · Design only':''}
                   </span>
                 </button>
-                {!slot.isEmpty && (
+                {!slot.isEmpty && wired && (
                   <button
                     type="button"
                     aria-label={`Toggle ${slot.name}`}
@@ -436,6 +450,7 @@ export const MixerInspector: React.FC = () => {
                 )}
               </div>
 
+              {!wired&&!slot.isEmpty&&isExpanded&&<p className="px-2 py-1 text-[10px] text-slate-300">This legacy slot is an illustration, not a connected audio processor. Add an implemented JD Suite device to this insert instead.</p>}
               {/* Inline Editor 1: Fruity Neural EQ 50 (kept 2D for clear interactive node dragging) */}
               {slot.slotIndex === 1 && isExpanded && (
                 <div className="px-1.5 pb-1.5 bg-[#0b101b] border-t border-white/5">

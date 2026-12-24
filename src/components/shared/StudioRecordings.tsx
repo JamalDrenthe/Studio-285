@@ -45,7 +45,7 @@ export function StudioRecordings({ menuItem = false }: { menuItem?: boolean } = 
       setUser(currentUser.current); setRows([]); setNext(undefined); setCanSave(false); setMessage('');
       setClip(before=>before?.owner && before.owner!==u?.uid ? null : before);
       if(u) void api.storage.listRecordings(u.uid).then(result=>{
-        if(currentUser.current===u.uid){setRows(result.ids);setNext(result.next);setCanSave(true);}
+        if(currentUser.current===u.uid){setRows(result.ids);setNext(result.next);setCanSave(result.canUpload !== false);}
       }).catch(error=>{if(currentUser.current===u.uid) setMessage(error instanceof Error ? error.message : 'Could not load private cloud audio.');});
     });
   },[api]);
@@ -115,7 +115,7 @@ export function StudioRecordings({ menuItem = false }: { menuItem?: boolean } = 
   }
   async function refresh(storage:Backend,account:string,more?:string) {
     const result=await storage.listRecordings(account,more);
-    if(currentUser.current===account){setRows(prev=>more?[...new Set([...prev,...result.ids])]:result.ids);setNext(result.next);setCanSave(true);}
+    if(currentUser.current===account){setRows(prev=>more?[...new Set([...prev,...result.ids])]:result.ids);setNext(result.next);setCanSave(result.canUpload !== false);}
   }
 
   return <>

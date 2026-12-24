@@ -109,6 +109,6 @@ export const accountEn = {
   retry: 'Check admin access again',
   backup: 'Cloud audio backup',
   guest: 'Sign in to check backup access. Audio stays local by default.',
-  restricted: 'Automatic member backups are unavailable. Download a session copy to keep your audio.',
+  restricted: 'Cloud backups require an active, approved backup add-on. Download a session copy to keep your audio.',
   manual: 'Automatic upload is off. Back up individual sessions in Vocal Studio.',
 } as const;

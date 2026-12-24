@@ -1,3 +1,4 @@
+import { MAX_PRODUCTION_BARS } from '../../tempo/productionBounds';
 import React, { useRef } from 'react';
 import { clampBpm, type TempoAutomation, type TempoPoint } from '../../tempo/tempoMap';
 import { GRID_BAR_TICKS } from '../../tempo/projectTempo';
@@ -25,7 +26,7 @@ export function TempoLaneHeader({automation}:{automation:TempoAutomation}){
         className="px-1 text-[10px] text-teal-200 focus-visible:outline" onClick={()=>{
           const s=useDawStore.getState(),current=s.tempoAutomation;
           if(!current)return;
-          const tick=Math.max(0,Math.min(89*GRID_BAR_TICKS,Math.round((s.currentBar-1)*GRID_BAR_TICKS)));
+          const tick=Math.max(0,Math.min(MAX_PRODUCTION_BARS*GRID_BAR_TICKS-1,Math.round((s.currentBar-1)*GRID_BAR_TICKS)));
           if(!current.points.some(p=>p.tick===tick))s.setTempoAutomation({...current,
             points:[...current.points,{tick,value:.5}].sort((a,b)=>a.tick-b.tick)});
         }}>+</button>

@@ -2,7 +2,8 @@ import {StackRouter} from '../suite/stacks';
 import {dawRouting,suiteGraph,plan,prepareSuite,trimLatency} from '../suite/graph'
 import { clipSource } from '../vocal/pitch/client';
 import { TempoMap, TICKS_PER_STEP } from '../tempo/tempoMap';
-import { audioMode, barTick, clipPlaybackBpm, getTempoMap, gridBar, metronomeBeatTicks, offsetSeconds, sourceSeconds, tickFromStep } from '../tempo/projectTempo';
+import { audioMode, barTick, clipPlaybackBpm, getTempoMap, gridBar, metronomeBeatTicks, songCycleSteps, arrangementEndSteps, offsetSeconds, sourceSeconds, tickFromStep } from '../tempo/projectTempo';
+import { MAX_PRODUCTION_BARS } from '../tempo/productionBounds';
 import { Transport } from '../tempo/transport';
 import { createClipTimeStretch, prepareClipTimeStretch } from './clipTimeStretch';
 import { STARTER_ASSET_ID, STARTER_AUDIO_URL } from '../data/starterBeat';
@@ -154,6 +155,46 @@ class DawAudioEngine {
   private stacks=new StackRouter();
   private suite?:ReturnType<typeof suiteGraph>
   private masterEdge?:GainNode
+  // The same insert/master AudioWorklet graph serves manual auditions,
+  // transport and export. A stopped transport is not a dry-audio mode.
+  private auditionSignature?: string;
+  private auditionMount?: Promise<boolean>;
+  private routingSignature(state:DawState){
+    const r=dawRouting(state.mixerChannels,state);
+    return JSON.stringify([r.tracks,r.aux,r.preAux,r.sources,r.suite,
+      state.bpm,state.tempoMap,state.timeSignature]);
+  }
+  private async prepareAudition(ctx:AudioContext):Promise<boolean>{
+    const state=useDawStore.getState();
+    if(ctx!==this.ctx || state.isRecording)return false;
+    // Do not audition into a graph while start() is preparing processors.
+    if(state.isPlaying)return this.transport.running;
+    const signature=this.routingSignature(state);
+    if(signature===this.auditionSignature)return true;
+    if(this.auditionMount){
+      await this.auditionMount;
+      if(ctx!==this.ctx)return false;
+      return this.prepareAudition(ctx);
+    }
+    const session=this.playbackSession;
+    const pending=(async()=>{
+      try{
+        await prepareSuite(ctx,dawRouting(state.mixerChannels,state));
+        const latest=useDawStore.getState();
+        if(ctx!==this.ctx || session!==this.playbackSession || latest.isPlaying || latest.isRecording ||
+           this.routingSignature(latest)!==signature)return false;
+        this.mountSuite(ctx,latest,ctx.currentTime,0);
+        this.auditionSignature=signature;
+        return true;
+      }catch(error){
+        useDawStore.setState({samplePlaybackWarning:String(error)});
+        // Fail closed rather than pretending a dry audition is effected.
+        return false;
+      }
+    })();
+    this.auditionMount=pending;
+    try{return await pending;}finally{if(this.auditionMount===pending)this.auditionMount=undefined;}
+  }
   updateSuiteControl(uid:string, parameter:string, value:number) {
     this.suite?.controls.get(uid)?.port.postMessage({parameter,value});
   }
@@ -563,6 +604,7 @@ class DawAudioEngine {
 
     const state = useDawStore.getState();
     const session = ++this.playbackSession;
+    this.auditionSignature=undefined;
     this.mapFloor=barTick(state.currentBar);
     this.currentSixteenth=Math.floor(this.mapFloor/TICKS_PER_STEP);
     if(state.transportMode==='pat' && this.currentSixteenth>=32){this.mapFloor=0;this.currentSixteenth=0;}
@@ -631,6 +673,7 @@ class DawAudioEngine {
 
   public stop(rewind=false): void {
     ++this.playbackSession;
+    this.auditionSignature=undefined;
     if(this.suite){
       this.suite.close()
       this.suite=undefined
@@ -713,11 +756,13 @@ class DawAudioEngine {
   }
 
   public previewAsset(assetId: string, url: string, insertId = 18): void {
-    void this.loadAudioAsset(assetId, url).then((buf) => {
+    void this.loadAudioAsset(assetId, url).then(async (buf) => {
       if (!buf || !this.ctx) return;
-      const nodes = this.channels.get(insertId) ?? this.channels.get(18);
+      const ctx=this.ctx as AudioContext;
+      if(!await this.prepareAudition(ctx))return;
+      const nodes = this.channels.get(insertId);
       if (!nodes) return;
-      const src = this.ctx.createBufferSource();
+      const src = ctx.createBufferSource();
       src.buffer = buf;
       src.connect(nodes.input);
       src.start();
@@ -780,7 +825,7 @@ class DawAudioEngine {
     for(const entry of this.queuedNotes)if(entry.until<=now){entry.node.disconnect();this.queuedNotes.delete(entry);}
     for(const entry of this.queuedAudio)if(entry.at<=now)this.queuedAudio.delete(entry);
     const cycleStart=state.transportMode==='pat'?0:state.loopEnabled?(state.loopStartBar-1)*16:0;
-    const cycleEnd=state.transportMode==='pat'?32:state.loopEnabled?Math.max(cycleStart+1,(state.loopEndBar-1)*16):89*16;
+    const cycleEnd=state.transportMode==='pat'?32:state.loopEnabled?Math.max(cycleStart+1,(state.loopEndBar-1)*16):songCycleSteps(state.playlistClips,map,state.globalStretch);
     for(let i=0;i<64;i++){
       if(this.currentSixteenth>=cycleEnd){
         const wrapAt=this.transport.timeAtTick(tickFromStep(cycleEnd));
@@ -831,7 +876,7 @@ class DawAudioEngine {
         return;
       }
       if (row.steps[stepIn32]) {
-        const ch = this.channels.get(row.mixerInsert) ?? this.channels.get(1);
+        const ch = this.channels.get(row.mixerInsert);
         if (ch && this.ctx) {
           this.playRackRow(row, this.routeScheduled(ch.input,t,this.rackVoiceSeconds(row,row.pitches[stepIn32]??0),realtime), t, row.velocities[stepIn32] ?? 0.8, row.pitches[stepIn32] ?? 0);
         }
@@ -840,7 +885,7 @@ class DawAudioEngine {
 
     if (hasWholeStep && state.transportMode === 'song' && state.lowLightSource !== 'original') {
       for (const { row, step } of getPatternHits(globalStep, state.playlistClips, state.playlistTracks, state.stepPatterns)) {
-        const channel = this.channels.get(row.mixerInsert) ?? this.channels.get(1);
+        const channel = this.channels.get(row.mixerInsert);
         if (channel) this.playRackRow(row, this.routeScheduled(channel.input,t,this.rackVoiceSeconds(row,row.pitches[step]??0),realtime), t, row.velocities[step] ?? 0.8, row.pitches[step] ?? 0);
       }
     }
@@ -892,7 +937,7 @@ class DawAudioEngine {
         if(this.lastPlayedClipTriggers.has(trigKey))return;
         const buf=clip.pitch||clip.vocalFx?this.editedSources.get(clip.id):this.decodedAssets.get(clip.audioAssetId)??this.rackDecoded.get(clip.audioAssetId);
         const track=state.playlistTracks.find(tr=>tr.id===clip.trackId);
-        const out=track&&(this.channels.get(track.mixerInsert)??this.channels.get(18));
+        const out=track&&(this.channels.get(track.mixerInsert));
         const ctx=this.ctx;
         if(!buf||!track||(!dryOutput&&!out)||!ctx)return;
         const beginTick=Math.max(position,start), when=at(beginTick);
@@ -978,15 +1023,17 @@ class DawAudioEngine {
     );
   }
 
-  public getChannelHost(mixerInsert: number): { ctx: AudioContext; dest: AudioNode } {
-    const ctx = this.init();
+  public async getChannelHost(mixerInsert:number):Promise<{ctx:AudioContext;dest:AudioNode}>{
+    const ctx=this.init();
     this.syncMixerState();
-    const ch = this.channels.get(mixerInsert) ?? this.channels.get(9) ?? this.channels.get(1);
-    return { ctx, dest: ch ? ch.input : ctx.destination };
+    if(!await this.prepareAudition(ctx))throw Error('The mixer effects are not ready. Retry after playback loads.');
+    const ch=this.channels.get(mixerInsert);
+    if(!ch)throw Error('This instrument has no valid mixer insert.');
+    return {ctx,dest:ch.input};
   }
 
   public async getInstrumentHost(mixerInsert: number, storedIds: string[], choices: string[]) {
-    const host = this.getChannelHost(mixerInsert);
+    const host = await this.getChannelHost(mixerInsert);
     const ids = [...new Set([...storedIds, ...choices])];
     await Promise.all(ids.map((id) => this.prepareRackSample(id, storedIds.includes(id))));
     return host;
@@ -1065,18 +1112,16 @@ class DawAudioEngine {
   }
 
   public auditionMidi(clip: PlaylistClip, pitch: number, midiChannel?: number) {
-    const ctx=this.init(), s=useDawStore.getState();
-    const mixer=s.playlistTracks.find(t=>t.id===clip.trackId)?.mixerInsert;
-    const output=mixer && this.channels.get(mixer)?.input;
-    if(!output) return;
-    if(clip.midi?.jdInstrument){
-      this.playMidiNote(clip,{pitch,velocity:.82,midiChannel},output,ctx.currentTime+.008,.45,s.bpm);
-      return;
-    }
-    const instrument=midiChannel===9 ? clip.midi?.drums?.[pitch]?.id : clip.midi?.sampleId;
-    const play=()=>this.playMidiNote(clip,{pitch,velocity:.8,midiChannel},output,ctx.currentTime+.01,.4,s.bpm);
-    if(instrument) void this.prepareRackSample(instrument).then(ok=>{if(ok)play();});
-    else play();
+    const ctx=this.init();
+    void (async()=>{
+      const instrument=midiChannel===9 ? clip.midi?.drums?.[pitch]?.id : clip.midi?.sampleId;
+      if(!clip.midi?.jdInstrument&&instrument&&!await this.prepareRackSample(instrument))return;
+      if(!await this.prepareAudition(ctx))return;
+      const s=useDawStore.getState(),mixer=s.playlistTracks.find(t=>t.id===clip.trackId)?.mixerInsert;
+      const output=mixer===undefined?undefined:this.channels.get(mixer)?.input;
+      if(!output)return;
+      this.playMidiNote(clip,{pitch,velocity:.8,midiChannel},output,ctx.currentTime+.01,.45,s.bpm);
+    })().catch(error=>useDawStore.setState({samplePlaybackWarning:String(error)}));
   }
 
   private metronome(tick:number,state:DawState,at:(tick:number)=>number,floor:number) {
@@ -1216,8 +1261,8 @@ class DawAudioEngine {
     const stepSeconds = 60 / state.bpm / 4;
     if (!Number.isFinite(stepSeconds) || stepSeconds <= 0) throw new Error('Choose a valid tempo.');
     const steps = Math.max(stepsPerBar, state.legacyRackInSong ? 64 : 0,
-      ...clips.map((clip) => Math.ceil((clip.startBar - 1 + clip.lengthBars) * stepsPerBar)));
-    if (!Number.isSafeInteger(steps) || steps > 4096) throw new Error('This arrangement is too long to export.');
+      arrangementEndSteps(clips,tempo,state.globalStretch));
+    if (!Number.isSafeInteger(steps) || steps > MAX_PRODUCTION_BARS*16) throw new Error('This arrangement is too long to export.');
     const rangeStart=excerpt?tempo.ticksToSeconds(barTick(excerpt.bar)):0;
     const floor=excerpt?tickFromStep(Math.floor(tempo.secondsToTicks(Math.max(0,rangeStart-2))/TICKS_PER_STEP)):0;
     const renderStart=tempo.ticksToSeconds(floor);
@@ -1443,15 +1488,13 @@ class DawAudioEngine {
     this.syncMixerState();
     const row = useDawStore.getState().stepRows.find((r) => r.id === rowId);
     if (!row) return;
-    const ch = this.channels.get(row.mixerInsert) ?? this.channels.get(1);
-    if (!ch) return;
-    if (row.audioAssetId) {
-      void this.prepareRackSample(row.audioAssetId).then((ready) => {
-        if (ready) this.playRackRow(row, ch.input, ctx.currentTime + 0.005, velocity, 0);
-      });
-    } else {
-      this.playRackRow(row, ch.input, ctx.currentTime + 0.005, velocity, 0);
-    }
+    void (async()=>{
+      if(row.audioAssetId&&!await this.prepareRackSample(row.audioAssetId))return;
+      if(!await this.prepareAudition(ctx))return;
+      const latest=useDawStore.getState().stepRows.find(r=>r.id===rowId);
+      const ch=latest&&this.channels.get(latest.mixerInsert);
+      if(latest&&ch)this.playRackRow(latest,ch.input,ctx.currentTime+.005,velocity,0);
+    })().catch(error=>useDawStore.setState({samplePlaybackWarning:String(error)}));
   }
 
   public triggerPianoKey(midiPitch: number, velocity = 0.82, voice?: 'keys' | 'sub'): void {
@@ -1459,7 +1502,7 @@ class DawAudioEngine {
     this.syncMixerState();
     const isKeys = useDawStore.getState().pianoRollNotes.some(note => note.voice === 'keys');
     const ch = this.channels.get(voice === 'sub' ? 5 : isKeys || voice === 'keys' ? 7 : 9);
-    if (ch) triggerSynthVoice(ctx, ch.input, midiPitch, ctx.currentTime + 0.005, 0.36, velocity, voice ?? (isKeys ? 'keys' : 'lead'));
+    if(ch)void this.prepareAudition(ctx).then(ready=>{if(ready)triggerSynthVoice(ctx,ch.input,midiPitch,ctx.currentTime+.005,.36,velocity,voice??(isKeys?'keys':'lead'));});
   }
 
   public sampleChannelSpectrum(channelId: number, target: Uint8Array<ArrayBuffer>): boolean {

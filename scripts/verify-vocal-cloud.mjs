@@ -79,6 +79,14 @@ test(
             },
           });
         }
+        if (url.pathname === '/api/studio/audio' && req.method() === 'GET') {
+          return r.fulfill({ json: {ids:[...files.keys()]} });
+        }
+        if (req.method() === 'DELETE') {
+          const id=url.pathname.split('/').pop();
+          if(!files.delete(id))return r.fulfill({status:404});
+          return r.fulfill({status:204});
+        }
         if (req.method() === 'POST') {
           const id = Date.now() + '-' + crypto.randomUUID() + '.wav';
           files.set(id, req.postDataBuffer());
