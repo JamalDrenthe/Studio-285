@@ -8,7 +8,7 @@ const host = process.env.FIRESTORE_EMULATOR_HOST;
 assert.match(host ?? '', /^127\.0\.0\.1:[0-9]+$/);
 test(
   'local V2 Firebase recall, Spliced desktop and touch drops, private sample to vocal, float R2 audio round trip',
-  { timeout: 60000 },
+  { timeout: 75000 },
   async () => {
     // Only this test server substitutes identity. The real Firebase client writes to local rules.
     const server = await createServer({
@@ -129,6 +129,49 @@ test(
       const [wav] = await Promise.all([page.waitForEvent('download'), btn('Dry WAV').click()]);
       const { readFile } = await import('node:fs/promises');
       assert.deepEqual(await readFile(await wav.path()), [...files.values()][0]);
+      // Direct Hub launch uses an offline 48 kHz context before any audio
+      // gesture. Native-rate recordings must still restore their exact PCM.
+      const legacyId=Date.now()+'-'+crypto.randomUUID()+'.wav';
+      files.set(legacyId,sample);
+      const integrity=await page.evaluate(async (legacyId)=>{
+        const storage=await import('/src/vocal/storage.ts');
+        const {session,id}=await import('/src/vocal/model.ts');
+        const {uploadRecording}=await import('/src/firebase/studioRecordings.ts');
+        const {vocalDocuments}=await import('/src/firebase/studioCloud.ts');
+        const ctx=new OfflineAudioContext(1,1,48000);
+        const result=[];
+        for(const rate of [44100,48000]){
+          const project=session();project.name='PCM integrity '+rate;const asset=id();
+          const source=new AudioBuffer({length:rate,sampleRate:rate,numberOfChannels:1});
+          source.getChannelData(0)[0]=.125;source.getChannelData(0)[123]=-.25;source.getChannelData(0)[rate-1]=.375;
+          project.clips=[{id:id(),asset,track:project.tracks[0].id,name:'PCM fixture',start:0,offset:0,length:1,fadeIn:0,fadeOut:0,trim:0,muted:false}];
+          await storage.backup(project,new Map([[asset,source]]),'alice');
+          const doc=(await vocalDocuments('alice')).find(d=>d.name===project.name);
+          const recalled=await storage.recall(JSON.parse(doc.payload),'alice',ctx);
+          const restored=await storage.readVocalAudio(recalled.clips[0].asset);
+          result.push({rate:restored.sampleRate,frames:restored.length,duration:restored.duration,identical:restored.getChannelData(0).every((v,i)=>v===source.getChannelData(0)[i])});
+        }
+        const fixture=session(),asset=id();
+        fixture.clips=[{id:id(),asset,track:fixture.tracks[0].id,name:'PCM fixture',start:0,offset:0,length:.001,fadeIn:0,fadeOut:0,trim:0,muted:false}];
+        const part=async(rate,channels)=>uploadRecording('alice',storage.floatWav(new AudioBuffer({sampleRate:rate,numberOfChannels:channels,length:128})));
+        const mono44=await part(44100,1),mono48=await part(48000,1),stereo44=await part(44100,2);
+        const rejected=async(parts)=>{
+          try{await storage.recall({p:fixture,files:[{asset,parts}]},'alice',ctx);return false;}
+          catch(e){return String(e).includes('incompatible formats');}
+        };
+        const legacy=await storage.recall({p:fixture,files:[{asset,parts:[legacyId]}]},'alice',ctx);
+        const encoded=await storage.readVocalAudio(legacy.clips[0].asset);
+        return {result,mixedRate:await rejected([mono44,mono48]),mixedChannels:await rejected([mono44,stereo44]),
+          legacy:{rate:encoded.sampleRate,frames:encoded.length,duration:encoded.duration,hasSignal:encoded.getChannelData(0).some(v=>v!==0)}};
+      },legacyId);
+      assert.deepEqual(integrity.result,[
+        {rate:44100,frames:44100,duration:1,identical:true},
+        {rate:48000,frames:48000,duration:1,identical:true},
+      ]);
+      assert.equal(integrity.mixedRate,true);
+      assert.equal(integrity.mixedChannels,true);
+      assert.deepEqual(integrity.legacy,{rate:48000,frames:48000,duration:1,hasSignal:true});
+
       if (process.env.STUDIO_VISUAL_PATH) {
         await page.setViewportSize({ width: 390, height: 844 });
         assert.ok(await page.locator('.v-studio').evaluate((x) => x.scrollWidth <= x.clientWidth + 2));

@@ -3,6 +3,7 @@ import Studio from './vocal/Studio';
 import type { VocalEntryCommand } from './components/shared/StudioMenu';
 import {FloatingCopilot} from './components/ai/FloatingCopilot';
 import { lazy, Suspense, useEffect, useState } from 'react';
+import { takeHubLaunch, prepareHubSession, type PreparedHubSession } from './vocal/hubProjectLaunch';
 import { dawAudioEngine } from './audio/DawAudioEngine';
 import { useDawStore } from './store/useDawStore';
 
@@ -11,6 +12,11 @@ const Production = lazy(() => import('./Production'));
 export default function App() {
   const [pitchId,requestPitch]=useState<string>()
   const [vocal, setVocal] = useState(!new URLSearchParams(location.search).has('production'));
+  const [hubLaunch]=useState(takeHubLaunch);
+  const [hubPhase,setHubPhase]=useState<'loading'|'error'|'ready'>(hubLaunch&&'error' in hubLaunch?'error':hubLaunch?'loading':'ready');
+  const [hubError,setHubError]=useState(hubLaunch&&'error' in hubLaunch?hubLaunch.error:'');
+  const [hubRetry,setHubRetry]=useState(0);
+  const [hubSession,setHubSession]=useState<PreparedHubSession>();
   const [armedAudio, setArmedAudio] = useState<VocalAudio>();
   const [recorderCommand,setRecorderCommand]=useState<VocalEntryCommand | undefined>();
   const setSunoStatus = useDawStore((s) => s.setSunoStatus);
@@ -25,20 +31,58 @@ export default function App() {
     hydrateSavedProjects();
   }, [hydrateSavedProjects]);
 
+  // Explicit Hub requests are consumed in the new tab before mounting either
+  // editor. On failure the previous saved project is never replaced.
+  useEffect(()=>{
+    if(!hubLaunch||!('request' in hubLaunch))return;
+    const request=hubLaunch.request;
+    const controller=new AbortController();
+    const active=()=>!controller.signal.aborted;
+    setHubPhase('loading');setHubError('');
+    void prepareHubSession(request,controller.signal).then(async prepared=>{
+      const cloud=await import('./firebase/studioCloud');
+      const {save,discardUnopenedSession}=await import('./vocal/storage');
+      if(!active())return;
+      cloud.assertStudioAccount(request.uid);
+      // A new local ID preserves the existing session and its unsaved tab.
+      await save(prepared.session,false);
+      try {
+        if(!active())throw Error('Project opening was cancelled.');
+        cloud.assertStudioAccount(request.uid);
+        if(request.mode==='production'){
+          const {openLinkedProduction}=await import('./vocal/linkedProduction');
+          if(!active())throw Error('Project opening was cancelled.');
+          cloud.assertStudioAccount(request.uid);
+          hydrateSavedProjects();
+          openLinkedProduction(prepared.session,prepared.library);
+        }else setHubSession(prepared);
+        setHubPhase('ready');
+      }catch(error){
+        await discardUnopenedSession(prepared.session.id);
+        throw error;
+      }
+    }).catch(error=>{
+      if(!active())return;
+      setHubError(error instanceof Error?error.message:'Project opening failed.');
+      setHubPhase('error');
+    });
+    return()=>controller.abort();
+  },[hubLaunch,hubRetry,hydrateSavedProjects]);
+
   // Keep the owner starter ready in Production without touching any active saved project.
   useEffect(() => {
-    if (vocal) return;
+    if (vocal || hubPhase!=='ready' || (hubLaunch&&'request' in hubLaunch)) return;
     let active = true;
     let stop = () => {};
     void import('./vocal/privateProductionStarter').then(({ watchPrivateProductionStarter }) => {
       if (active) stop = watchPrivateProductionStarter();
     }).catch(() => {});
     return () => { active = false; stop(); };
-  }, [vocal]);
+  }, [vocal,hubPhase,hubLaunch]);
 
   // Hydrate backend status (Lyria, Suno MCP discovered tools, cached audio assets) + WebSocket telemetry
   useEffect(() => {
-    if (vocal || (!import.meta.env.DEV && location.hostname.endsWith('jamaldrenthe.com'))) return;
+    if (hubPhase!=='ready' || vocal || (!import.meta.env.DEV && location.hostname.endsWith('jamaldrenthe.com'))) return;
     let active = true;
     const loadInitial = async () => {
       try {
@@ -95,10 +139,23 @@ export default function App() {
       if (pingTimer !== null) window.clearInterval(pingTimer);
       ws?.close();
     };
-  }, [setAiAssets, setAiJob, setLyriaStatus, setSunoStatus, setTelemetry, vocal]);
+  }, [setAiAssets, setAiJob, setLyriaStatus, setSunoStatus, setTelemetry, vocal, hubPhase]);
 
+  if(hubPhase!=='ready')return <main className="min-h-screen flex items-center justify-center bg-[#080d1b] p-5 text-white">
+    <section className="w-full max-w-lg rounded-2xl border border-white/15 bg-[#111c2c] p-6 space-y-4">
+      <h1 className="text-xl font-bold">{hubPhase==='loading'?'Opening selected Hub project…':'Could not open selected Hub project'}</h1>
+      {hubPhase==='loading'?<p role="status">Restoring your account’s saved project in {vocal?'Vocal Studio':'Production'}. Your existing Studio tab stays open.</p>:<>
+        <p role="alert">{hubError}</p>
+        <div className="flex flex-wrap gap-3">
+          {hubLaunch&&'request' in hubLaunch&&<button type="button" className="min-h-11 rounded-lg bg-cyan-600 px-4 font-semibold" onClick={()=>setHubRetry(n=>n+1)}>Retry project</button>}
+          <a className="inline-flex min-h-11 items-center rounded-lg border border-white/20 px-4" href="/hub/">Return to Member Hub</a>
+          <a className="inline-flex min-h-11 items-center rounded-lg border border-white/20 px-4" href={vocal?'/':'/?production'}>Open Studio without selected project</a>
+        </div>
+      </>}
+    </section>
+  </main>;
   return <>
-    {vocal ? <Studio entryAudio={armedAudio} initialPitch={pitchId} initialHubProject={new URLSearchParams(location.search).get('hubProject') ?? undefined} produce={() => {setArmedAudio(undefined);setRecorderCommand(undefined);setVocal(false);}} initialCommand={recorderCommand} /> :
+    {vocal ? <Studio entryAudio={armedAudio} initialPitch={pitchId} initialHubSession={hubSession} produce={() => {setHubSession(undefined);setArmedAudio(undefined);setRecorderCommand(undefined);setVocal(false);}} initialCommand={recorderCommand} /> :
     <Suspense fallback={<p>Loading Production…</p>}>
       <Production
         vocal={(command,clipId) => {
