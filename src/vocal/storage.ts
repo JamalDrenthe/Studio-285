@@ -381,8 +381,9 @@ async function decodeBackupChunk(blob: Blob, ctx: BaseAudioContext) {
   const rate = v.getUint32(24, true);
   const payload = v.getUint32(40, true);
   const frames = payload / (4 * channels);
-  if (rate !== ctx.sampleRate) return ctx.decodeAudioData(bytes);
-  if (![1, 2].includes(channels) || payload !== bytes.byteLength - 44 ||
+  // Preserve the actual backup sample rate instead of resampling through the
+  // current device context. A Hub launch may happen before any audio gesture.
+  if (![1, 2].includes(channels) || rate<8000 || rate>192000 || payload !== bytes.byteLength - 44 ||
       !Number.isInteger(frames) || frames < 1 || frames > 1800000 ||
       v.getUint16(34, true) !== 32) throw Error('Invalid Studio backup audio.');
   const result = ctx.createBuffer(channels, frames, rate);
@@ -427,8 +428,10 @@ export async function recall(
         }
       })));
     }
+    const first=parts[0];
+    if(parts.some(part=>part.sampleRate!==first.sampleRate||part.numberOfChannels!==first.numberOfChannels))throw Error('Studio backup audio parts have incompatible formats.');
     const frames = parts.reduce((n, x) => n + x.length, 0);
-    const b = ctx.createBuffer(parts[0].numberOfChannels, frames, ctx.sampleRate);
+    const b = ctx.createBuffer(first.numberOfChannels, frames, first.sampleRate);
     let a = 0;
     for (const part of parts) {
       channelData(part).forEach((x, c) => b.getChannelData(c).set(x, a));
