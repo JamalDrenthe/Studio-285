@@ -71,14 +71,14 @@ export default function App() {
 
   // Keep the owner starter ready in Production without touching any active saved project.
   useEffect(() => {
-    if (vocal || hubPhase!=='ready') return;
+    if (vocal || hubPhase!=='ready' || (hubLaunch&&'request' in hubLaunch)) return;
     let active = true;
     let stop = () => {};
     void import('./vocal/privateProductionStarter').then(({ watchPrivateProductionStarter }) => {
       if (active) stop = watchPrivateProductionStarter();
     }).catch(() => {});
     return () => { active = false; stop(); };
-  }, [vocal,hubPhase]);
+  }, [vocal,hubPhase,hubLaunch]);
 
   // Hydrate backend status (Lyria, Suno MCP discovered tools, cached audio assets) + WebSocket telemetry
   useEffect(() => {

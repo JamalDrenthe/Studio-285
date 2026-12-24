@@ -348,7 +348,7 @@ export default function Studio({ produce, initialCommand, initialPitch, initialH
   const existingProductionMidi = (next:Session) => useDawStore.getState().savedProjects.some(project=>
     project.snapshot.vocalSessionId===next.id&&project.snapshot.playlistClips.some(clip=>clip.midi));
   const shouldRecoverMidi = (next:Session) =>
-    !!currentOwner.current&&next.midiOverlays===undefined&&next.clips.length>0&&!appliedMidiRecoveries.current.has(next.id)&&
+    !!currentOwner.current&&next.id!==initialHubSession?.session.id&&next.midiOverlays===undefined&&next.clips.length>0&&!appliedMidiRecoveries.current.has(next.id)&&
     next!==untouchedStarter.current&&!existingProductionMidi(next);
   const zipInput = useRef<HTMLInputElement>(null);
   const archive = useRef<HTMLInputElement>(null),
@@ -621,7 +621,7 @@ export default function Studio({ produce, initialCommand, initialPitch, initialH
       }
       return;
     }
-    if (!ready || mode !== 'idle' || starterAttempt.current === ownerUid) return;
+    if (initialHubSession || !ready || mode !== 'idle' || starterAttempt.current === ownerUid) return;
     const before = current.current;
     if (before.clips.length || before.name !== 'Midnight Session' || history.current.length || dialog.current?.open) return;
     let active = true;
