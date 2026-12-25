@@ -50,17 +50,35 @@ test('key beside BPM and Mixer/Master beside Help work in both views; manual key
   async function checkLayout(){
     for(const width of [320,390,768,1440]){
      await page.setViewportSize({width,height:900});
+     // Compact views can scroll the studio shell when Playwright clicks a
+     // control. Closing the dialog and resizing retains that scroll position,
+     // so a raw viewport hit test may measure a point above the viewport.
+     // Start each width at the same top-of-workspace position, then measure
+     // the actual visible rectangle and hit target (not a synthetic click).
+     const inherited=await page.evaluate(()=>{
+      const key=document.querySelector('.jd-project-key');
+      const nodes=[document.scrollingElement,...document.querySelectorAll('.v-studio,.studio-production')].filter(Boolean);
+      return {keyTop:key?.getBoundingClientRect().top,scroll:nodes.map(n=>({className:n.className,top:n.scrollTop,left:n.scrollLeft}))};
+     });
+     await page.evaluate(async()=>{
+      const frame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
+      await frame();await frame();
+      for(const node of [document.scrollingElement,...document.querySelectorAll('.v-studio,.studio-production')])
+       if(node)node.scrollTo({top:0,left:0,behavior:'instant'});
+      await frame();await frame();
+     });
      const result=await page.evaluate(()=>{
       const keys=document.querySelectorAll('.jd-project-key'),menu=document.querySelector('.jd-command');
       const [m,x]=Array.from(menu.querySelectorAll('.jd-mixer-menu'));
       const help=menu.querySelector('.jd-help-menu');
-      const signatures=[help,m,x].map(e=>{const s=getComputedStyle(e),b=e.getBoundingClientRect();return {size:s.fontSize,line:s.lineHeight,left:b.left,right:b.right,top:b.top};});
+      const signatures=[help,m,x].map(e=>{const s=getComputedStyle(e),b=e.getBoundingClientRect();return {size:s.fontSize,line:s.lineHeight,left:b.left,right:b.right,top:b.top,bottom:b.bottom,width:b.width,height:b.height};});
       const b=keys[0].getBoundingClientRect();
       const hit=document.elementFromPoint(b.left+b.width/2,b.top+b.height/2);
-      return {keyCount:keys.length,key:[b.left,b.right],hit:!!hit&&keys[0].contains(hit),signatures,order:help.nextElementSibling===m&&m.nextElementSibling===x,overflow:document.documentElement.scrollWidth>innerWidth};
+      return {keyCount:keys.length,key:[b.left,b.right,b.top,b.bottom,b.width,b.height],viewport:[innerWidth,innerHeight],hit:!!hit&&keys[0].contains(hit),signatures,order:help.nextElementSibling===m&&m.nextElementSibling===x,overflow:document.documentElement.scrollWidth>innerWidth};
      });
-     assert.equal(result.keyCount,1);assert.ok(result.key[0]>=0&&result.key[1]<=width+1,JSON.stringify(result));assert.ok(result.order);assert.ok(result.hit,'Key pointer target is not covered at '+width+': '+JSON.stringify(result));
-     for(const s of result.signatures){assert.equal(s.size,result.signatures[0].size);assert.equal(s.line,result.signatures[0].line);assert.ok(s.left>=0&&s.right<=width+1,JSON.stringify(result));}
+     console.log('Key layout at '+width,JSON.stringify({inherited,result}));
+     assert.equal(result.keyCount,1);assert.ok(result.key[0]>=0&&result.key[1]<=width+1&&result.key[2]>=0&&result.key[3]<=result.viewport[1]+1&&result.key[4]>0&&result.key[5]>0,JSON.stringify({inherited,result}));assert.ok(result.order);assert.ok(result.hit,'Key pointer target is not covered at '+width+': '+JSON.stringify({inherited,result}));
+     for(const s of result.signatures){assert.equal(s.size,result.signatures[0].size);assert.equal(s.line,result.signatures[0].line);assert.ok(s.left>=0&&s.right<=width+1&&s.top>=0&&s.bottom<=result.viewport[1]+1&&s.width>0&&s.height>0,JSON.stringify({inherited,result}));}
      assert.ok(!result.overflow,JSON.stringify(result));
      await btn('Project key').click();
      const open=page.getByRole('dialog',{name:'Project key settings'});
