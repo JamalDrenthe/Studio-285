@@ -1,3 +1,4 @@
+import {validKey} from '../vocal/pitch/model';
 import {validRack,validSuite} from '../suite/spec'
 import { validJDInstrument } from '../instruments/types';
 import { clampBpm, validateTempoAutomation, validateTempoSegments, validateTimeSignature } from '../tempo/tempoMap';
@@ -129,6 +130,7 @@ function isValidSnapshot(candidate: unknown): candidate is DawProjectSnapshot {
   const s = candidate as Partial<DawProjectSnapshot>;
   return (
     s.version === 1 &&
+    (s.pitchKey===undefined||validKey(s.pitchKey)) &&
     Number.isFinite(s.bpm) && clampBpm(s.bpm)===s.bpm &&
     (s.tempoAutomation===undefined||!!validateTempoAutomation(s.tempoAutomation)) &&
     (s.tempoMap===undefined||!!validateTempoSegments(s.tempoMap)) &&

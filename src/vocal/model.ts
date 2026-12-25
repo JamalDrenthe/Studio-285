@@ -169,6 +169,7 @@ export type ClassicSlot =
 export type TrackPluginSlot = ClassicSlot | Device;
 export type TrackPluginId = ClassicSlot['id'];
 export type Track = ReturnType<typeof track> & {
+  mixerInsert?: number;
   plugins?: TrackPluginSlot[];
   preAux?: string[];
   aux?: Record<string, number>;
@@ -235,6 +236,7 @@ export type TakeFolder = {
   outputs?:string[];
 };
 export type Session = {
+  sharedMixer?: import('../audio/sharedMixerState').SharedMixerState;
   cycle?:CycleRange;
   takeFolders?:TakeFolder[];
   suite?:Suite;

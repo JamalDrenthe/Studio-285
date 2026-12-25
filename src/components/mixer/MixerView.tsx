@@ -15,11 +15,11 @@ import {
   Wind,
   Zap,
 } from 'lucide-react';
-import { dawAudioEngine } from '../../audio/DawAudioEngine';
-import { useDawStore } from '../../store/useDawStore';
+import {useMixerStore as useDawStore,useMixerBindings} from './MixerBindings';
 import { openStudioChat,startAiMix } from '../ai/copilotEvents';
 import { MixerInspector } from './MixerInspector';
 import { names } from '../../suite/spec';
+import './sharedMixer.css';
 
 function StripIcon({ icon, color }: { icon: string; color: string }) {
   const cls = 'w-3.5 h-3.5';
@@ -51,7 +51,11 @@ function StripIcon({ icon, color }: { icon: string; color: string }) {
 }
 
 export const MixerView: React.FC = () => {
+  const {store: mixerStore,engine:dawAudioEngine,vocal}=useMixerBindings();
   const channels = useDawStore((s) => s.mixerChannels);
+  const tracks=useDawStore(s=>s.playlistTracks);
+  const rows=useDawStore(s=>s.stepRows);
+  const busy=useDawStore(s=>s.isPlaying||s.isRecording);
   const selectedId = useDawStore((s) => s.selectedMixerChannelId);
   const masterVolumeDb = useDawStore((s) => s.masterVolumeDb);
   const masterMuted = useDawStore((s) => s.masterMuted);
@@ -88,6 +92,7 @@ export const MixerView: React.FC = () => {
     const history: number[][] = Array.from({ length: 14 }, () => Array(24).fill(0));
 
     const timer = window.setInterval(() => {
+      if(vocal)dawAudioEngine.sampleMeters();
       setMeterSnapshot({
         l: dawAudioEngine.masterLevelL,
         r: dawAudioEngine.masterLevelR,
@@ -173,7 +178,7 @@ export const MixerView: React.FC = () => {
     function shortcut(event:KeyboardEvent){
       if(!acceptsPaneKey(event,'mixer'))return;
       const key=paneCode(event);
-      const state=useDawStore.getState();
+      const state=mixerStore.getState();
       const match=/^(mod\+)?([0-9])$/.exec(key);
       if(match){
         const id=(Number(match[2])+9)%10+1;
@@ -195,12 +200,12 @@ export const MixerView: React.FC = () => {
   return (
     <div data-studio-shortcuts="mixer" tabIndex={0} aria-label="Mixer editor"
       onPointerDown={e=>{if(e.target instanceof Element&&!e.target.closest('button,input,textarea,select,[tabindex],a'))e.currentTarget.focus({preventScroll:true});}}
-      className="flex-1 flex flex-col min-h-0 bg-[#0d121d] px-2 pb-1.5 pt-1 focus-visible:outline focus-visible:outline-cyan-400">
+      className="jd-common-mixer flex-1 flex flex-col min-h-0 bg-[#0d121d] px-2 pb-1.5 pt-1 focus-visible:outline focus-visible:outline-cyan-400">
       <div className="flex-1 flex flex-col min-h-0 daw-panel rounded-lg overflow-hidden">
         <dialog className="jd-stack" ref={stripMenu} aria-label="Channel actions">
           <h2>{channel?.name}</h2>
-          <button onClick={()=>{stripMenu.current?.close();window.dispatchEvent(new CustomEvent('jd-booth',{detail:{}}))}}>Studio Booth</button>
-          <button onClick={()=>{stripMenu.current?.close();useDawStore.setState({mixerShowInspector:true})}}>Show inspector</button>
+          <button onClick={()=>{stripMenu.current?.close();window.dispatchEvent(new CustomEvent('jd-booth',{detail:{insertId:selectedId}}))}}>Studio Booth</button>
+          <button onClick={()=>{stripMenu.current?.close();mixerStore.setState({mixerShowInspector:true})}}>Show inspector</button>
           <button aria-pressed={channel?.muted} onClick={()=>toggleChannelMute(selectedId)}>Mute</button>
           <button aria-pressed={channel?.solo} onClick={()=>toggleChannelSolo(selectedId)}>Solo</button>
           <button onClick={()=>stripMenu.current?.close()}>Close</button>
@@ -242,7 +247,7 @@ export const MixerView: React.FC = () => {
             </div>
             <button
               type="button"
-              onClick={() => setActiveModal('spatial3d')}
+              disabled={vocal} title={vocal?'Open 3D Wave from Production':'3D Wave'} onClick={() => setActiveModal('spatial3d')}
               className="px-2 py-1 rounded bg-[#0c111b] border border-white/10 text-[10px] text-cyan-300 hover:border-cyan-400/50 cursor-pointer"
             >
               3D Wave
@@ -266,7 +271,7 @@ export const MixerView: React.FC = () => {
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
-              onClick={()=>startAiMix()}
+              disabled={vocal} title={vocal?'AI Mix review is available in Production':undefined} onClick={()=>startAiMix()}
               className="px-2.5 py-1 rounded bg-gradient-to-r from-cyan-500/25 to-violet-500/25 border border-cyan-400/60 text-[10px] font-bold text-cyan-200 flex items-center gap-1.5 hover:brightness-110 cursor-pointer"
             >
               AI MIX CO PILOT
@@ -284,11 +289,31 @@ export const MixerView: React.FC = () => {
           </div>
         </div>
 
+        <details className="shrink-0 bg-[#121928] border-b border-white/10 text-[11px] px-3 py-1">
+          <summary className="cursor-pointer">Track & instrument routing · Shared mixer</summary>
+          <div className="flex flex-wrap gap-2 max-h-32 overflow-auto py-1">
+            {tracks.filter(row=>!row.isAutomation).map(row=><label key={'track-'+row.id} className="flex items-center gap-1">
+              <span>{row.name}</span><select aria-label={'Mixer insert for '+row.name} value={row.mixerInsert} disabled={busy}
+                onChange={e=>mixerStore.setState(s=>({playlistTracks:s.playlistTracks.map(t=>t.id===row.id?{...t,mixerInsert:Number(e.target.value)}:t)}))}>
+                {channels.map(c=><option key={c.id} value={c.id}>Insert {c.id} · {c.name}</option>)}
+              </select>
+            </label>)}
+            {rows.map(row=><label key={'instrument-'+row.id} className="flex items-center gap-1">
+              <span>{row.name}</span><select aria-label={'Mixer insert for instrument '+row.name} value={row.mixerInsert} disabled={busy}
+                onChange={e=>mixerStore.getState().setStepRowMixerInsert(row.id,Number(e.target.value))}>
+                {channels.map(c=><option key={c.id} value={c.id}>Insert {c.id} · {c.name}</option>)}
+              </select>
+            </label>)}
+          </div>
+          <label><input type="checkbox" checked={channel?.routedToMaster??true} disabled={busy||!channel}
+            onChange={e=>mixerStore.setState(s=>({mixerChannels:s.mixerChannels.map(c=>c.id===selectedId?{...c,routedToMaster:e.target.checked}:c)}))}/> Selected insert routed to Master</label>
+        </details>
+
         {/* Main Console Area: Master Strip + 20 Strips + Right Inspector */}
-        <div className="flex-1 flex min-h-0 overflow-hidden">
+        <div className="jd-mixer-layout flex-1 flex min-h-0 overflow-hidden">
           {/* Left Master Strip */}
-          <div className="w-[116px] shrink-0 bg-[#111827] border-r border-white/10 p-1.5 flex flex-col justify-between gap-1.5">
-            <button type="button" aria-label="Select Master effects" aria-pressed={selectedId===0} onClick={()=>{selectMixerChannel(0);useDawStore.setState({mixerShowInspector:true});}} className="text-center text-[10.5px] font-bold tracking-wider text-slate-100 bg-[#192338] py-1 rounded border border-white/10">
+          <div className="jd-mixer-master w-[116px] shrink-0 bg-[#111827] border-r border-white/10 p-1.5 flex flex-col justify-between gap-1.5">
+            <button type="button" aria-label="Select Master effects" aria-pressed={selectedId===0} onClick={()=>{selectMixerChannel(0);mixerStore.setState({mixerShowInspector:true});}} className="text-center text-[10.5px] font-bold tracking-wider text-slate-100 bg-[#192338] py-1 rounded border border-white/10">
               MASTER FX
             </button>
 
@@ -436,7 +461,7 @@ export const MixerView: React.FC = () => {
           </div>
 
           {/* Center 20 Channel Strips + Neon Bottom Routing Cables */}
-          <div className="flex-1 flex flex-col min-w-0 min-h-0 overflow-x-auto bg-[#0c111b]">
+          <div className="jd-mixer-strips flex-1 flex flex-col min-w-0 min-h-0 overflow-x-auto bg-[#0c111b]">
             <div className="flex-1 flex items-stretch gap-[3px] p-1 min-w-[960px]">
               {channels.map((ch) => {
                 const isSelected = ch.id === selectedId;

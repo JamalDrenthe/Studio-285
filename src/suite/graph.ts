@@ -16,7 +16,7 @@ import {
 import type { Session } from '../vocal/model';
 import type { MixerChannel } from '../types/daw';
 export type Routing = { preAux?:string[][]; sources?: string[]; tracks: Device[][]; aux: Record<string, number>[]; suite?: Suite; tempo: TempoProject };
-export const vocalRouting = (p: Session): Routing => ({
+export const vocalRouting = (p: Session): Routing => p.sharedMixer ? dawRouting(p.sharedMixer.channels,{...p.productionTempo,bpm:p.bpm}) : ({
   preAux:p.tracks.map(t=>t.preAux??[]),
   sources: p.tracks.map(t=>t.id),
   tracks: p.tracks.map((t) => (t.mix.bypass ? [] : (t.plugins?.filter(isDevice) ?? []))),

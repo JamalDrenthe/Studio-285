@@ -168,11 +168,15 @@ export function ProductionShortcuts({ vocal }: { vocal:(command?:VocalCommand)=>
   },[vocal]);
   const name=useDawStore(s=>s.activeProjectName);
   const bpm=useDawStore(s=>s.bpm);
+  const activeView=useDawStore(s=>s.activeView),selectedInsert=useDawStore(s=>s.selectedMixerChannelId),showInspector=useDawStore(s=>s.mixerShowInspector);
   const clips=useDawStore(s=>s.playlistClips.length);
   const notes=useDawStore(s=>s.pianoRollNotes.length);
   return <>
     {stems&&<MixerStems close={()=>showStems(false)}/>}
-    <Commands mode="production" name={name} layout={i=>{
+    <Commands mode="production" name={name} mixerControls={[
+      {name:'Mixer',pressed:activeView==='mixer',run:()=>useDawStore.getState().setActiveView('mixer')},
+      {name:'Master',pressed:activeView==='mixer'&&selectedInsert===0&&showInspector,run:()=>{const s=useDawStore.getState();s.setActiveView('mixer');s.selectMixerChannel(0);useDawStore.setState({mixerShowInspector:true});}},
+    ]} layout={i=>{
       const s=useDawStore.getState();
       s.setActiveView((['playlist','channelRack','playlist','mixer','playlist','playlist'] as const)[i]);
       useDawStore.setState({mixerShowInspector:i!==5});

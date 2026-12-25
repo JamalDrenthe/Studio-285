@@ -1,3 +1,11 @@
+import {readVocalAudio} from './storage';
+import {readRackSample} from '../audio/localRackSamples';
+import {ProjectKeyControl} from '../components/shared/ProjectKeyControl';
+import {vocalEvidence} from '../audio/projectKey/project';
+import {VocalSharedMixer} from '../components/mixer/VocalSharedMixer';
+import {initSharedMixer,reconcileSharedMixer,projectSharedMixer} from '../audio/sharedMixerState';
+import {vocalToProduction,productionToVocal} from './sharedArrangement';
+import {sourceKey} from '../suite/detector';
 import { accountEn } from '../i18n/en';
 import { uiEn } from '../i18n/en';
 import {followVocalClips} from './anchors';
@@ -13,7 +21,7 @@ import {deviceIds,type DeviceId} from '../suite/spec'
 import { canRouteStudioKey, editShortcut, readRecordCountIn, writeRecordCountIn } from '../utils/studioShortcuts';
 import { clampBpm, PPQN } from '../tempo/tempoMap';
 import { getTempoMap } from '../tempo/projectTempo';
-import { Fragment, useEffect, useRef, useState, type CSSProperties } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { JdBrandMark } from '../components/shared/JdBrandMark';
 import {
   AudioWaveform,
@@ -127,7 +135,7 @@ function download(blob: Blob, name: string, extension = '.wav') {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 type Mode = 'idle' | 'busy' | 'play' | 'record';
-export default function Studio({ produce, initialCommand, initialPitch, initialHubProject, entryAudio }: { initialHubProject?:string; entryAudio?:VocalAudio; initialPitch?:string;  produce: () => void; initialCommand?:VocalEntryCommand }) {
+export default function Studio({ produce, initialCommand, initialPitch, initialHubSession, entryAudio }: { initialHubSession?:import('./hubProjectLaunch').PreparedHubSession; entryAudio?:VocalAudio; initialPitch?:string;  produce: () => void; initialCommand?:VocalEntryCommand }) {
   const [audio] = useState(() => entryAudio ?? new VocalAudio()),
     [p, set] = useState(session),
     [selected, select] = useState(''),
@@ -135,6 +143,8 @@ export default function Studio({ produce, initialCommand, initialPitch, initialH
   const [mode, setMode] = useState<Mode>('busy'),
     [cursor, seek] = useState(0),
     [status, message] = useState('Opening session…');
+  const nativeKeyProject=useDawStore(s=>s.savedProjects.find(x=>x.snapshot.vocalSessionId===p.id)?.snapshot);
+  const keyEvidence=useMemo(()=>vocalEvidence(p,nativeKeyProject),[p.clips,p.tracks,p.midiOverlays,nativeKeyProject]);
   const [tab, panel] = useState('Live FX'),
     [zoom, setZoom] = useState(48),
     [input, device] = useState(readStudioInputDevice),
@@ -151,6 +161,9 @@ export default function Studio({ produce, initialCommand, initialPitch, initialH
   const [chainOpen,guide]=useState(false);
   const [autoVisible,showAuto] = useState(true);
   const [mixerVisible, setMixerVisible] = useState(true);
+  const [sharedMixerOpen,setSharedMixerOpen]=useState(false);
+  const [sharedFocus,setSharedFocus]=useState<{insertId:number;uid?:string}>();
+  useEffect(()=>{const open=(e:Event)=>{setSharedFocus((e as CustomEvent).detail);setSharedMixerOpen(true);};window.addEventListener('jd-open-shared-mixer',open);return()=>window.removeEventListener('jd-open-shared-mixer',open);},[]);
   const mixerToggle = useRef<HTMLButtonElement>(null);
   const mixerHeading = useRef<HTMLHeadingElement>(null);
   const focusMixerOnOpen = useRef(false);
@@ -341,7 +354,7 @@ export default function Studio({ produce, initialCommand, initialPitch, initialH
   const existingProductionMidi = (next:Session) => useDawStore.getState().savedProjects.some(project=>
     project.snapshot.vocalSessionId===next.id&&project.snapshot.playlistClips.some(clip=>clip.midi));
   const shouldRecoverMidi = (next:Session) =>
-    !!currentOwner.current&&next.midiOverlays===undefined&&next.clips.length>0&&!appliedMidiRecoveries.current.has(next.id)&&
+    !!currentOwner.current&&next.id!==initialHubSession?.session.id&&next.midiOverlays===undefined&&next.clips.length>0&&!appliedMidiRecoveries.current.has(next.id)&&
     next!==untouchedStarter.current&&!existingProductionMidi(next);
   const zipInput = useRef<HTMLInputElement>(null);
   const archive = useRef<HTMLInputElement>(null),
@@ -354,6 +367,10 @@ export default function Studio({ produce, initialCommand, initialPitch, initialH
     c = p.clips.find((c) => c.id === cid && c.track === t.id);
   const src = c && audio.assets.get(c.asset);
   const foldedSources=useFolded(p.suite?.stacks);
+  const foldedInsert=(insert:number|undefined)=>{
+    const channel=p.sharedMixer?.channels.find(c=>c.id===insert);
+    return !!channel&&foldedSources.has(sourceKey(channel));
+  };
   const rackVisible = !!t.plugins?.length && hiddenRackFor !== t.id;
   const armed = p.tracks.find(track => track.id === armedId);
   const recordTarget = armed ?? t;
@@ -394,9 +411,9 @@ export default function Studio({ produce, initialCommand, initialPitch, initialH
       if(row)scroller.scrollTop=Math.max(0,row.offsetTop-64);
     });
   }
-  const error = (e: unknown) => message(e instanceof Error ? e.message : String(e));
+  const error = (e: unknown) => message(e instanceof Error ? e.message || e.name : String(e));
   function change(next: Session, group = false, label?:string) {
-    next=followVocalClips(current.current,syncFolders(next));
+    try{next=reconcileSharedMixer(current.current,followVocalClips(current.current,syncFolders(next)));}catch(e){error(e);return;}
     if(label)editLabels.current.set(next,label);
     if(next.takeFolders?.some(f=>f.end>1200.0001)){
       message('Keep the full take folder within the 20 minute timeline.');return;
@@ -504,6 +521,7 @@ export default function Studio({ produce, initialCommand, initialPitch, initialH
   }
   useEffect(()=>consent(false),[p.id]);
   async function open(next: Session, lib = undefined as Awaited<ReturnType<typeof restore>> | undefined) {
+    next=projectSharedMixer(next);
     lib ??= await restore(next);
     audio.stopMonitoring();
     setMonitorId('');
@@ -579,9 +597,14 @@ export default function Studio({ produce, initialCommand, initialPitch, initialH
       .catch(() => message('Cloud unavailable · local sessions only'));
     void run(async () => {
       await refresh();
-      const recent = (await sessions()).find((x) => x.id === localStorage.getItem('vocal.last'));
-      if (recent) await open(recent);
-      else message('Ready');
+      if(initialHubSession){
+        await open(initialHubSession.session,initialHubSession.library);
+        message('Hub project loaded');
+      }else{
+        const recent = (await sessions()).find((x) => x.id === localStorage.getItem('vocal.last'));
+        if (recent) await open(recent);
+        else message('Ready');
+      }
       setReady(true);
     });
     return () => {
@@ -604,7 +627,7 @@ export default function Studio({ produce, initialCommand, initialPitch, initialH
       }
       return;
     }
-    if (!ready || mode !== 'idle' || starterAttempt.current === ownerUid) return;
+    if (initialHubSession || !ready || mode !== 'idle' || starterAttempt.current === ownerUid) return;
     const before = current.current;
     if (before.clips.length || before.name !== 'Midnight Session' || history.current.length || dialog.current?.open) return;
     let active = true;
@@ -1066,39 +1089,6 @@ export default function Studio({ produce, initialCommand, initialPitch, initialH
     void refresh().catch(error);
     if(user&&user!==ownerUid)void refreshBackupAccess(user);
   };
-  const pendingHub = useRef(initialHubProject && /^[a-zA-Z0-9]{20}$/.test(initialHubProject) ? initialHubProject : '');
-  const [hubLaunch,setHubLaunch]=useState(pendingHub.current);
-  useEffect(()=>{
-    if(ready && pendingHub.current && mode === 'idle' && !dialog.current?.open){
-      showFiles();
-      pendingHub.current='';
-    }
-  },[ready,mode]);
-  async function loadHubProject(){
-    if(!user||locked||running||!hubLaunch)return;
-    const expected=user;
-    const projectId=hubLaunch;
-    await run(async()=>{
-      const cloudModule=await import('../firebase/studioCloud');
-      const document=await cloudModule.getVocalDocument(expected,projectId);
-      const data=JSON.parse(document.payload);
-      if(document.kind==='preset'){
-        await cloudModule.studioAudioToken(expected);
-        pickPreset(data);
-        dialog.current?.close();
-      }else{
-        await save(current.current);
-        const restored=await recall(data,expected,await audio.init());
-        await cloudModule.studioAudioToken(expected);
-        await open(restored);
-      }
-      setHubLaunch('');
-      const url=new URL(location.href);
-      url.searchParams.delete('hubProject');
-      window.history.replaceState(window.history.state,'',url.pathname+url.search+url.hash);
-      message('Hub project loaded');
-    });
-  }
   const master = (key: keyof Session['master'], value: number) =>
     change({ ...p, master: { ...p.master, [key]: value } }, true);
   const switchMode = async () => {
@@ -1137,13 +1127,27 @@ export default function Studio({ produce, initialCommand, initialPitch, initialH
     next=current.current;
     await save(next);
     // Leave the unrelated Production arrangement untouched when opening the untouched factory starter.
-    if ((next.clips.length || next.midiOverlays?.length) && next !== untouchedStarter.current && (next.name !== 'Low Light 92'||next.takeFolders?.length)) {
+    if ((next.clips.length || next.midiOverlays?.length || next.sharedMixer || next.pitchKey&&next.pitchKey.mode!=='chromatic') && next !== untouchedStarter.current && (next.name !== 'Low Light 92'||next.takeFolders?.length)) {
       if (next.clips.some(c=>!audio.assets.has(c.asset))) throw Error('Relink missing audio before opening Production.');
       const { openLinkedProduction } = await import('./linkedProduction');
       openLinkedProduction(next, audio.assets);
     }
     produce();
   };
+  function showSharedMixer(){
+    try {
+      if(!current.current.sharedMixer){
+        if(running||locked||monitorId){message('Stop playback or monitoring before opening the shared mixer.');return;}
+        const project=current.current;
+        const linked=useDawStore.getState().savedProjects.find(x=>x.snapshot.vocalSessionId===project.id);
+        // Earlier sessions may already have a saved Production mix. Migrate
+        // using that exact linked arrangement, not a fresh default rack.
+        change(linked?productionToVocal(vocalToProduction(project,linked.snapshot),project):initSharedMixer(project));
+      }
+      setMasterVisible(false);
+      setSharedMixerOpen(true);
+    } catch(e){error(e);}
+  }
   function updateBpm(value: string | number) {
     const next = current.current;
     if(next.suite?.lockedBpm){message('Unlock BPM in JD Key & BPM first.');return next.bpm}
@@ -1224,7 +1228,10 @@ export default function Studio({ produce, initialCommand, initialPitch, initialH
   }
   return (
     <div className="v-studio" style={tint(t.color)}>
-      <Commands name={p.name} mode="vocal" layout={i=>{
+      <Commands name={p.name} mode="vocal" mixerControls={[
+        {name:'Mixer',expanded:sharedMixerOpen,run:()=>{setSharedFocus(undefined);showSharedMixer();}},
+        {name:'Master',ref:masterToggle,expanded:masterVisible||(sharedMixerOpen&&sharedFocus?.insertId===0),controls:p.sharedMixer?undefined:'v-master-panel',run:()=>{if(current.current.sharedMixer){setSharedFocus({insertId:0});showSharedMixer();}else setMasterVisible(v=>!v);}},
+      ]} layout={i=>{
         setMixerVisible([0,2,3].includes(i));setMasterVisible(i===3);showAuto(i!==5);
         setHiddenRackFor(i===5?t.id:'');
       }} actions={[
@@ -1357,7 +1364,7 @@ export default function Studio({ produce, initialCommand, initialPitch, initialH
           {time(cursor)}
           {mode === 'record' && audio.position() < audio.from && <small>COUNT IN</small>}
         </div>
-        <div className="v-bpm" role="group" aria-label="Tempo">
+        <div className="v-bpm-key"><div className="v-bpm" role="group" aria-label="Tempo">
           <div className="v-tempo-stepper">
             <button type="button" aria-label="Decrease BPM" disabled={mode === 'busy'||running&&range.enabled} onClick={() => updateBpm(current.current.bpm - 1)}><Minus size={17} /></button>
             <input
@@ -1378,13 +1385,17 @@ export default function Studio({ produce, initialCommand, initialPitch, initialH
             <button type="button" aria-label="Increase BPM" disabled={mode === 'busy'||running&&range.enabled} onClick={() => updateBpm(current.current.bpm + 1)}><Plus size={17} /></button>
           </div>
           <span>BPM</span>
-        </div>
+        </div><ProjectKeyControl keyValue={p.pitchKey} evidence={keyEvidence} busy={running||locked||!ready}
+          resolve={async id=>{const b=audio.assets.get(id)??(await readVocalAudio(id));if(b)return b;
+            const blob=await readRackSample(id);return blob?new OfflineAudioContext(1,1,48000).decodeAudioData(await blob.arrayBuffer()):undefined;}}
+          onChange={(pitchKey,manual)=>{if(manual){change({...current.current,pitchKey});return;}
+            const next={...current.current,pitchKey};current.current=next;set(next);
+          }}/></div>
         <div className="v-transport-views">
           <button type="button" ref={mixerToggle} aria-expanded={mixerVisible} aria-controls="v-mixer-panel" onClick={() => {
             focusMixerOnOpen.current = !mixerVisible;
             setMixerVisible(!mixerVisible);
-          }}><SlidersVertical size={17} /> Mixer</button>
-          <button type="button" ref={masterToggle} aria-expanded={masterVisible} aria-controls="v-master-panel" onClick={() => setMasterVisible(visible => !visible)}><SlidersVertical size={17} /> Master</button>
+          }}><SlidersVertical size={17} /> Track FX</button>
         </div>
       </div>
       {recStatus&&cycleRun.current?<CycleRecording status={recStatus} track={recordingTarget.current?.name??recordTarget.name}
@@ -1477,7 +1488,7 @@ export default function Studio({ produce, initialCommand, initialPitch, initialH
                   ))}
                 </div>
               </div>
-              {p.tracks.map((a, i) => foldedSources.has(a.id)?null:(
+              {p.tracks.map((a, i) => (foldedSources.has(a.id)||foldedInsert(a.mixerInsert))?null:(
                 <Fragment key={a.id}>
                 <div data-track={a.id} className={'v-track ' + (a === t ? 'focus' : '')} style={tint(a.color)}>
                   <div
@@ -1504,7 +1515,7 @@ export default function Studio({ produce, initialCommand, initialPitch, initialH
                         onClick={() => setArmedId(armed?.id === a.id ? '' : a.id)}>R</button>
                     </div>
                     <div className="v-track-faders">
-                      <input type="range" className="v-track-volume" aria-label={'Track volume: ' + a.name}
+                      <input type="range" className="v-track-volume" aria-label={(p.sharedMixer?'Source trim: ':'Track volume: ') + a.name}
                         aria-valuetext={a.volume + ' dB'} title={a.volume + ' dB'}
                         min="-60" max="10" step=".5" value={a.volume}
                         onDoubleClick={() => update({ volume: 0 }, a)}
@@ -1512,7 +1523,7 @@ export default function Studio({ produce, initialCommand, initialPitch, initialH
                       <label className="v-track-pan" title={a.pan === 0 ? 'Pan center' : 'Pan ' + a.pan}
                         style={{ '--v-pan-angle': a.pan * 1.35 + 'deg' } as CSSProperties}>
                         <span aria-hidden="true" />
-                        <input type="range" aria-label={'Track pan: ' + a.name}
+                        <input type="range" aria-label={(p.sharedMixer?'Source pan: ':'Track pan: ') + a.name}
                           aria-valuetext={a.pan === 0 ? 'Center' : Math.abs(a.pan) + (a.pan < 0 ? ' left' : ' right')}
                           min="-100" max="100" step="1" value={a.pan}
                           onDoubleClick={() => update({ pan: 0 }, a)}
@@ -1639,7 +1650,7 @@ export default function Studio({ produce, initialCommand, initialPitch, initialH
                   pitch={(take,source)=>{audio.assets.set(take.asset,source);pitchTake({folder:f,take,source})}}/>)}
                 </Fragment>
               ))}
-              {p.midiOverlays?.map((o,i)=>o.stackSource && foldedSources.has(o.stackSource) ? null : (
+              {p.midiOverlays?.map((o,i)=>(o.stackSource && foldedSources.has(o.stackSource)||foldedInsert(o.mixerInsert)) ? null : (
                 <div className="v-track v-midi-row" style={tint(o.instrument ? INSTRUMENT_CATALOG[o.instrument.id].color : '#60d7cd')} data-vocal-midi={o.name} key={i}>
                   <div className="v-label">
                     <span><Music2 size={16}/></span>
@@ -1676,16 +1687,16 @@ export default function Studio({ produce, initialCommand, initialPitch, initialH
               setHiddenRackFor(t.id);
               menuToggle.current?.focus();
             }} />}
-          {masterVisible&&<button disabled={running||locked} onClick={()=>suite({id:'jd-guard',target:'master'})}>JD PeakGuard {p.suite?.master.find(x=>x.id==='jd-guard')?'· replaces Glue & Limiter':''}</button>}
+          {masterVisible&&!p.sharedMixer&&<button disabled={running||locked} onClick={()=>suite({id:'jd-guard',target:'master'})}>JD PeakGuard {p.suite?.master.find(x=>x.id==='jd-guard')?'· replaces Glue & Limiter':''}</button>}
           <MasterPluginPanel guard={p.suite?.master.find(x=>x.id==='jd-guard')} values={p.master} update={master} source={() => audio.masterStereo}
-            heading={masterHeading} open={masterVisible}
+            heading={masterHeading} open={masterVisible&&!p.sharedMixer}
             onClose={() => {
               setMasterVisible(false);
               masterToggle.current?.focus();
             }} />
           <section className="v-mixer-panel" id="v-mixer-panel" aria-labelledby="v-mixer-title" hidden={!mixerVisible}>
             <header className="v-rack-header">
-              <div><small>TRACK PROCESSING</small><h3 id="v-mixer-title" ref={mixerHeading} tabIndex={-1}>Mixer rack</h3></div>
+              <div><small>{p.sharedMixer?'BEFORE THE SHARED INSERT':'TRACK PROCESSING'}</small><h3 id="v-mixer-title" ref={mixerHeading} tabIndex={-1}>{p.sharedMixer?'Track FX':'Mixer rack'}</h3></div>
               <button type="button" className="v-auto" title="Balance active clips, faders and compression around the lead"
                 disabled={!p.clips.length || locked || running} onClick={autoMix}>Auto Mix</button>
               <button type="button" aria-label="Hide Mixer controls" onClick={() => {
@@ -1889,8 +1900,9 @@ export default function Studio({ produce, initialCommand, initialPitch, initialH
                     maxLength={24}
                     onChange={(e) => update({ name: e.target.value }, t, true)}
                   />
+                  {p.sharedMixer&&<label>Shared mixer insert <select aria-label="Shared mixer insert" value={t.mixerInsert??1} disabled={running||locked||!!monitorId} onChange={e=>update({mixerInsert:Number(e.target.value)})}>{p.sharedMixer.channels.map(ch=><option key={ch.id} value={ch.id}>Insert {ch.id} · {ch.name}</option>)}</select></label>}
                   <select
-                    aria-label="Route to"
+                    aria-label={p.sharedMixer?'Source group':'Route to'}
                     value={t.bus}
                     onChange={(e) => update({ bus: e.target.value })}
                   >
@@ -1978,6 +1990,7 @@ export default function Studio({ produce, initialCommand, initialPitch, initialH
         <span>{audio.ctx ? audio.ctx.sampleRate / 1000 + ' kHz' : '48 kHz export'} · Stereo</span>
         <span>Vocal Studio 2</span>
       </footer>
+      {sharedMixerOpen&&p.sharedMixer&&<VocalSharedMixer key={p.id} p={p} audio={audio} busy={running||locked||!!monitorId} focus={sharedFocus} onChange={next=>change(next,true)} onClose={()=>{setSharedMixerOpen(false);setSharedFocus(undefined);}}/>}
       {toolsOpen&&<SessionTools launch={(clip,req)=>{pick(clip.id);select(clip.track);seek(clip.start);tools(false);suite(req)}} p={p} c={c} t={t} audio={audio} target={recordTarget} close={()=>tools(false)} change={next=>{change(next);tools(false)}}
       jump={n=>{seek(n);tools(false)}} savePoint={async title=>{await save(p);await saveSession({...p,id:id(),name:title});await saveSession(p)}}
       select={clip=>{pick(clip.id);select(clip.track);seek(clip.start);tools(false)}} download={download}
@@ -2330,10 +2343,9 @@ export default function Studio({ produce, initialCommand, initialPitch, initialH
             Private cloud
           </h4>
           {!user ? (
-            <p>{accountEn.guest}{hubLaunch&&' Sign in through the Member Hub using the account that owns this project, then retry.'}</p>
+            <p>{accountEn.guest}</p>
           ) : (
             <>
-              {hubLaunch&&<button disabled={locked||running} onClick={()=>void loadHubProject()}>Load selected Hub project or preset</button>}
               {canBackup ? <label>
                 <input type="checkbox" checked={rights} onChange={(e) => consent(e.target.checked)} /> I own
                 this audio and want a private R2 backup

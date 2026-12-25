@@ -409,17 +409,7 @@ export const ChannelRackView: React.FC = () => {
           <StudioToolsModal
             initialTab={toolsTab}
             getAudioHost={async () => dawAudioEngine.getChannelHost(9)}
-            onApplyProjectKey={(k) => {
-              const s = useDawStore.getState();
-              const cur = s.savedProjects.find((p) => p.id === s.activeProjectId);
-              if (cur) {
-                useDawStore.setState({
-                  savedProjects: s.savedProjects.map((p) =>
-                    p.id === s.activeProjectId ? { ...p, snapshot: { ...p.snapshot, pitchKey: k } } : p,
-                  ),
-                });
-              }
-            }}
+            onApplyProjectKey={k=>useDawStore.getState().setProjectKey({...k,locked:true})}
             onClose={() => setToolsTab(null)}
           />
         )}

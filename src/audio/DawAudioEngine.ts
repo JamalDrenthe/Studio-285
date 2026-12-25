@@ -28,6 +28,7 @@ import {
 import { scheduleInstrumentNote } from '../instruments/engine';
 
 type DawState = ReturnType<typeof useDawStore.getState>;
+type MixerState = Pick<DawState,'mixerChannels'|'masterVolumeDb'|'masterMuted'|'masterSolo'|'lowLightSource'|'transportMode'> & import('../tempo/projectTempo').TempoProject;
 
 export function lowLightClipInSource(clip: PlaylistClip, source?: LowLightSource) {
   if (clip.lowLightOriginal) return source === 'original' || source === 'both';
@@ -36,7 +37,7 @@ export function lowLightClipInSource(clip: PlaylistClip, source?: LowLightSource
 }
 
 // Leave room for coherent peaks when the two versions play in parallel.
-function playbackMasterGain(state: DawState) {
+function playbackMasterGain(state: MixerState) {
   const overlapTrimDb = state.lowLightSource === 'both' && state.transportMode === 'song' ? 6 : 0;
   return state.masterMuted ? 0 : dbToGain(state.masterVolumeDb - overlapTrimDb);
 }
@@ -54,10 +55,11 @@ interface ChannelNodes {
   reverbSend: GainNode;
   delaySend: GainNode;
   analyser: AnalyserNode;
+  masterRoute: GainNode;
   dataArray: Float32Array<ArrayBuffer>;
 }
 
-class DawAudioEngine {
+export class DawAudioEngine {
   private ctx: BaseAudioContext | null = null;
   private masterGain: GainNode | null = null;
   private masterLimiter: DynamicsCompressorNode | null = null;
@@ -133,6 +135,35 @@ class DawAudioEngine {
   public masterSpectrum = new Uint8Array(64);
   public channelGainReduction = new Float32Array(21);
 
+  // The same insert/master implementation used by Production playback,
+  // audition and export, driven by Vocal Studio's own recording transport.
+  static connectedMixer(ctx:BaseAudioContext,state:MixerState,at:number,from:number,previewTelemetry=false){
+    const engine=new DawAudioEngine();
+    engine.buildGraph(ctx,state,false);
+    engine.mountSuite(ctx,state,at,from,true,previewTelemetry);
+    const suite=engine.suite!;
+    const direct=ctx.createGain();
+    suite.align(direct).connect(engine.masterFilter!);
+    return {
+      engine,
+      input:(id:number)=>engine.channels.get(id)?.input,
+      direct,
+      suite,
+      meter:engine.masterFftAnalyser!,
+      stereo:[engine.masterAnalyserL!,engine.masterAnalyserR!] as const,
+      sync:(next:MixerState)=>{engine.syncMixerState(next);suite.syncParameters(dawRouting(next.mixerChannels,next));},
+      levels:()=>{engine.sampleMeters();return {channels:[...engine.channelLevels],left:engine.masterLevelL,right:engine.masterLevelR};},
+      close:()=>{
+        direct.disconnect();
+        suite.close();
+        engine.stacks.close();
+        engine.channels.forEach(c=>{c.input.disconnect();c.fader.disconnect();c.analyser.disconnect();c.masterRoute.disconnect();c.preSend.disconnect()});
+        engine.reverbReturn?.disconnect();engine.delayFeedback?.disconnect();engine.delayReturn?.disconnect();
+        engine.masterEdge?.disconnect();engine.masterFftAnalyser?.disconnect();
+        engine.channels.clear();
+      },
+    };
+  }
   public init(): AudioContext {
     if (this.ctx) {
       if (this.ctx.state === 'suspended') {
@@ -198,9 +229,9 @@ class DawAudioEngine {
   updateSuiteControl(uid:string, parameter:string, value:number) {
     this.suite?.controls.get(uid)?.port.postMessage({parameter,value});
   }
-  private mountSuite(ctx:BaseAudioContext,state:DawState,at:number,from:number){
+  private mountSuite(ctx:BaseAudioContext,state:MixerState,at:number,from:number,force=false,previewTelemetry=false){
     const routing=dawRouting(state.mixerChannels,state),config=plan(routing,ctx.sampleRate)
-    if(!this.suite&&!config.devices.length&&!config.guard)return
+    if(!force&&!this.suite&&!config.devices.length&&!config.guard)return
     this.suite?.close()
     this.masterGain!.disconnect()
     this.masterGain!.connect(this.masterLimiter!)
@@ -210,8 +241,8 @@ class DawAudioEngine {
       strip.input.disconnect();strip.input.connect(strip.eqLow)
     })
     this.suite=undefined
-    if(!config.devices.length&&!config.guard)return
-    const rack=suiteGraph(ctx,routing,at,from)
+    if(!force&&!config.devices.length&&!config.guard)return
+    const rack=suiteGraph(ctx,routing,at,from,previewTelemetry)
     this.suite=rack
     state.mixerChannels.forEach((ch,i)=>{
       const strip=this.channels.get(ch.id)
@@ -224,7 +255,7 @@ class DawAudioEngine {
     this.masterGain!.disconnect()
     rack.master(this.masterGain!).connect(config.guard?this.masterEdge!:this.masterLimiter!)
   }
-  private buildGraph(ctx: BaseAudioContext, state: DawState, realtime: boolean): void {
+  private buildGraph(ctx: BaseAudioContext, state: MixerState, realtime: boolean): void {
     this.ctx = ctx;
     this.noiseBuffer = createNoiseBuffer(ctx, 2.0);
 
@@ -393,7 +424,10 @@ class DawAudioEngine {
     stereoPan.connect(preSend);
     stereoPan.connect(fader);
     fader.connect(analyser);
-    this.stacks.route(analyser,this.masterFilter!,ch.jdSourceId??"insert:"+ch.id);
+    const masterRoute=ctx.createGain();
+    analyser.connect(masterRoute);
+    masterRoute.gain.value=ch.routedToMaster?1:0;
+    this.stacks.route(masterRoute,this.masterFilter!,ch.jdSourceId??"insert:"+ch.id);
 
     fader.connect(reverbSend);
     reverbSend.connect(this.reverbConvolver!);
@@ -412,7 +446,7 @@ class DawAudioEngine {
       fader,
       reverbSend,
       delaySend,
-      analyser,
+      analyser, masterRoute,
       dataArray: new Float32Array(analyser.fftSize),
     };
   }
@@ -468,7 +502,7 @@ class DawAudioEngine {
       peak:db(m.peak),fader:state.mixerChannels.find(c=>c.id===id)!.volumeDb,
     })).filter(m=>m.peak>-85);
   }
-  public syncMixerState(state = useDawStore.getState(), immediate = false): void {
+  public syncMixerState(state: MixerState = useDawStore.getState(), immediate = false): void {
     if(this.mixAudition?.base!==state.mixerChannels)this.mixAudition=undefined;
     if(this.mixAudition)state={...state,mixerChannels:this.mixAudition.channels};
     if (!this.ctx) return;
@@ -487,11 +521,11 @@ class DawAudioEngine {
 
     const groups=state.mixerChannels[0]?.jdSuite?.stacks;
     if(this.masterFilter)for(const ch of state.mixerChannels){
-      const analyser=this.channels.get(ch.id)?.analyser;
-      if(analyser)this.stacks.route(analyser,this.masterFilter,ch.jdSourceId??'insert:'+ch.id,groups);
+      const route=this.channels.get(ch.id)?.masterRoute;
+      if(route)this.stacks.route(route,this.masterFilter,ch.jdSourceId??'insert:'+ch.id,groups);
     }
     this.stacks.prune(groups);
-    const anySolo = state.mixerChannels.some((c) => c.solo);
+    const anySolo = !state.masterSolo && state.mixerChannels.some((c) => c.solo);
 
     state.mixerChannels.forEach((ch) => {
       const nodes = this.channels.get(ch.id);
@@ -523,9 +557,14 @@ class DawAudioEngine {
 
       apply(nodes.stereoPan.pan, ch.pan, now, 0.02);
 
-      const audible = !ch.muted && (!anySolo || ch.solo);
+      // A muted sum group must silence its member's dry signal AND new
+      // pre/post-fader sends. Otherwise the shared mix leaks wet audio even
+      // when the group meter and direct output are muted.
+      const groupMuted=groups?.some(g=>g.kind==='sum'&&g.mute&&g.members.includes(ch.jdSourceId??'insert:'+ch.id));
+      const audible = !ch.muted && !groupMuted && (!anySolo || ch.solo);
       apply(nodes.preSend.gain, audible ? 1 : 0, now, 0.015);
       apply(nodes.fader.gain, audible ? dbToGain(ch.volumeDb) : 0, now, 0.015);
+      apply(nodes.masterRoute.gain,ch.routedToMaster?1:0,now,0.015);
       apply(nodes.reverbSend.gain, reverbEnabled ? ch.reverbWet : 0, now, 0.02);
       apply(nodes.delaySend.gain, delayEnabled ? ch.delayWet : 0, now, 0.02);
     });
@@ -1604,6 +1643,7 @@ class DawAudioEngine {
 }
 
 export const dawAudioEngine = new DawAudioEngine();
+export const connectSharedMixer = DawAudioEngine.connectedMixer;
 
 let pendingStretchBase:DawState|undefined;
 let pendingStretchTimer:ReturnType<typeof setTimeout>|undefined;

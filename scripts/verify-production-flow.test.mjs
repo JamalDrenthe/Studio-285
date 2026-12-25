@@ -79,7 +79,10 @@ test('Channel Rack → pattern → Playlist → chord → vocal backing track', 
     await btn('Vocal Studio').click();
     await btn('Midnight Session').click();
     await btn('Import Production playlist mix').click();
-    await page.locator('.v-track').nth(4).locator('.v-clip canvas').waitFor();
+    const instrumental=page.locator('.v-track').nth(4);
+    await instrumental.getByText('Production mix.wav',{exact:true}).waitFor();
+    assert.match(await instrumental.innerText(),/Instrumental/);
+    await instrumental.locator('.v-clip canvas').waitFor();
   } finally {
     await browser?.close();
     await server.close();

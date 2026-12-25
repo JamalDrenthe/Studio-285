@@ -1,6 +1,6 @@
 import {chooseWorkspace,dockKey,useWorkspace} from './workspace';
 import {catalog} from './catalog.js';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type Ref } from 'react';
 import { menus, workspaces } from '../i18n/en';
 import { canRouteStudioKey } from '../utils/studioShortcuts';
 import './commands.css';
@@ -17,11 +17,13 @@ export function Commands({
   name,
   layout,
   mode,
+  mixerControls,
 }: {
   actions: Action[];
   name: string;
   layout: (index: number) => void;
   mode: 'production'|'vocal';
+  mixerControls?: {name:'Mixer'|'Master';run:()=>void;expanded?:boolean;pressed?:boolean;controls?:string;ref?:Ref<HTMLButtonElement>}[];
 }) {
   const ref = useRef<HTMLDialogElement>(null),
     input = useRef<HTMLInputElement>(null);
@@ -130,10 +132,12 @@ export function Commands({
       {menus
         .filter((g) => pro || ['File', 'Edit', 'View', 'Help'].includes(g))
         .map((g) => (
-          <button className="jd-wide-menu" key={g} onClick={() => open(g)}>
+          <button className={"jd-wide-menu"+(g==='Help'?' jd-help-menu':'')} key={g} onClick={() => open(g)}>
             {g}
           </button>
         ))}
+      {mixerControls?.map(c=><button type="button" className="jd-mixer-menu" key={c.name} ref={c.ref}
+        aria-expanded={c.expanded} aria-pressed={c.pressed} aria-controls={c.controls} onClick={c.run}>{c.name}</button>)}
       <span>{name}</span>
       <button className="jd-workspace" aria-label="Workspace" title={workspaces[preset]} onClick={()=>open('Workspace')}>
         {workspaces[preset]} ▾

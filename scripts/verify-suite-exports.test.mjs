@@ -384,8 +384,8 @@ test(
           strips[1].jdRack=[{...device('jd-compressor'),sidechain:'insert:'+strips[0].id}];
           const mapped=productionToVocal(native,session);
           const restored=productionToVocal(JSON.parse(JSON.stringify(vocalToProduction(mapped))),mapped);
-          if(restored.suite.stacks[0].members.join()!==restored.tracks.map(t=>t.id).join()||
-            restored.tracks[1].plugins[0].sidechain!==restored.tracks[0].id)throw Error('Native insert addresses lost');
+          if(restored.suite.stacks[0].members.join()!==inserts.map(id=>'insert:'+id).join()||
+            restored.sharedMixer.channels.find(c=>c.id===inserts[1]).jdRack[0].sidechain!=='insert:'+inserts[0])throw Error('Native insert addresses lost');
           useDawStore.setState(snapshot);
           for(const clip of snapshot.playlistClips)dawAudioEngine.decodedAssets.set(clip.audioAssetId,audio.assets.get('fixture'));
           for(const wav of [encodeStereoWav(await audio.renderMix(session,0)),await dawAudioEngine.exportArrangementWav()]){

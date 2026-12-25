@@ -6,6 +6,7 @@ export type Key = {
   allowed: number[];
   source: string;
   locked: boolean;
+  analysis?:{fingerprint:string;confidence:number;sources:number;missing:number;kind:'audio'|'midi'|'both'|'none'};
 };
 export const defaultKey: Key = {
   root: 0,
@@ -133,6 +134,9 @@ export function validKey(k: Key) {
     typeof k.source === 'string' &&
     k.source.length <= 512 &&
     typeof k.locked === 'boolean' &&
+    (k.analysis===undefined||!!k.analysis&&typeof k.analysis.fingerprint==='string'&&k.analysis.fingerprint.length<=64&&
+      num(k.analysis.confidence,0,100)&&Number.isSafeInteger(k.analysis.sources)&&num(k.analysis.sources,0,1000)&&
+      Number.isSafeInteger(k.analysis.missing)&&num(k.analysis.missing,0,10000)&&['audio','midi','both','none'].includes(k.analysis.kind)) &&
     Array.isArray(k.allowed) &&
     k.allowed.length > 0 &&
     k.allowed.length <= 12 &&

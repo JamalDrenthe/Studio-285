@@ -7,8 +7,7 @@ import { startAiMix } from '../components/ai/copilotEvents';
 import { Curve } from './Curves';
 import { barTick } from '../tempo/projectTempo';
 import { useState,useRef,useEffect } from 'react';
-import { useDawStore } from '../store/useDawStore';
-import { dawAudioEngine } from '../audio/DawAudioEngine';
+import {useMixerStore as useDawStore,useMixerBindings} from '../components/mixer/MixerBindings';
 import { StudioKnob } from '../components/shared/StudioKnob';
 import { Inspector, decodeCapture } from './Inspector';
 import { OfflineRepair } from './OfflineRepair';
@@ -31,6 +30,7 @@ import {
 import './rack.css';
 
 export function ProductionRack({ channelId }: { channelId: number }) {
+  const {store: mixerStore,engine:dawAudioEngine,vocal}=useMixerBindings();
   const channels = useDawStore((s) => s.mixerChannels);
   const [editing, selectLane] = useState<{ uid: string; key: string }>();
   const span = useDawStore((s) =>
@@ -83,12 +83,20 @@ export function ProductionRack({ channelId }: { channelId: number }) {
   const reserved = master ? 0 : (ch.jdClassicSlots ?? 0);
   function save(next: Device[]) {
     const updated = { ...suite, master: next };
+    if(vocal&&transportBusy){
+      const live=next.length===rack.length&&next.every((d,i)=>{
+        const old=rack[i];
+        return JSON.stringify({...old,params:undefined})===JSON.stringify({...d,params:undefined})&&
+          Object.keys(d.params).every(key=>d.params[key]===old.params[key]||d.enabled&&key!=='pattern'&&automatable(d.id,key)&&!(d.automation?.[key]&&!d.automation[key].off)&&!!dawAudioEngine.insertOutput(d.uid));
+      });
+      if(!live){warn('Stop playback or monitoring before changing the rack.');return false;}
+    }
     if (reserved + next.length > 16 || !validRack(next) || (master && !validSuite(updated))) {
       warn('Check rack limits or parameter values');
       return false;
     }
     warn('');
-    useDawStore.setState({
+    mixerStore.setState({
       mixerChannels: channels.map((c, i) =>
         i !== index ? c : master ? { ...c, jdSuite: updated } : { ...c, jdRack: next },
       ),
@@ -99,7 +107,7 @@ export function ProductionRack({ channelId }: { channelId: number }) {
     <details className="jd-rack" ref={root}>
       <summary>JD Suite · {reserved + rack.length}/16 · {master?'Master':'Insert '+channelId}</summary>
       <button type="button" onClick={()=>window.dispatchEvent(new CustomEvent('jd-booth',{detail:{insertId:master?0:channelId}}))}>Open rack in Studio Booth</button>
-      <button type="button" onClick={() => startAiMix(undefined, true)}>
+      <button type="button" disabled={vocal} title={vocal?'AI Mix review is available in Production':undefined} onClick={() => startAiMix(undefined, true)}>
         AI Mix · local review
       </button>
       {!master && <RoomRoute channelId={channelId}/>}
@@ -107,7 +115,7 @@ export function ProductionRack({ channelId }: { channelId: number }) {
       <Inspector
         label="Analyze mix"
         capture={async () => {
-          const s = useDawStore.getState();
+          const s = mixerStore.getState();
           return decodeCapture(
             await dawAudioEngine.renderMixExcerpt(s, Math.max(1, Math.floor(s.currentBar))),
           );
@@ -126,9 +134,9 @@ export function ProductionRack({ channelId }: { channelId: number }) {
       </label>
       {reserved > 0 && <p>{reserved} classic Vocal slots reserved</p>}
       {!master&&<button type="button" disabled={transportBusy} aria-pressed={!!ch.jdBypass} onClick={()=>{
-        const state=useDawStore.getState();
+        const state=mixerStore.getState();
         if(state.isPlaying||state.isRecording)return;
-        useDawStore.setState({mixerChannels:state.mixerChannels.map(c=>c.id===channelId?{...c,jdBypass:!c.jdBypass}:c)});
+        mixerStore.setState({mixerChannels:state.mixerChannels.map(c=>c.id===channelId?{...c,jdBypass:!c.jdBypass}:c)});
       }}>Bypass complete JD insert rack</button>}
       {!master && ch.jdBypass && <p>Insert rack bypass active · all JD devices and sends bypassed.</p>}
       <select
@@ -260,7 +268,7 @@ export function ProductionRack({ channelId }: { channelId: number }) {
                     ),
                   )}
                 </div>
-                {lane && !master && <button type="button" onClick={()=>openLane(channelId,d.uid,lane)}>Edit in Playlist</button>}
+                {lane && !master && !vocal && <button type="button" onClick={()=>openLane(channelId,d.uid,lane)}>Edit in Playlist</button>}
                 {lane && fields[d.id][lane] && (
                   <Curve
                     key={lane}

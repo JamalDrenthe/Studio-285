@@ -2,8 +2,7 @@ import {Dock} from "../../booth/Dock";
 import { ProductionRack } from '../../suite/ProductionRack';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Power, RotateCcw } from 'lucide-react';
-import { dawAudioEngine } from '../../audio/DawAudioEngine';
-import { useDawStore } from '../../store/useDawStore';
+import {useMixerStore as useDawStore,useMixerBindings} from './MixerBindings';
 import { Visual3DHost } from '../visual3d/Visual3DHost';
 import { DelayViewSelector, delayViews, useDelayVisualStyle } from '../visual3d/DelayViewSelector';
 import type {
@@ -18,6 +17,7 @@ const SIGNAL_FLOOR = 0.0005;
 const dbFromLin = (x: number) => (x > 1e-6 ? 20 * Math.log10(x) : -Infinity);
 
 export const MixerInspector: React.FC = () => {
+  const {store: mixerStore,engine:dawAudioEngine,vocal}=useMixerBindings();
   const selectedId = useDawStore((s) => s.selectedMixerChannelId);
   const routed = useDawStore((s) => s.playlistTracks);
   const rows = useDawStore((s) => s.stepRows);
@@ -48,7 +48,7 @@ export const MixerInspector: React.FC = () => {
 
   // Sync live mixer DSP when channel updates
   useEffect(() => {
-    dawAudioEngine.syncMixerState();
+    if(!vocal)dawAudioEngine.syncMixerState();
   }, [channel]);
 
   // Reset per-channel GR history when switching selected mixer channel (strict track isolation)
@@ -69,7 +69,7 @@ export const MixerInspector: React.FC = () => {
       if (now - lastTick >= 50) {
         lastTick = now;
         dawAudioEngine.sampleMeters();
-        const state = useDawStore.getState();
+        const state = mixerStore.getState();
         const cid = state.selectedMixerChannelId;
         const level =
           cid === 0
@@ -268,10 +268,10 @@ export const MixerInspector: React.FC = () => {
     };
   }, [delayStyle, channel?.delayWet, delayEnabled, telemetry.delayWetPeak, telemetry.level, delayMsVal, delayTaps]);
 
-  if(selectedId===0)return <aside className="w-[246px] shrink-0 bg-[#101624] border-l border-white/10 flex flex-col min-h-0 p-2 gap-2 overflow-y-auto" aria-label="Master mixer inspector">
+  if(selectedId===0)return <aside className="jd-mixer-inspector w-[246px] shrink-0 bg-[#101624] border-l border-white/10 flex flex-col min-h-0 p-2 gap-2 overflow-y-auto" aria-label="Master mixer inspector">
     <h2 className="text-sm font-bold text-slate-100">Master effects</h2>
     <p className="text-xs text-slate-300">Summed audio from mixer inserts → Master effects → output.</p>
-    <button type="button" className="rounded border border-white/20 p-2 text-xs" onClick={()=>window.dispatchEvent(new CustomEvent('jd-booth',{detail:{}}))}>Studio Booth · Master</button>
+    <button type="button" className="rounded border border-white/20 p-2 text-xs" onClick={()=>window.dispatchEvent(new CustomEvent('jd-booth',{detail:{insertId:0}}))}>Studio Booth · Master</button>
     <ProductionRack key={0} channelId={0}/>
   </aside>;
   if (!channel) return null;
@@ -334,7 +334,7 @@ export const MixerInspector: React.FC = () => {
   const sp2dNy = sp2dCy - channel.spatial.y * (sp2dR * 0.78);
 
   return (
-    <aside className="w-[246px] shrink-0 bg-[#101624] border-l border-white/10 flex flex-col min-h-0 p-2 gap-2 overflow-y-auto">
+    <aside className="jd-mixer-inspector w-[246px] shrink-0 bg-[#101624] border-l border-white/10 flex flex-col min-h-0 p-2 gap-2 overflow-y-auto">
       <Dock name="Inspector"/>
       {/* Header */}
       <div className="flex items-center justify-between border-b border-white/10 pb-1.5">
@@ -358,7 +358,7 @@ export const MixerInspector: React.FC = () => {
         ...routed.filter(t=>!t.isAutomation&&t.mixerInsert===selectedId).map(t=>t.name),
         ...rows.filter(r=>r.mixerInsert===selectedId).map(r=>r.name),
       ])].join(', ') || 'No assigned sources'} → Master</p>
-      <button type="button" className="rounded border border-white/20 p-2 text-xs" onClick={()=>window.dispatchEvent(new CustomEvent('jd-booth',{detail:{}}))}>Studio Booth · Insert {selectedId}</button>
+      <button type="button" className="rounded border border-white/20 p-2 text-xs" onClick={()=>window.dispatchEvent(new CustomEvent('jd-booth',{detail:{insertId:0}}))}>Studio Booth · Insert {selectedId}</button>
       <ProductionRack key={channel.id} channelId={channel.id} />
       {/* Interactive 3D Spherical Spatial Panner (WebGL when no FX slot holds the single Inspector context) */}
       <div className="daw-recessed rounded-md p-1.5 flex flex-col items-center gap-1">
