@@ -126,8 +126,11 @@ test('same mixer console in Vocal and Production persists routes, effects and ma
       return {id:next.id,a:next.tracks[0].mixerInsert,b:next.tracks[1].mixerInsert};
     });
     await page.goto(origin+'/');
-    await page.getByRole('button',{name:'Shared mixer fixture',exact:true}).waitFor();
-    console.log('Fixture UI loaded');
+    // The toolbar renders before asynchronous IndexedDB session restoration completes.
+    // The project button is enabled only after the Vocal editor leaves its busy state.
+    const readyFixture=page.locator('.v-studio button.v-project:not(:disabled)').filter({hasText:'Shared mixer fixture'});
+    await readyFixture.waitFor();
+    console.log('Fixture UI loaded and ready');
     await page.getByRole('button',{name:'Mixer',exact:true}).click();
     const dialog=page.getByRole('dialog',{name:'Shared mixer',exact:true});
     await dialog.waitFor();
@@ -169,8 +172,14 @@ test('same mixer console in Vocal and Production persists routes, effects and ma
     assert.ok(await page.evaluate(async()=>{const {useDawStore}=await import('/src/store/useDawStore.ts');return useDawStore.getState().mixerChannels[0].jdSuite.master.some(d=>d.id==='jd-filter');}));
     await page.getByRole('slider',{name:'Master Volume dB'}).press('ArrowLeft');
     await page.getByRole('button',{name:'Vocal Studio',exact:true}).click();
-    await page.getByRole('button',{name:'Mixer',exact:true}).waitFor();
-    await page.getByRole('button',{name:'Mixer',exact:true}).click();
+    // A Mixer button is already present while Vocal restores the project. A click
+    // during busy state cannot open the rack of the not-yet-loaded session.
+    // Wait for this exact fixture to be ready, not merely for the toolbar to exist.
+    await page.locator('.v-studio').waitFor();
+    console.log('Vocal remounted',await page.locator('.v-studio button.v-project').evaluate(button=>({name:button.textContent,disabled:button.disabled})));
+    await readyFixture.waitFor();
+    console.log('Vocal fixture restored and ready',await readyFixture.innerText());
+    await page.locator('.v-studio').getByRole('button',{name:'Mixer',exact:true}).click();
     await dialog.waitFor();
     assert.equal(await dialog.getByRole('slider',{name:'Master Volume dB'}).inputValue(),'-7');
     await dialog.getByText('Track & instrument routing · Shared mixer',{exact:true}).click();
